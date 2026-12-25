@@ -13,13 +13,13 @@ VARYING(3) in vec3 v_canon;
 layout(location = 0) out vec4 o_skin;
 layout(location = 1) out vec4 o_aux;
 
-// How much of a dark line runs through the middle of a 3×3 patch: the larger
-// curvature of luma, unless it is as large across (a mole, a pore).
+// How much of a line, dark or light, runs through the middle of a 3×3 patch:
+// the larger curvature of luma, unless it is as large across (a mole, a pore).
 float line(float s[9]) {
     float xx = s[3] + s[5] - 2.0 * s[4], yy = s[1] + s[7] - 2.0 * s[4];
     float xy = 0.25 * (s[0] + s[8] - s[2] - s[6]);
     float m = 0.5 * (xx + yy), d = sqrt(0.25 * (xx - yy) * (xx - yy) + xy * xy);
-    return max(m + d - 2.0 * abs(m - d), 0.0) / max(s[4] + 0.5 * m, 0.05);
+    return max(max(m + d - 2.0 * abs(m - d), d - m - 2.0 * abs(m + d)), 0.0) / max(s[4] + 0.5 * m, 0.05);
 }
 
 void main() {

@@ -369,7 +369,7 @@ void snap_lip_edge(const ArkitPixels& px, float (*p)[2], const float mid[2], flo
         }
     }
     float s[kLipPts];
-    for (int pass = 0; pass < 2; ++pass) {
+    for (int pass = 0; pass < 3; ++pass) {
         for (int i = 0; i < kLipPts; ++i) {
             float num = 0.f, den = 0.6f;         // the landmarks' own pull toward zero
             for (int j = std::max(i - 2, 1); j <= std::min(i + 2, kLipPts - 2); ++j) {

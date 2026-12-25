@@ -169,6 +169,7 @@ The server registers ~70 tools spanning the full editing surface. **The canonica
 | **Style recipes** | `get_song_structure`, `list_style_recipes`, `get_style_recipe`, `animate_section` |
 | **Media operations** | `crop_media` (`framing: "album"` = cover-portrait square from PMS face landmarks), `extract_clip_segment` |
 | **Script clips** | `add_script_clip`, `set_script_clip`, `get_script_errors`, `render_still`, `get_media_face`, `segment_image`, `load_audio_analysis` |
+| **Makeup** | `makeup_schema`, `makeup_list`, `makeup_get`, `makeup_patch`, `makeup_put`, `makeup_revert`, `makeup_save`, `makeup_rename`, `makeup_delete` (looks are JSON documents; see `docs/MAKEUP.md`) |
 | **Vision model** | `download_vision_model`, `get_vision_model_status` |
 | **Playback** | `play`, `pause`, `seek` |
 | **Export / project** | `trigger_export`, `cancel_export`, `get_export_status`, `take_snapshot`, `save_project`, `load_project`, `new_project`, `set_format`, `set_fps` |

@@ -33,7 +33,7 @@ float flakes(vec2 mm, float size, float px_mm, vec3 N, vec3 V) {
         float disc = 1.0 - smoothstep(0.14, 0.42, length(off));
         vec3 n = normalize(N + vec3(g - 0.5, 0.0) * 1.3);
         float glint = f.light_dir.w * pow(max(dot(n, L1), 0.0), 90.0) + 0.6 * pow(max(dot(n, L2), 0.0), 90.0);
-        sum += disc * glint * (0.4 + 1.2 * h.x * h.x) * (i == 0 ? 1.0 - k : k);
+        sum += disc * glint * (0.5 + 0.8 * h.x) * (i == 0 ? 1.0 - k : k);
     }
     return sum;
 }

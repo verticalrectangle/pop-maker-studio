@@ -392,7 +392,7 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     for (int z = 0; z < kShadowZones; ++z) {
         const ShadowZone& s = L.shadow.zone[z];
         u.shadow[z] = rgbw(s.color, L.shadow.amount * s.amount);
-        static const float kFx[4][3] = {{0.f, 0.f, 0.3f}, {0.3f, 0.f, 0.3f}, {0.8f, 0.8f, 0.3f}, {0.45f, 2.2f, 0.55f}};
+        static const float kFx[4][3] = {{0.f, 0.f, 0.3f}, {0.35f, 0.f, 0.3f}, {1.f, 0.5f, 0.28f}, {0.5f, 2.f, 0.55f}};
         const float* fx = kFx[(int)s.finish];
         u.shadow_fx[z] = {fx[0], fx[1] * L.shadow.sparkle, fx[2], L.shadow.opacity};
     }

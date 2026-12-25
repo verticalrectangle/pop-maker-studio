@@ -1,9 +1,7 @@
 # ARKit makeup QA — capture, replay, gates
 
-How to judge and tune an ARKit makeup look (architecture: pms-ios
-`docs/ARKIT_NATIVE_PLAN.md`) on a real face without touching the phone for
-every iteration. Everything below runs from the Linux box via
-`ssh macbookpro.local` except the capture itself.
+How to judge and tune a makeup look (docs/MAKEUP.md) on a real face without
+touching the phone for every iteration.
 
 ## 1. Capture (on the phone)
 
@@ -36,7 +34,7 @@ a look was live — capture with a look on to record it); guided captures add
 the saved directory. Both tools print the phone's measurement cost
 (`phone: … median, p95`) next to their own.
 
-## 2. Pull it to the Mac (phone on USB/Wi-Fi, no unlock needed)
+## 2. Pull it (phone on the Mac's USB/Wi-Fi, no unlock needed)
 
 ```sh
 ssh macbookpro.local 'xcrun devicectl device info files \
@@ -48,30 +46,53 @@ ssh macbookpro.local 'xcrun devicectl device copy from \
   --source Documents/<fixture> --destination ~/arkit_fixtures/<fixture>'
 ```
 
-Keep fixtures out of `/tmp` (wiped on reboot).
+Keep fixtures out of `/tmp` (wiped on reboot); Linux tools expect them in
+`~/arkit_fixtures`. They show a real face: never commit or upload them.
 
 ## 3. Replay
 
+On Linux, with the desktop renderer on the real GPU and no window:
+
 ```sh
-cd ~/dev/pop-maker-studio
+ninja -C build makeup-replay
+./build/makeup-replay ~/arkit_fixtures/<fixture> /tmp/rev egirl
+./build/makeup-replay ~/arkit_fixtures/<fixture> /tmp/rev everyday,my_look.json --sheet --crop eyes
+./build/makeup-replay ~/arkit_fixtures/<fixture> /tmp/rev soft_glam --mp4 --time
+```
+
+A look is an id or a JSON file; several, separated by commas, are drawn on the
+same frames. Editing the file and running again needs no rebuild.
+
+| Option | |
+|---|---|
+| `--every N` | every Nth frame (default 15) plus each guided step's middle frame and the strongest blink, open jaw, smile and head turn |
+| `--frames 45,120` | exactly these, by the number in `fNNNN.jpg` |
+| `--amount X` | 0–2, 1 = as designed |
+| `--raw` | also `fNNNN_raw.png`, untouched |
+| `--sheet` | one image: a row per frame, bare face first, then each look |
+| `--crop PART` | `eyes`, `lips`, `cheeks`, `jaw`, `forehead` or `face`, enlarged by `--zoom` (2) |
+| `--split X` | bare face left of X (0–1) |
+| `--solo SECTION` | only one section of the look, e.g. `blush` |
+| `--overlay` | UV checker, lash lines and lip contour instead of makeup |
+| `--mp4` | the whole capture as video, bare face beside the first look |
+| `--skin X` | darken (−1) or lighten (1) the wearer's skin; a rough test of a look on other complexions |
+| `--time` | GPU and CPU time per frame |
+
+Frames are always reached through the ten before them, so the temporal filters
+are in the state the live app would have.
+
+On the Mac, `arkit-native-replay` renders through the whole engine and Metal:
+
+```sh
 scripts/build_mac.sh        # headless engine (= the iOS configuration) + gates in build-mac/
 export PMS_ASSET_ROOT=$HOME/dev/pms-ios/Engine/EngineAssets
 export PMS_SHADER_DIR=$HOME/dev/pms-ios/Shaders/msl
-mkdir -p /tmp/rev
 ./build-mac/arkit-native-replay ~/arkit_fixtures/<fixture> /tmp/rev egirl 1.0 --raw --lids
 ```
 
-Every recorded frame renders (the vertex filter runs in time) and has its
-eyelids measured, as the phone does while a look is live. PNGs are written
-for every 15th frame (`--every N`), the max-blink, max-jaw-open, max-smile
-and max-yaw frames, and in a guided capture each condition's middle settled
-frame (printed as `conditions: lens f0045 …`); `--frames i,j` picks exact
-frames.
-`--raw` adds the untouched frame as `fNNNN_raw.png` for before/after review;
-`--lids` draws the measured lids (green upper, cyan lower), so a wrong eye
-is visibly a wrong measurement (lines off the lids) or wrong rendering
-(lines right, makeup off them). The tool fails if the look does not report
-`applied` on a picked frame.
+`--lids` draws the measured lids (green upper, cyan lower), so a wrong eye is
+visibly a wrong measurement (lines off the lids) or wrong rendering (lines
+right, makeup off them).
 
 The eyelid measurement alone runs anywhere, no GPU (Linux: `build/`):
 
@@ -88,13 +109,9 @@ correction, and the frame its overlay shows.
 
 ## 4. Iterate
 
-- Colors, amounts, liner/lash shape: edit the look JSON in pms-ios
-  `Engine/EngineAssets/models/face/arkit/<id>.json` and re-run the replay —
-  no rebuild.
-- Mask geometry (blush/shadow placement, lip region, freckles, highlights):
-  `tools/gen_arkit_makeup.py --assets <pms-ios>/Engine/EngineAssets`
-  (numpy + Pillow; runs on Linux), then replay.
-- Renderer: `src/arkit_makeup.mm`; `ninja -C build-mac arkit-native-replay`.
+- A look: edit its JSON (`makeup_schema` lists every setting) and replay.
+- Placement: `src/makeup/regions.cpp`, in millimetres on the canonical head.
+- Geometry and light: `src/makeup/frame.cpp`. Color: `shaders/makeup/`.
 
 ## 5. What to look for
 
@@ -111,16 +128,24 @@ correction, and the frame its overlay shows.
   (plus the look's overline, smooth, no JPEG-block steps) and never paints
   teeth, tongue or the skin around a small mouth; blush sits on the apples;
   brows untouched.
-- **Skin**: pores and shading visible through blush and smoothing; no seam
-  at the mesh edge; eyes, brows and lips are never smoothed.
-- **Light**: lip gloss is broken up by the lips' texture (no white sticker),
-  never a stripe along the mouth seam; the nose tip catches the shine.
+- **Skin**: pores, freckles and loose hairs survive smoothing; no edge where the
+  mesh ends at the jaw or forehead; eyes, brows and lips are never smoothed.
+- **Light**: gloss is broken up by the lips' texture, never a stripe along the
+  mouth seam; highlighter builds on shine that is already there; shimmer glints
+  with head motion and holds still between frames; no product color looks cut
+  out of another photo's light.
+- **Other wearers**: `--skin -1` and `--skin 1` keep every product visible and
+  none of them chalky.
 - **Hard frames**: yaw (no pigment past the silhouette), smile (lips and
   blush stretch with the skin), blink.
 
 ## 6. Gates (before pushing engine or look changes)
 
-Linux: `cmake --build build --target engine-smoke && ./build/engine-smoke`.
+Linux: `ninja -C build engine-smoke makeup-smoke`, then run both. `makeup-smoke`
+covers documents, the library, the levers, masks and rendering on a synthetic
+head: no pigment outside the face, a blink moves the eye makeup and not the
+lips, an empty look changes nothing, GL state restored.
+`tools/transpile_makeup.py --check` compiles the shaders as SPIR-V.
 
 Mac: `scripts/build_mac.sh --run` — `engine-smoke`, then
 `arkit-native-replay synth` (E-Girl on the canonical head: pigment only

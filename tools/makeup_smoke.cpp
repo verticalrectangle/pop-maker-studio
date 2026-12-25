@@ -312,7 +312,7 @@ static void test_renderer() {
         for (float yaw : {0.f, 25.f, -35.f}) {
             const ARKitFace3D f = head(yaw, false);
             const Pixels p = draw(f, l.id);
-            const Box face = bounds(f, -100.f, 100.f, 100.f, 6);
+            const Box face = bounds(f, -100.f, 100.f, 100.f, 14);   // far lashes pass the silhouette
             const int stray = differ(p, skin, face, true, 0);
             expect(stray == 0, l.name + ": pigment outside the face at yaw " + std::to_string((int)yaw) + ", " +
                                std::to_string(stray) + " px");
