@@ -267,9 +267,10 @@ struct Shared {
     std::vector<Clip*> clips;
 
     // One row over every clip that has the property. Clips where it is
-    // animated keep their keyframes and are left out.
-    void row(const char* label, const char* prop_name, std::initializer_list<float Clip::*> fields, float lo, float hi, const char* fmt, float disp) {
+    // animated keep their keyframes and are left out. `unset` is what a stored 0 stands for.
+    void row(const char* label, const char* prop_name, std::initializer_list<float Clip::*> fields, float lo, float hi, const char* fmt, float disp, float unset = 0.f) {
         std::vector<Clip*> still;
+        auto shown = [&](float x) { return x == 0.f ? unset : x; };
         for (Clip* c : clips) if (auto it = c->ktracks.find(prop_name); it == c->ktracks.end() || it->second.empty()) still.push_back(c);
         if (still.empty()) {
             prop_label(label);
@@ -277,13 +278,13 @@ struct Shared {
             return;
         }
         float Clip::* f = *fields.begin();
-        float v = still[0]->*f;
-        const bool mixed = std::any_of(still.begin(), still.end(), [&](Clip* c) { return std::fabs(c->*f - v) > 1e-4f; });
+        float v = shown(still[0]->*f);
+        const bool mixed = std::any_of(still.begin(), still.end(), [&](Clip* c) { return std::fabs(shown(c->*f) - v) > 1e-4f; });
         char note[96] = "";
         if (still.size() < clips.size())
             snprintf(note, sizeof note, "%d of these clips animate this and keep their keyframes", (int)(clips.size() - still.size()));
         static const Clip s_fresh{};
-        PropEvent e = prop(label, &v, {.min = lo, .max = hi, .def = s_fresh.*f, .fmt = fmt, .scale = disp, .tip = *note ? note : nullptr, .mixed = mixed});
+        PropEvent e = prop(label, &v, {.min = lo, .max = hi, .def = shown(s_fresh.*f), .fmt = fmt, .scale = disp, .tip = *note ? note : nullptr, .mixed = mixed});
         if (e.changed) for (Clip* c : still) for (auto field : fields) c->*field = v;
         if (e.committed) {
             char h[96];
@@ -349,7 +350,7 @@ void inspector_multi(AppState& s) {
         ImGui::PopID();
     }
     if (auto g = group("Text", [](const Clip& c) { return c.clip_type == T::Text || c.clip_type == T::Lyrics || c.clip_type == T::Subtitle; }); !g.clips.empty()) {
-        g.row("Text size", "font_size", {&Clip::font_size}, 0.f, 0.5f * output_px_height(s), "%.0f px", output_px_height(s));
+        g.row("Text size", "font_size", {&Clip::font_size}, 0.01f * output_px_height(s), 0.5f * output_px_height(s), "%.0f px", output_px_height(s), 0.055f);
         g.row("X", "sub_pos_x", {&Clip::sub_pos_x}, 0.f, 100.f, "%.0f%%", 100.f);
         g.row("Line width", "sub_wrap_w", {&Clip::sub_wrap_w}, 10.f, 100.f, "%.0f%%", 100.f);
         ImGui::PopID();
