@@ -4,6 +4,8 @@
 # master table (g_embedded_fonts[]) so the app can register them by name at
 # runtime. A missing/failed font simply doesn't appear in the table — callers
 # fall back gracefully. Array/name = sanitized lowercase basename.
+# Text is drawn at a font's default weight: do not add a variable font whose
+# default is Thin or Light, add a static instance (fontTools.varLib.instancer).
 set -e
 DIR="$1"
 OUT="$2"
