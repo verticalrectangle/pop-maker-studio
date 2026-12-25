@@ -63,21 +63,35 @@ typedef struct pms_arkit_light {
     int   directional;
 } pms_arkit_light;
 
-// ARKit face state for one ARFrame (TrueDepth front camera); submit it in the
-// same callback as that frame's pms_submit_camera_frame. All matrices are
-// column-major simd_float4x4 layout. verts are ARFaceGeometry.vertices in
-// face-anchor model space (meters); model = anchor transform; view/proj = the
-// camera's viewMatrix/projectionMatrix for the PORTRAIT viewport (w x h) the
-// submitted camera frames use. blendshapes_52 in MediaPipe order (_neutral at
-// 0); light may be NULL. is_tracked == 0 clears the slot (face lost): the
-// engine hides makeup instead of painting with frozen geometry.
-void pms_submit_arkit_face_3d(pms_engine*, const float* verts_1220x3,
-                              const float* model_4x4,
-                              const float* view_4x4,
-                              const float* proj_4x4,
-                              const float* blendshapes_52,
-                              const pms_arkit_light* light,
-                              int is_tracked, int w, int h);
+// ARKit face state for one ARFrame (TrueDepth front camera). Submit it from
+// the frame's callback BEFORE that frame's pms_submit_camera_frame: while
+// submitting, the engine measures the eyelids on `cv_pixel_buffer_bgra` (the
+// same portrait BGRA buffer, CPU-readable; a few ms while makeup is drawn) and
+// moves the mesh's eye rims onto them, so the renderer never pairs a frame's
+// pixels with the previous face. All matrices are column-major
+// simd_float4x4 layout. verts are ARFaceGeometry.vertices in face-anchor model
+// space (meters); model = anchor transform; view/proj = the camera's
+// viewMatrix/projectionMatrix for the PORTRAIT viewport (w x h) the submitted
+// camera frames use; eye_l/eye_r = ARFaceAnchor.leftEyeTransform /
+// rightEyeTransform (anchor space; their origins are the eyeball centers),
+// either may be NULL. blendshapes_52 in MediaPipe order (_neutral at 0);
+// light may be NULL; cv_pixel_buffer_bgra may be NULL (no eyelid
+// measurement). host_time_seconds = the ARFrame's timestamp. is_tracked == 0
+// clears the slot (face lost): the engine hides makeup instead of painting
+// with frozen geometry. Returns the eyelid measurement's wall time on this
+// frame (crop + landmark model, ms; 0 when it did not run) — fixtures record
+// it, so the replay knows the phone's real cost.
+float pms_submit_arkit_face_3d(pms_engine*, const float* verts_1220x3,
+                               const float* model_4x4,
+                               const float* view_4x4,
+                               const float* proj_4x4,
+                               const float* eye_l_4x4,
+                               const float* eye_r_4x4,
+                               const float* blendshapes_52,
+                               const pms_arkit_light* light,
+                               void* cv_pixel_buffer_bgra,
+                               double host_time_seconds,
+                               int is_tracked, int w, int h);
 
 // Submit one visual layer's frame, addressed by engine clip identity
 // (track index, clip index). BGRA CVPixelBufferRef bridged as void*; the
@@ -104,7 +118,7 @@ char* pms_poll_events(pms_engine*);
 
 void pms_free(char*);
 
-#define PMS_ENGINE_ABI 5
+#define PMS_ENGINE_ABI 6
 uint32_t pms_abi_version(void);
 uint32_t pms_project_version(void);
 

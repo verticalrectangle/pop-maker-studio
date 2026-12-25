@@ -1,10 +1,10 @@
 #pragma once
 // ARKit face slot (iOS TrueDepth front camera). The Swift capture submits one
-// ARFrame's full face state — model-space mesh, transform chain, blendshapes,
-// light estimate — through pms_submit_arkit_face_3d; the Metal makeup
-// renderer (arkit_makeup.mm) takes the newest state every render. The engine
-// draws ARKit's own mesh with ARKit's own camera: no 2D projection and no
-// landmark correspondence anywhere on this path.
+// ARFrame's full face state — model-space mesh, transform chain, eye
+// transforms, blendshapes, light estimate — through pms_submit_arkit_face_3d;
+// arkit_eyes.cpp moves the mesh's eye rims onto the eyelids measured on that
+// frame's pixels; the Metal makeup renderer (arkit_makeup.mm) takes the
+// newest state every render, drawing ARKit's mesh with ARKit's own camera.
 #include "generated/arkit_face_mesh.h"  // ARKIT_NPTS, ARKIT_NTRI, k_arkit_uv/tris
 
 static constexpr int ARKIT_NBLEND = 52;
@@ -21,23 +21,66 @@ struct ARKitLight {
     float kelvin = 6500.f;            // ambient color temperature
 };
 
+// ARKit topology: the eye-hole rims. Eye 0 is the person's RIGHT eye (x < 0
+// in anchor space), eye 1 the left. Upper rims run outer → inner corner along
+// the upper lid, lower rims outer → inner along the lower lid; the corners are
+// shared.
+inline constexpr int kArkitUpper[2][12] = {
+    {1101, 1100, 1099, 1098, 1097, 1096, 1095, 1094, 1093, 1092, 1091, 1090},
+    {1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078, 1079, 1080}};
+inline constexpr int kArkitLower[2][14] = {
+    {1101, 1102, 1103, 1104, 1105, 1106, 1107, 1108, 1085, 1086, 1087, 1088, 1089, 1090},
+    {1069, 1068, 1067, 1066, 1065, 1064, 1063, 1062, 1061, 1084, 1083, 1082, 1081, 1080}};
+
+// Per-frame eye state; eye index as above.
+struct ARKitEyes {
+    bool  have_xform = false;      // ARFaceAnchor eye transforms were submitted
+    float xform[2][16] = {};       // anchor space, column-major; origin = eyeball center
+    bool  measured = false;        // lids were measured on this frame's pixels
+    float lid2d[2][2][9][2] = {};  // detected lids [eye][upper, lower] outer → inner, frame px
+    float weight[2] = {0.f, 0.f};  // how far the measurement moved each eye's rims (0..1)
+    float det_ms = 0.f;            // crop + inference wall time
+};
+
 struct ARKitFace3D {
     bool  valid = false;
     bool  has_blend = false;
-    float verts[ARKIT_NPTS][3];   // face-anchor model space (meters)
+    double t = 0.0;               // the ARFrame's timestamp (camera host time, s)
+    float verts[ARKIT_NPTS][3];   // face-anchor model space (meters); eye rims corrected
     float model[16];              // anchor transform (column-major)
     float view[16];               // camera view matrix (portrait)
     float proj[16];               // projection for the portrait viewport
     float blend[ARKIT_NBLEND];    // MediaPipe blendshape order (_neutral = 0)
     ARKitLight light;
+    ARKitEyes eyes;
     int   w = 0, h = 0;           // viewport the projection targets
 };
 
+// Eyeball center of eye `e` in anchor space: the eye transform's origin. ARKit
+// places it at the eyeball pivot — fixed in the head to 0.05 mm across frames,
+// rotating with gaze, its lid rims ~15 mm out. Without transforms: 12.9 mm
+// behind and 1.4 mm above the rims' centroid, where the pivot sits on real
+// ARKit meshes (three captures, both eyes).
+inline void arkit_eye_center(const ARKitFace3D& f, int e, float out[3]) {
+    if (f.eyes.have_xform) {
+        out[0] = f.eyes.xform[e][12]; out[1] = f.eyes.xform[e][13]; out[2] = f.eyes.xform[e][14];
+        return;
+    }
+    float c[3] = {0.f, 0.f, 0.f};
+    for (int k = 0; k < 12; ++k)
+        for (int a = 0; a < 3; ++a) c[a] += f.verts[kArkitUpper[e][k]][a];
+    for (int k = 1; k < 13; ++k)
+        for (int a = 0; a < 3; ++a) c[a] += f.verts[kArkitLower[e][k]][a];
+    for (int a = 0; a < 3; ++a) out[a] = c[a] / 24.f;
+    out[1] += 0.0014f;
+    out[2] -= 0.0129f;
+}
+
 // Staleness guard: pms_submit_camera_frame notes each frame's host time and
-// arkit_face3d_submit stamps the newest one. arkit_face3d_take returns false
-// when the newest camera frame is >0.15 s past the last face submission — a
-// stalled anchor stream (fast motion, tracking loss) must never keep painting
-// frozen geometry onto fresh video.
+// the face carries its own; arkit_face3d_take returns false when the newest
+// camera frame is >0.15 s past the face — a stalled anchor stream (fast
+// motion, tracking loss) must never keep painting frozen geometry onto fresh
+// video.
 void arkit_face_note_camera_time(double host_time);
 void arkit_face3d_submit(const ARKitFace3D* f);   // null / !valid clears
 bool arkit_face3d_take(ARKitFace3D* out);         // false when empty or stale

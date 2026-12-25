@@ -2,14 +2,15 @@
 //
 // Everything renders on ARKit's own 1220-vertex face mesh, drawn with ARKit's
 // own camera matrices from the same ARFrame as the pixels, so alignment,
-// blinks and expressions are carried by the surface itself. Per frame:
+// blinks and expressions are carried by the surface itself. Its eye rims
+// arrive already moved onto the eyelids measured on the frame's own pixels
+// (arkit_eyes.cpp, at face submit), so every eye effect below — liner, lashes,
+// eyeshadow, skin, occlusion — follows the real eye. Per frame:
 //   1. prep   (half res, mesh)   linear camera color × skin mask, premultiplied;
 //                                second target: the lip core (mean lip color)
 //   2. blur   (half res, 2× 1-D) mask-normalized bilateral → the local skin
 //                                color; its 1×1 mip = the face-mean skin color
 //   2b. lipev (half res, mesh)   lip evidence: redness over the local skin
-//   3a. lidcrop (256², fullscreen) roll-normalized face crop → worker thread:
-//                                MediaPipe's eyelid moves ARKit's lash line
 //   3. face   (full res, mesh)   skin finish, pigment layers, lips, analytic
 //                                3D liner, gloss/highlight
 //   4. lashes (full res)         depth-tested strands, premultiplied over
@@ -32,13 +33,11 @@
 #import <Foundation/Foundation.h>
 #include "arkit_makeup.h"
 #include "arkit_face.h"
+#include "arkit_eyes.h"   // arkit_eyes_note_used
 #include "paths.h"        // app_models_dir()
 #include "stb_image.h"    // mask PNG decode (impl compiled in video.cpp)
 #include "json.hpp"
-#include <onnxruntime_cxx_api.h>
 #include <algorithm>
-#include <atomic>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -46,9 +45,7 @@
 #include <fstream>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -202,20 +199,6 @@ fragment float4 mk_lipev_f(MeshOut in [[stage_in]],
     float support;
     float3 lo = local_skin(blur, sp, u.mean_level, acc, mean_skin, support);
     return float4(lip_evidence(acc, redness(lo)));
-}
-
-// 3a. eyelid crop (256², fullscreen): the face, roll-normalized, as
-// MediaPipe's landmark model takes it. On a worker thread the model's upper
-// eyelid contour corrects ARKit's rim, which rides onto the lid when the lids
-// are lowered and misses the real lid shape (see LidWorker).
-struct CropUni { float2 c; float size; float roll; float2 inv_src; float2 pad; };
-fragment float4 mk_crop_f(FsOut in [[stage_in]], constant CropUni& u [[buffer(0)]],
-                          texture2d<float> src [[texture(0)]]) {
-    constexpr sampler ls(filter::linear, address::clamp_to_zero);
-    float2 l = (in.pos.xy - 0.5) / 256.0 * u.size - 0.5 * u.size;
-    float cr = cos(u.roll), sr = sin(u.roll);
-    float2 f = u.c + float2(l.x * cr - l.y * sr, l.x * sr + l.y * cr);
-    return float4(src.sample(ls, f * u.inv_src).rgb, 1.0);
 }
 
 // 3. face composite.
@@ -462,24 +445,12 @@ void kelvin_rgb(float kelvin, float out[3]) {
     for (int i = 0; i < 3; ++i) out[i] /= std::max(l, 1e-4f);
 }
 
-// ── ARKit topology (constant across faces; see tools/gen_arkit_makeup.py) ──
-// Person's RIGHT eye has x < 0 in anchor space. Polylines run outer → inner.
-const int kUpperR[12] = {1101, 1100, 1099, 1098, 1097, 1096, 1095, 1094, 1093, 1092, 1091, 1090};
-const int kUpperL[12] = {1069, 1070, 1071, 1072, 1073, 1074, 1075, 1076, 1077, 1078, 1079, 1080};
-const int kLowerR[14] = {1101, 1102, 1103, 1104, 1105, 1106, 1107, 1108,
-                         1085, 1086, 1087, 1088, 1089, 1090};
-const int kLowerL[14] = {1069, 1068, 1067, 1066, 1065, 1064, 1063, 1062,
-                         1061, 1084, 1083, 1082, 1081, 1080};
-// MediaPipe-order blendshape slots (ARKitBlendshapes.swift): eyeBlinkLeft = 9,
-// eyeBlinkRight = 10 — anatomical, so the person's right eye blinks with 10.
-const int kBlinkR = 10, kBlinkL = 9;
-
 // ── Look data ────────────────────────────────────────────────────────────────
 struct LashRow {
     int   count = 0, clumps = 0;
     float len_inner_mm = 6.f, len_outer_mm = 10.f, root_mm = 0.1f;
     float lift_deg = 15.f, curl_deg = 50.f, flare = 0.f, wisp = 0.f, clump = 0.f;
-    float offset_mm = 0.f, t0 = 0.f, t1 = 1.f, blink_close = 0.f;
+    float offset_mm = 0.f, t0 = 0.f, t1 = 1.f;
 };
 struct Look {
     id<MTLTexture> mask_a = nil, mask_b = nil;
@@ -528,7 +499,6 @@ LashRow parse_row(const json& j) {
     r.offset_mm = jf(j, "offset_mm", r.offset_mm);
     r.t0 = jf(j, "t0", r.t0);
     r.t1 = jf(j, "t1", r.t1);
-    r.blink_close = jf(j, "blink_close", r.blink_close);
     return r;
 }
 
@@ -638,25 +608,16 @@ struct FaceUniC {
 };
 struct LashVtx { float p0[3]; float p1[3]; float w0, w1, side, end, shade, pad; };
 struct LashUniC { float mvp[16]; float half_target[2]; float px_per_m; float alpha; float color[4]; };
-struct CropUniC { float c[2]; float size; float roll; float inv_src[2]; float pad[2]; };
 static_assert(sizeof(LashVtx) == 48, "LashVtx must match the MSL packed layout");
-constexpr int kCrop = 256;   // MediaPipe landmark input
-constexpr int kCols = 16;    // eyelid rays per upper rim
 
 struct Ctx {
     bool tried = false, ok = false;
     id<MTLDevice> dev = nil;
     id<MTLCommandQueue> upload_q = nil;
     id<MTLRenderPipelineState> prep = nil, blur = nil, lipev = nil, face = nil, lash = nil;
-    id<MTLRenderPipelineState> crop = nil;
     id<MTLDepthStencilState> dss_face = nil, dss_lash = nil;
     id<MTLBuffer> uv = nil, idx = nil;
     id<MTLBuffer> pos[kRing] = {}, nrm[kRing] = {}, lashv[kRing] = {};
-    id<MTLTexture> crop_tex = nil;     // eyelid crop render target
-    id<MTLBuffer> crop_buf = nil;      // its pixels for the eyelid worker (one job in flight)
-    float lid_off[2][2][kCols] = {};   // [eye][upper, lower] smoothed offsets, mm toward the opening
-    double lid_t = -1.0;               // last frame time they were updated
-    double lid_job_t = -1.0;           // last frame time a crop went to the worker
     int ring = 0;
     int tw = 0, th = 0;                                   // full-res target size
     id<MTLTexture> half0 = nil, half1 = nil, half2 = nil;  // prep, blur tmp, blur out (mips)
@@ -719,18 +680,8 @@ bool init_ctx(id<MTLDevice> dev) {
         g.lashv[i] = [dev newBufferWithLength:sizeof(LashVtx) * kMaxLashVerts
                                       options:MTLResourceStorageModeShared];
     }
-    g.crop = make_pso(lib, @"mk_fs_v", @"mk_crop_f", MTLPixelFormatRGBA8Unorm, false, false);
-    MTLTextureDescriptor* cd = [MTLTextureDescriptor
-        texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm width:kCrop height:kCrop
-                                 mipmapped:NO];
-    cd.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
-    cd.storageMode = MTLStorageModePrivate;
-    g.crop_tex = [dev newTextureWithDescriptor:cd];
-    g.crop_buf = [dev newBufferWithLength:(NSUInteger)kCrop * kCrop * 4
-                                  options:MTLResourceStorageModeShared];
     g.upload_q = [dev newCommandQueue];
-    g.ok = g.prep && g.blur && g.lipev && g.face && g.lash && g.crop && g.crop_tex &&
-           g.crop_buf && g.dss_face && g.dss_lash;
+    g.ok = g.prep && g.blur && g.lipev && g.face && g.lash && g.dss_face && g.dss_lash;
     return g.ok;
 }
 
@@ -850,188 +801,17 @@ uint32_t hash_u32(uint32_t x) {
 }
 float rnd(uint32_t seed) { return (float)(hash_u32(seed) & 0xffffff) / 16777215.f; }
 
-// ── Eyelid refinement (MediaPipe) ────────────────────────────────────────────
-// ARKit's eye rims are the lash lines only with the eyes wide open. With the
-// lids lowered (gaze down at the phone — the usual selfie pose) the upper rim
-// rides ~2 mm onto the lid over the iris and sits inside the eye toward the
-// outer corner (the real lid is flatter than ARKit's almond), the lower rim
-// sits inside the eye opening, and ARKit's blink value stays low through all
-// of it. Edge rules on the image cannot tell lashes from lid (eyes open,
-// natural lashes stand above the margin; lowered, they hang over the eye), so
-// the trained lid contours of MediaPipe's landmark model (bundled for the
-// script API) decide. A frame whose GPU work completes while the worker is
-// idle hands it a 256² roll-normalized face crop placed from ARKit's
-// projected mesh (no detector); the worker intersects the model's lid
-// contours with 16 rays per rim cast from that frame's ARKit rims and
-// publishes the offsets (mm, + toward the eye opening). Later frames apply
-// them relative to their own rims — head motion stays ARKit's — smoothed.
-struct LidRay { float p[2], d[2], ppmm; };   // frame px, unit dir toward the opening, px per mm
-struct LidJob {
-    float cx, cy, size, roll;                 // crop placement (frame px, radians)
-    float eye_c[2][2];                        // eye centers (frame px), to pair contours
-    float facing[2];                          // cos(eye normal, direction to the camera)
-    LidRay ray[2][2][kCols];                  // [eye][upper, lower][column]
-    double t;
-};
-// Per eye and lid: offsets on a quadratic fit along the rim (mm), and their trust.
-struct LidResult { float off[2][2][kCols] = {}; float conf[2][2] = {}; double t = -1.0; };
-// MediaPipe 478-mesh lid contours, corner to corner: [mesh eye][upper, lower].
-const int kMpLid[2][2][9] = {
-    {{33, 246, 161, 160, 159, 158, 157, 173, 133}, {33, 7, 163, 144, 145, 153, 154, 155, 133}},
-    {{263, 466, 388, 387, 386, 385, 384, 398, 362}, {263, 249, 390, 373, 374, 380, 381, 382, 362}}};
-
-struct LidWorker {
-    dispatch_queue_t q = nullptr;
-    std::mutex mu;
-    LidResult latest;                         // guarded by mu
-    std::atomic<uint64_t> submitted{0}, done{0};
-    std::unique_ptr<Ort::Session> sess;       // worker thread only
-    bool tried = false;                       // worker thread only
-    std::vector<float> input;                 // worker thread only
-};
-LidWorker lid;
-
-Ort::Env& lid_env() {
-    static Ort::Env env(ORT_LOGGING_LEVEL_ERROR, "pms-eyelid");
-    return env;
-}
-
-// Offsets along one ARKit rim from one MediaPipe contour: ray intersections,
-// then a least-squares quadratic in t. The real lid differs from ARKit's
-// smoothly (shifted, tilted, flatter or more arched); the net's contour does
-// not always — kinks and a turned eye's foreshortened outline fit badly and
-// lose trust, as does an eye facing away from the camera.
-void fit_lid(const float (*lp)[2], const LidRay* rays, float facing, float* off, float& conf) {
-    float raw[kCols];
-    bool ok[kCols];
-    for (int k = 0; k < kCols; ++k) {
-        const LidRay& R = rays[k];
-        float best_s = 1e30f;
-        for (int j = 0; j < 8; ++j) {   // solve p + d·s = a + (b − a)·u
-            const float ax = lp[j][0], ay = lp[j][1];
-            const float ex = lp[j + 1][0] - ax, ey = lp[j + 1][1] - ay;
-            const float den = ex * R.d[1] - R.d[0] * ey;
-            if (std::fabs(den) < 1e-6f) continue;
-            const float wx = ax - R.p[0], wy = ay - R.p[1];
-            const float s = (ex * wy - wx * ey) / den;
-            const float u = (R.d[0] * wy - R.d[1] * wx) / den;
-            if (u >= 0.f && u <= 1.f && std::fabs(s) < std::fabs(best_s)) best_s = s;
-        }
-        raw[k] = best_s / std::max(R.ppmm, 1e-3f);
-        ok[k] = std::fabs(raw[k]) < 4.f;
-    }
-    double s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0;
-    float tlo = 1.f, thi = 0.f;
-    int n = 0;
-    for (int k = 1; k < kCols - 1; ++k) {   // corner rays graze the contour
-        if (!ok[k]) continue;
-        const double t = 0.05 + 0.9 * (k + 0.5) / kCols, t2 = t * t;
-        s0 += 1; s1 += t; s2 += t2; s3 += t2 * t; s4 += t2 * t2;
-        y0 += raw[k]; y1 += raw[k] * t; y2 += raw[k] * t2;
-        tlo = std::min(tlo, (float)t);
-        thi = std::max(thi, (float)t);
-        ++n;
-    }
-    conf = 0.f;
-    std::fill(off, off + kCols, 0.f);
-    const double det = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s3 * s2) + s2 * (s1 * s3 - s2 * s2);
-    if (n < 6 || std::fabs(det) < 1e-12) return;
-    const double a = (y0 * (s2 * s4 - s3 * s3) - s1 * (y1 * s4 - s3 * y2) + s2 * (y1 * s3 - s2 * y2)) / det;
-    const double b = (s0 * (y1 * s4 - s3 * y2) - y0 * (s1 * s4 - s3 * s2) + s2 * (s1 * y2 - y1 * s2)) / det;
-    const double c = (s0 * (s2 * y2 - y1 * s3) - s1 * (s1 * y2 - y1 * s2) + y0 * (s1 * s3 - s2 * s2)) / det;
-    double sq = 0;
-    for (int k = 0; k < kCols; ++k) {
-        const double t = 0.05 + 0.9 * (k + 0.5) / kCols;
-        if (ok[k] && k > 0 && k < kCols - 1) {
-            const double r = raw[k] - (a + b * t + c * t * t);
-            sq += r * r;
-        }
-        const double tc = std::clamp((float)t, tlo, thi);   // hold the ends
-        off[k] = (float)(a + b * tc + c * tc * tc);
-    }
-    const float rms = (float)std::sqrt(sq / n);
-    conf = std::clamp(1.f - (rms - 0.45f) / 0.55f, 0.f, 1.f) * smooth01((facing - 0.65f) / 0.10f);
-}
-
-// Worker thread: one RGBA crop → per-ray offsets, published as `lid.latest`.
-void lid_run(const uint8_t* rgba, const LidJob& job) {
-    LidResult res;
-    res.t = job.t;
-    if (!lid.tried) {
-        lid.tried = true;
-        try {
-            Ort::SessionOptions o;
-            o.SetIntraOpNumThreads(2);   // the live app keeps its cores
-            o.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_ALL);
-            lid.sess = std::make_unique<Ort::Session>(
-                lid_env(), (app_models_dir() + "/face/face_landmarks_v2.onnx").c_str(), o);
-        } catch (const std::exception& e) {
-            NSLog(@"[arkit_makeup] eyelid model unavailable: %s", e.what());
-        }
-    }
-    if (lid.sess) {
-        lid.input.resize((size_t)kCrop * kCrop * 3);
-        for (size_t i = 0; i < (size_t)kCrop * kCrop; ++i)
-            for (int c = 0; c < 3; ++c) lid.input[i * 3 + (size_t)c] = (float)rgba[i * 4 + (size_t)c] / 255.f;
-        int64_t shape[4] = {1, kCrop, kCrop, 3};
-        Ort::MemoryInfo mem = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-        Ort::Value in = Ort::Value::CreateTensor<float>(mem, lid.input.data(), lid.input.size(),
-                                                        shape, 4);
-        const char* in_names[] = {"input_12"};
-        const char* out_names[] = {"Identity", "Identity_1"};   // 478 × xyz (crop px), face flag
-        try {
-            auto out = lid.sess->Run(Ort::RunOptions{nullptr}, in_names, &in, 1, out_names, 2);
-            const float* mesh = out[0].GetTensorData<float>();
-            const float flag = out[1].GetTensorData<float>()[0];
-            if (1.f / (1.f + std::exp(-flag)) > 0.5f) {
-                const float cr = std::cos(job.roll), sr = std::sin(job.roll);
-                float lp[2][2][9][2];   // [mesh eye][upper, lower] contours in frame px
-                for (int m = 0; m < 2; ++m)
-                    for (int l = 0; l < 2; ++l)
-                        for (int j = 0; j < 9; ++j) {
-                            const float* q = mesh + kMpLid[m][l][j] * 3;
-                            const float lx = q[0] / kCrop * job.size - 0.5f * job.size;
-                            const float ly = q[1] / kCrop * job.size - 0.5f * job.size;
-                            lp[m][l][j][0] = job.cx + lx * cr - ly * sr;
-                            lp[m][l][j][1] = job.cy + lx * sr + ly * cr;
-                        }
-                for (int e = 0; e < 2; ++e) {
-                    // Pair contours with ARKit's eyes by image position (mirror-proof).
-                    int m = 0;
-                    float best_d = 1e30f;
-                    for (int mm = 0; mm < 2; ++mm) {
-                        float cx = 0.f, cy = 0.f;
-                        for (int j = 0; j < 9; ++j) { cx += lp[mm][0][j][0]; cy += lp[mm][0][j][1]; }
-                        const float dx = cx / 9.f - job.eye_c[e][0], dy = cy / 9.f - job.eye_c[e][1];
-                        if (dx * dx + dy * dy < best_d) { best_d = dx * dx + dy * dy; m = mm; }
-                    }
-                    for (int l = 0; l < 2; ++l)
-                        fit_lid(lp[m][l], job.ray[e][l], job.facing[e], res.off[e][l], res.conf[e][l]);
-                }
-            }
-        } catch (const std::exception& e) {
-            NSLog(@"[arkit_makeup] eyelid inference: %s", e.what());
-        }
-    }
-    { std::lock_guard<std::mutex> lk(lid.mu); lid.latest = res; }
-    lid.done.fetch_add(1);
-}
-
-// Smoothed eyelid offset (mm toward the opening) at upper-rim parameter t.
-float lid_offset_at(const float* off, float t) {
-    const float k = std::clamp((t - 0.05f) / 0.9f * (float)kCols - 0.5f, 0.f, (float)(kCols - 1));
-    const int i0 = (int)k, i1 = std::min(i0 + 1, kCols - 1);
-    return mixf(off[i0], off[i1], k - (float)i0);
-}
-
-// Lid frame at rim parameter t: position, surface normal, tangent (toward the
-// inner corner) and the returned U — along the lid, away from the eye
-// opening. U is oriented by the opposite rim at the same t, plus a fixed bias
-// (up for the upper lid, down for the lower) where the rims meet at the
-// corners: the eye center sits on the rims of a nearly closed eye, and
-// orienting by it flipped U along the rim (lashes and liner jumped sides).
-V3 lid_frame(const Poly& rim, const Poly& other, float t, bool upper, V3& pos, V3& n, V3& tan) {
-    rim.eval(t, pos, n, tan);
+// Lid frame at rim parameter t: position, normal, tangent (toward the inner
+// corner) and the returned U — along the lid, away from the eye opening. The
+// normal points out of the eyeball (center c): it turns with the lid, so
+// lashes rise from an open lid and drop from a closed one, and it never
+// depends on the rim's mesh normals, which tilt as the lid closes. U is
+// oriented by the opposite rim at the same t, plus a fixed bias (up for the
+// upper lid, down for the lower) where the rims meet at the corners.
+V3 lid_frame(const Poly& rim, const Poly& other, V3 c, float t, bool upper, V3& pos, V3& n, V3& tan) {
+    V3 mesh_n;
+    rim.eval(t, pos, mesh_n, tan);
+    n = normalize(pos - c);
     V3 op, on, ot;
     other.eval(t, op, on, ot);
     const V3 U = normalize(cross(n, tan));
@@ -1040,15 +820,13 @@ V3 lid_frame(const Poly& rim, const Poly& other, float t, bool upper, V3& pos, V
 }
 
 // Strands for one lash row of one eye. Each strand leaves the lash line along
-// the lid's surface normal tilted `lift` toward the lid, curls further toward
-// the lid along its length, flares outward at the outer corner, and converges
-// on its clump's tip (wispy clusters). Lid motion rotates the local frame, so
-// blinks carry the fringe with the lid. `lid_off`: the eyelid offsets that
-// move the roots onto the real lash line; `width_k` thins the whole row
-// (lower lashes disappear as the eye closes).
-void build_row(std::vector<LashVtx>& out, const Poly& rim, const Poly& other, bool upper,
-               const LashRow& R, float blink, uint32_t seed, const float* lid_off, float width_k) {
-    if (R.count <= 0 || width_k < 0.02f) return;
+// the eyeball's normal tilted `lift` toward the lid, curls further toward the
+// lid along its length, flares outward at the outer corner, and converges on
+// its clump's tip (wispy clusters). The rims already sit on the real lids and
+// the frame turns with the lid, so blinks carry the fringe with it.
+void build_row(std::vector<LashVtx>& out, const Poly& rim, const Poly& other, V3 eye_c,
+               bool upper, const LashRow& R, uint32_t seed) {
+    if (R.count <= 0) return;
     constexpr int kSeg = 6;
     struct Strand { V3 pts[kSeg + 1]; float w0; int clump; };
     std::vector<Strand> strands((size_t)R.count);
@@ -1058,13 +836,7 @@ void build_row(std::vector<LashVtx>& out, const Poly& rim, const Poly& other, bo
         float u0 = ((float)i + 0.5f + (rnd(sd) - 0.5f) * 0.7f) / (float)R.count;
         float t = mixf(R.t0, R.t1, std::clamp(u0, 0.f, 1.f));
         V3 root, n, tan;
-        const V3 U = lid_frame(rim, other, t, upper, root, n, tan);   // along the lid, away from the opening
-        if (R.blink_close > 0.f && blink > 0.f) {            // ARKit's lids never fully meet
-            V3 op, on, ot;
-            other.eval(t, op, on, ot);
-            root = root + (op - root) * (blink * R.blink_close);
-        }
-        if (lid_off) root = root - U * (lid_offset_at(lid_off, t) * 1e-3f);
+        const V3 U = lid_frame(rim, other, eye_c, t, upper, root, n, tan);   // along the lid, away from the opening
         root = root + U * (R.offset_mm * 1e-3f) + n * 3e-4f; // 0.3 mm stand-off: no z-fight
         float clump_n = R.clumps > 0 ? (float)R.clumps : (float)R.count;
         int ci = std::min((int)(u0 * clump_n), (int)clump_n - 1);
@@ -1078,7 +850,7 @@ void build_row(std::vector<LashVtx>& out, const Poly& rim, const Poly& other, bo
         Strand& S = strands[(size_t)i];
         S.pts[0] = root;
         S.clump = ci;
-        S.w0 = R.root_mm * 1e-3f * (0.8f + 0.4f * rnd(sd + 3u)) * width_k;
+        S.w0 = R.root_mm * 1e-3f * (0.8f + 0.4f * rnd(sd + 3u));
         for (int j = 1; j <= kSeg; ++j) {
             float s = ((float)j - 0.5f) / (float)kSeg;
             float ang = lift + curl * std::pow(s, 1.4f);
@@ -1133,6 +905,7 @@ bool arkit_makeup_encode(id<MTLDevice> dev, id<MTLCommandBuffer> cb,
     if (!init_ctx(dev)) { *status = "pso_failed"; return false; }
     const Look* L = get_look(look_id);
     if (!L) { *status = "look_missing"; return false; }
+    arkit_eyes_note_used(time_s);   // keep the eyelids measured while a look is drawn
     const int W = (int)dst.width, H = (int)dst.height;
     ensure_targets(W, H);
     if (!g.half0 || !g.half1 || !g.half2 || !g.half_lip || !g.half_ev || !g.depth) {
@@ -1249,10 +1022,10 @@ bool arkit_makeup_encode(id<MTLDevice> dev, id<MTLCommandBuffer> cb,
 
     // ── 3. face composite (full res) ──
     Poly upR, upL, loR, loL;
-    upR.build(kUpperR, 12, f.verts, nrm);
-    upL.build(kUpperL, 12, f.verts, nrm);
-    loR.build(kLowerR, 14, f.verts, nrm);
-    loL.build(kLowerL, 14, f.verts, nrm);
+    upR.build(kArkitUpper[0], 12, f.verts, nrm);
+    upL.build(kArkitUpper[1], 12, f.verts, nrm);
+    loR.build(kArkitLower[0], 14, f.verts, nrm);
+    loL.build(kArkitLower[1], 14, f.verts, nrm);
 
     FaceUniC fu{};
     fu.inv_target[0] = 1.f / (float)W;
@@ -1284,58 +1057,22 @@ bool arkit_makeup_encode(id<MTLDevice> dev, id<MTLCommandBuffer> cb,
     fu.light_dir[3] = gain;
     kelvin_rgb(f.light.kelvin, fu.light_col);
 
-    // Eye centers (rim means) orient "up the lid" for liner and lashes.
+    // Eyeball centers: the lid frames of liner and lashes.
     const Poly* uppers[2] = {&upR, &upL};
     const Poly* lowers[2] = {&loR, &loL};
-    V3 eye_c[2] = {v3(0, 0, 0), v3(0, 0, 0)};
+    V3 eye_c[2];
     for (int e = 0; e < 2; ++e) {
-        for (const V3& p : uppers[e]->p) eye_c[e] = eye_c[e] + p;
-        for (const V3& p : lowers[e]->p) eye_c[e] = eye_c[e] + p;
-        eye_c[e] = eye_c[e] * (1.f / (float)(uppers[e]->p.size() + lowers[e]->p.size()));
+        float c3[3];
+        arkit_eye_center(f, e, c3);
+        eye_c[e] = v3(c3[0], c3[1], c3[2]);
     }
 
-    // ── Eyelid refinement: apply the latest MediaPipe result (see LidWorker) ──
-    auto to_px = [&](V3 p, float& x, float& y) {
-        const float cx = mvp[0] * p.x + mvp[4] * p.y + mvp[8] * p.z + mvp[12];
-        const float cy = mvp[1] * p.x + mvp[5] * p.y + mvp[9] * p.z + mvp[13];
-        const float iw = 1.f / std::max(mvp[3] * p.x + mvp[7] * p.y + mvp[11] * p.z + mvp[15], 1e-6f);
-        x = (cx * iw * 0.5f + 0.5f) * (float)W;
-        y = (0.5f - cy * iw * 0.5f) * (float)H;
-    };
-    const float blink_e[2] = {f.has_blend ? f.blend[kBlinkR] : 0.f,
-                              f.has_blend ? f.blend[kBlinkL] : 0.f};
-    if (!lid.q) lid.q = dispatch_queue_create("pms.arkit.eyelid", DISPATCH_QUEUE_SERIAL);
-    static const bool lid_sync = getenv("PMS_ARKIT_SYNC") != nullptr;   // replay: deterministic
-    if (lid_sync)
-        for (int i = 0; i < 4000 && lid.done.load() != lid.submitted.load(); ++i)
-            std::this_thread::sleep_for(std::chrono::microseconds(500));
-    LidResult lr;
-    { std::lock_guard<std::mutex> lk(lid.mu); lr = lid.latest; }
-    const bool new_face = g.lid_t < 0.0 || time_s < g.lid_t || time_s - g.lid_t > 0.3;
-    g.lid_t = time_s;
-    const bool fresh = lr.t >= 0.0 && std::fabs(time_s - lr.t) < 0.35;
-    // No blink fade: ARKit's blink stays low while the real lids are half
-    // down (looking at the screen) — exactly when the correction matters.
-    for (int e = 0; e < 2; ++e)
-        for (int l = 0; l < 2; ++l) {
-            const float w = fresh ? lr.conf[e][l] : 0.f;
-            for (int k = 0; k < kCols; ++k) {
-                const float tgt = std::clamp(lr.off[e][l][k], -3.f, 3.f) * w;
-                // The net's contour jitters ±0.5 mm frame to frame on a still
-                // face; real lid moves (gaze shifts, blinks) are bigger.
-                float& cur = g.lid_off[e][l][k];
-                const float delta = tgt - cur;
-                const float alpha = std::clamp(0.12f + 0.4f * std::fabs(delta), 0.12f, 0.75f);
-                cur = new_face ? tgt : cur + alpha * delta;
-            }
-        }
-
-    // Liner: one centerline per eye. Along the lash line (ARKit's rim moved by
-    // the eyelid offsets) from the inner corner to just short of the outer
-    // corner (where the rim turns down into the lower lid), lifted half a
-    // stroke onto the lid so the ink's lower edge sits on the lash line; then
-    // a quadratic wing that leaves in the lash line's own direction and bends
-    // to the look's wing angle — one stroke, so band and wing never cross.
+    // Liner: one centerline per eye. Along the lash line from the inner
+    // corner to just short of the outer corner (where the rim turns down into
+    // the lower lid), lifted half a stroke onto the lid so the ink's lower
+    // edge sits on the lash line; then a quadratic wing that leaves in the
+    // lash line's own direction and bends to the look's wing angle — one
+    // stroke, so band and wing never cross.
     const float w_in = L->liner_in_mm * 1e-3f, w_out = L->liner_out_mm * 1e-3f;
     const float off = L->liner_offset_mm * 1e-3f, wing_len = L->wing_mm * 1e-3f;
     const float t_end = 0.12f;
@@ -1346,10 +1083,10 @@ bool arkit_makeup_encode(id<MTLDevice> dev, id<MTLCommandBuffer> cb,
         V3 pos, n, tan;
         for (int i = 0; i < 10; ++i) {
             const float t = 1.f - (1.f - t_end) * (float)i / 9.f;    // inner → outer
-            const V3 U = lid_frame(P, *lowers[e], t, true, pos, n, tan);
+            const V3 U = lid_frame(P, *lowers[e], eye_c[e], t, true, pos, n, tan);
             const float w = mixf(w_out, w_in, smooth01(t))
                           * (1.f - 0.6f * smooth01((t - 0.8f) / 0.2f));
-            const V3 c = pos + U * (0.5f * w + off - lid_offset_at(g.lid_off[e][0], t) * 1e-3f);
+            const V3 c = pos + U * (0.5f * w + off);
             S[i][0] = c.x; S[i][1] = c.y; S[i][2] = c.z; S[i][3] = w;
         }
         // `tan` is the lash line's direction at t_end (toward the inner corner).
@@ -1370,103 +1107,15 @@ bool arkit_makeup_encode(id<MTLDevice> dev, id<MTLCommandBuffer> cb,
         fu.corner_n[e][0] = nO.x; fu.corner_n[e][1] = nO.y; fu.corner_n[e][2] = nO.z;
     }
 
-    // Lash strands (anchor space); roots ride the eyelid offsets. Lower lashes
-    // fade out as the eye closes — judged by the real opening (ARKit's, closed
-    // by both lid corrections), since ARKit's blink lags lowered lids; on a
-    // closed eye they are tucked under the upper fringe, drawn they smudge.
+    // Lash strands (anchor space), rooted on the corrected rims.
     static std::vector<LashVtx> lv;
     lv.clear();
     if (L->lash_amt > 0.f) {
-        float lower_k[2];
-        for (int e = 0; e < 2; ++e) {
-            V3 pu, nu, tu, pl, nl, tl;
-            uppers[e]->eval(0.5f, pu, nu, tu);
-            lowers[e]->eval(0.5f, pl, nl, tl);
-            const float open_mm = length(pu - pl) * 1e3f - lid_offset_at(g.lid_off[e][0], 0.5f)
-                                - lid_offset_at(g.lid_off[e][1], 0.5f);
-            lower_k[e] = smooth01((open_mm - 2.f) / 3.f) * (1.f - smooth01((blink_e[e] - 0.5f) / 0.35f));
-        }
-        build_row(lv, upR, loR, true, L->upper, blink_e[0], 11u, g.lid_off[0][0], 1.f);
-        build_row(lv, upL, loL, true, L->upper, blink_e[1], 12u, g.lid_off[1][0], 1.f);
-        build_row(lv, loR, upR, false, L->lower, blink_e[0], 21u, g.lid_off[0][1], lower_k[0]);
-        build_row(lv, loL, upL, false, L->lower, blink_e[1], 22u, g.lid_off[1][1], lower_k[1]);
+        build_row(lv, upR, loR, eye_c[0], true, L->upper, 11u);
+        build_row(lv, upL, loL, eye_c[1], true, L->upper, 12u);
+        build_row(lv, loR, upR, eye_c[0], false, L->lower, 21u);
+        build_row(lv, loL, upL, eye_c[1], false, L->lower, 22u);
         if (!lv.empty()) std::memcpy(g.lashv[r].contents, lv.data(), sizeof(LashVtx) * lv.size());
-    }
-
-    // ── 3a. eyelid crop → worker (one job in flight, ≤ 30 Hz: lids change
-    // slowly; the smoothing absorbs the latency) ──
-    if (lid.done.load() == lid.submitted.load() &&
-        (lid_sync || g.lid_job_t < 0.0 || time_s < g.lid_job_t || time_s - g.lid_job_t >= 1.0 / 30.0)) {
-        g.lid_job_t = time_s;
-        LidJob job{};
-        job.t = time_s;
-        float bx0 = 1e30f, by0 = 1e30f, bx1 = -1e30f, by1 = -1e30f;
-        for (int i = 0; i < ARKIT_NPTS; ++i) {
-            float x, y;
-            to_px(v3(f.verts[i][0], f.verts[i][1], f.verts[i][2]), x, y);
-            bx0 = std::min(bx0, x); bx1 = std::max(bx1, x);
-            by0 = std::min(by0, y); by1 = std::max(by1, y);
-        }
-        // The landmark net was trained on detector-shaped crops: 1.6× a face
-        // box sitting a little higher than the mesh (forehead included).
-        job.cx = 0.5f * (bx0 + bx1);
-        job.cy = 0.5f * (by0 + by1) - 0.05f * (by1 - by0);
-        job.size = std::max(bx1 - bx0, by1 - by0) * 1.28f;
-        float rx, ry, lx, ly;
-        to_px(upR.p.front(), rx, ry);
-        to_px(upL.p.front(), lx, ly);
-        job.roll = std::atan2(ly - ry, lx - rx);
-        for (int e = 0; e < 2; ++e) {
-            to_px(eye_c[e], job.eye_c[e][0], job.eye_c[e][1]);
-            // Facing: the rim's mean surface normal vs. the direction to the camera.
-            V3 nsum = v3(0, 0, 0);
-            for (const V3& nn : uppers[e]->n) nsum = nsum + nn;
-            const V3 nv = normalize(mat4_dir(mv, nsum));
-            const V3 pv = mat4_dir(mv, eye_c[e]) + v3(mv[12], mv[13], mv[14]);
-            job.facing[e] = dot(nv, normalize(pv * -1.f));
-            for (int l = 0; l < 2; ++l)   // rays from ARKit's rims toward the opening
-                for (int k = 0; k < kCols; ++k) {
-                    const float t = 0.05f + 0.9f * ((float)k + 0.5f) / (float)kCols;
-                    V3 pos, n, tan;
-                    const V3 U = lid_frame(l == 0 ? *uppers[e] : *lowers[e],
-                                           l == 0 ? *lowers[e] : *uppers[e], t, l == 0, pos, n, tan);
-                    float ax, ay, bx, by;
-                    to_px(pos, ax, ay);
-                    to_px(pos - U * 1e-3f, bx, by);
-                    const float dx = bx - ax, dy = by - ay, len = std::sqrt(dx * dx + dy * dy);
-                    LidRay& R = job.ray[e][l][k];
-                    R.p[0] = ax; R.p[1] = ay;
-                    R.d[0] = len > 1e-4f ? dx / len : 0.f;
-                    R.d[1] = len > 1e-4f ? dy / len : 1.f;
-                    R.ppmm = len;
-                }
-        }
-        CropUniC cu{};
-        cu.c[0] = job.cx; cu.c[1] = job.cy; cu.size = job.size; cu.roll = job.roll;
-        cu.inv_src[0] = 1.f / (float)W; cu.inv_src[1] = 1.f / (float)H;
-        MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
-        rp.colorAttachments[0].texture = g.crop_tex;
-        rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
-        rp.colorAttachments[0].storeAction = MTLStoreActionStore;
-        id<MTLRenderCommandEncoder> ce = [cb renderCommandEncoderWithDescriptor:rp];
-        [ce setRenderPipelineState:g.crop];
-        [ce setFragmentBytes:&cu length:sizeof(cu) atIndex:0];
-        [ce setFragmentTexture:src atIndex:0];
-        [ce drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-        [ce endEncoding];
-        id<MTLBlitCommandEncoder> cbl = [cb blitCommandEncoder];
-        [cbl copyFromTexture:g.crop_tex sourceSlice:0 sourceLevel:0
-                sourceOrigin:MTLOriginMake(0, 0, 0) sourceSize:MTLSizeMake(kCrop, kCrop, 1)
-                    toBuffer:g.crop_buf destinationOffset:0
-      destinationBytesPerRow:(NSUInteger)kCrop * 4
-    destinationBytesPerImage:(NSUInteger)kCrop * kCrop * 4];
-        [cbl endEncoding];
-        lid.submitted.fetch_add(1);
-        id<MTLBuffer> buf = g.crop_buf;
-        [cb addCompletedHandler:^(id<MTLCommandBuffer> done_cb) {
-            if (done_cb.status != MTLCommandBufferStatusCompleted) { lid.done.fetch_add(1); return; }
-            dispatch_async(lid.q, ^{ lid_run((const uint8_t*)buf.contents, job); });
-        }];
     }
 
     {

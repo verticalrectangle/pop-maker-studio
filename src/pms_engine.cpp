@@ -9,10 +9,12 @@
 #include "audio.h"
 #include "face_track.h"
 #include "arkit_face.h"
+#include "arkit_eyes.h"
 #include "ipc_server.h"
 #include "engine_runtime.h"
 #if defined(__APPLE__)
 #include "metal_render.h"
+#include <CoreVideo/CoreVideo.h>
 #endif
 #include "globals.h"
 #include "paths.h"
@@ -118,20 +120,25 @@ void pms_submit_person_matte(pms_engine*, void* cv_pixel_buffer_r8, double host_
 #endif
 }
 
-void pms_submit_arkit_face_3d(pms_engine*, const float* verts_1220x3,
-                              const float* model_4x4,
-                              const float* view_4x4,
-                              const float* proj_4x4,
-                              const float* blendshapes_52,
-                              const pms_arkit_light* light,
-                              int is_tracked, int w, int h) {
+float pms_submit_arkit_face_3d(pms_engine*, const float* verts_1220x3,
+                               const float* model_4x4,
+                               const float* view_4x4,
+                               const float* proj_4x4,
+                               const float* eye_l_4x4,
+                               const float* eye_r_4x4,
+                               const float* blendshapes_52,
+                               const pms_arkit_light* light,
+                               void* cv_pixel_buffer_bgra,
+                               double host_time,
+                               int is_tracked, int w, int h) {
     if (!verts_1220x3 || !model_4x4 || !view_4x4 || !proj_4x4 ||
         !is_tracked || w <= 0 || h <= 0) {
         arkit_face3d_submit(nullptr);
-        return;
+        return 0.f;
     }
     static ARKitFace3D f;   // large; engine submits are single-threaded
     f.valid = true;
+    f.t = host_time;
     memcpy(f.verts, verts_1220x3, sizeof(f.verts));
     memcpy(f.model, model_4x4, sizeof(f.model));
     memcpy(f.view, view_4x4, sizeof(f.view));
@@ -149,7 +156,30 @@ void pms_submit_arkit_face_3d(pms_engine*, const float* verts_1220x3,
         if (light->ambient_kelvin > 0.f)    f.light.kelvin = light->ambient_kelvin;
     }
     f.w = w; f.h = h;
+    f.eyes = ARKitEyes{};
+    f.eyes.have_xform = eye_l_4x4 && eye_r_4x4;
+    if (f.eyes.have_xform) {   // eye 0 = the person's right eye
+        memcpy(f.eyes.xform[0], eye_r_4x4, sizeof(f.eyes.xform[0]));
+        memcpy(f.eyes.xform[1], eye_l_4x4, sizeof(f.eyes.xform[1]));
+    }
+#if defined(__APPLE__)
+    CVPixelBufferRef pb = (CVPixelBufferRef)cv_pixel_buffer_bgra;
+    if (pb && CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA &&
+        CVPixelBufferLockBaseAddress(pb, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess) {
+        ArkitPixels px;
+        px.data = (const uint8_t*)CVPixelBufferGetBaseAddress(pb);
+        px.w = (int)CVPixelBufferGetWidth(pb);
+        px.h = (int)CVPixelBufferGetHeight(pb);
+        px.stride = (int)CVPixelBufferGetBytesPerRow(pb);
+        px.bpp = 4;
+        arkit_eyes_update(&f, px);
+        CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
+    }
+#else
+    (void)cv_pixel_buffer_bgra;
+#endif
     arkit_face3d_submit(&f);
+    return f.eyes.det_ms;
 }
 
 void pms_submit_layer_frame(pms_engine*, int track, int clip,

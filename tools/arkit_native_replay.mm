@@ -1,20 +1,26 @@
 // arkit_native_replay.mm — renders ARKit makeup looks through the real engine.
 //
-// Fixture mode: replays a capture recorded on the phone (triple-tap in the
-// record screen → Documents/arkit_capture_<ts>/: frames.jsonl + fNNNN.jpg).
+// Fixture mode: replays a fixture recorded on the phone — a guided capture
+// (triple-tap in the record screen) or a flag (the flag button: the last 3 s)
+// → Documents/arkit_capture_<ts>/ or arkit_flag_<ts>/: frames.jsonl + fNNNN.jpg.
 // Every recorded ARFrame's own camera image is submitted with its own mesh,
-// matrices, blendshapes and light estimate — exactly what the app submits —
-// so the PNGs show the look on the wearer's real face, in its real light.
+// matrices, eye transforms, blendshapes and light estimate — exactly what the
+// app submits — so the eyelids are measured on the same pixels and the PNGs
+// show the look on the wearer's real face, in its real light.
 //
 //   arkit-native-replay <capture_dir> <out_dir> <look_id> [amount=1]
-//                       [--every N=15] [--frames i,j,...] [--raw]
+//                       [--every N=15] [--frames i,j,...] [--raw] [--lids]
 //
-//   Writes <out_dir>/fNNNN.png for every Nth frame plus the hardest frames
-//   (max blink, max jaw-open, max smile, max head yaw); --raw also writes the
-//   untouched frame as fNNNN_raw.png for before/after review.
+//   Writes <out_dir>/fNNNN.png for every Nth frame, the hardest frames (max
+//   blink, max jaw-open, max smile, max head yaw) and, in a guided capture,
+//   each condition's middle settled frame; --raw also writes the
+//   untouched frame as fNNNN_raw.png for before/after review; --lids draws
+//   the measured eyelids over the PNGs (green upper, cyan lower), so a wrong
+//   eye is visibly either a wrong measurement (lines off the lids) or wrong
+//   rendering (lines right, makeup off them).
 //
 // Synthetic mode: the canonical ARKit head over flat skin — neutral, blink,
-// yaw — with assertions (CI-able, no capture needed):
+// yaw — with assertions (CI-able, no capture needed; no eyelid measurement):
 //
 //   arkit-native-replay synth <out_dir> <look_id> [amount=1]
 //
@@ -28,6 +34,7 @@
 #include <fstream>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #define Marker PMSCarbonAIFFMarker
@@ -37,6 +44,8 @@
 
 #include "../src/pms_engine.h"
 #include "../src/metal_render.h"
+#include "../src/arkit_face.h"
+#include "../src/arkit_eyes.h"
 #include "stb_image.h"
 #include "stb_image_write.h"
 #include "json.hpp"
@@ -107,6 +116,18 @@ static Img render() {
     return im;
 }
 
+static void draw_line(Img& im, float x0, float y0, float x1, float y1, const uint8_t bgr[3]) {
+    const int n = (int)std::ceil(std::max(std::fabs(x1 - x0), std::fabs(y1 - y0)) * 2.f) + 1;
+    for (int i = 0; i <= n; ++i) {
+        const float t = (float)i / (float)n;
+        const int x = (int)std::lround(x0 + (x1 - x0) * t - 0.5f);
+        const int y = (int)std::lround(y0 + (y1 - y0) * t - 0.5f);
+        if (x < 0 || y < 0 || x >= W || y >= H) continue;
+        uint8_t* p = im.px.data() + ((size_t)y * W + (size_t)x) * 4;
+        p[0] = bgr[0]; p[1] = bgr[1]; p[2] = bgr[2];
+    }
+}
+
 static void write_png(const std::string& path, const uint8_t* bgra) {
     std::vector<uint8_t> rgb((size_t)W * H * 3);
     for (size_t i = 0; i < (size_t)W * H; ++i) {
@@ -167,7 +188,7 @@ static pms_arkit_light light_of(const json& rec) {
 }
 
 static int run_fixture(const std::string& dir, const std::string& out, const std::string& look,
-                       double amount, int every, const std::set<int>& only, bool raw) {
+                       double amount, int every, const std::set<int>& only, bool raw, bool lids) {
     std::vector<json> recs;
     {
         std::ifstream in(dir + "/frames.jsonl");
@@ -198,15 +219,34 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
         for (int k = 0; k < 4; ++k)
             if (s[k] > score[k]) { score[k] = s[k]; best[k] = i; }
     }
+    // A guided capture labels frames with their step's condition; each
+    // condition's middle settled frame (lead-in over) whose image is on disk
+    // gets a PNG too.
+    std::vector<std::pair<std::string, std::vector<int>>> conds;
+    for (int i = 0; i < (int)recs.size(); ++i) {
+        const json& r = recs[(size_t)i];
+        if (!r.contains("cond") || !r.contains("img") || !r.value("settled", false)) continue;
+        if (!std::ifstream(dir + "/" + r["img"].get<std::string>()).good()) continue;
+        const std::string c = r["cond"].get<std::string>();
+        auto it = std::find_if(conds.begin(), conds.end(), [&](const auto& p) { return p.first == c; });
+        if (it == conds.end()) {
+            conds.emplace_back(c, std::vector<int>{});
+            it = conds.end() - 1;
+        }
+        it->second.push_back(i);
+    }
     std::set<int> picks = only;
     if (picks.empty()) {
         for (int i = 0; i < (int)recs.size(); i += std::max(every, 1)) picks.insert(i);
         for (int k : best) picks.insert(k);
+        for (const auto& c : conds) picks.insert(c.second[c.second.size() / 2]);
     }
 
     set_look(look, amount);
+    arkit_eyes_set_mode(ArkitEyesMode::Always);   // measure every frame, renderer or not
     CVPixelBufferRef pb = make_frame();
-    int written = 0;
+    int written = 0, measured = 0;
+    std::vector<float> det_ms;
     for (int i = 0; i < (int)recs.size(); ++i) {
         const json& r = recs[(size_t)i];
         if (!r.contains("img")) continue;
@@ -223,15 +263,32 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
             fail("bad record " + std::to_string(i));
         pms_arkit_light light = light_of(r);
         const double t = r.value("t", (double)i / 30.0);
-        pms_submit_camera_frame(g_e, pb, 0, t);
+        std::vector<float> el, er;
+        if (r.contains("eye_l") && r.contains("eye_r")) { el = floats(r["eye_l"]); er = floats(r["eye_r"]); }
+        const bool eyes = el.size() == 16 && er.size() == 16;
+        // The app's order: the face (measured on these pixels) before its frame.
         pms_submit_arkit_face_3d(g_e, v.data(), m.data(), vw.data(), pj.data(),
-                                 bl.size() == 52 ? bl.data() : nullptr, &light, 1, W, H);
+                                 eyes ? el.data() : nullptr, eyes ? er.data() : nullptr,
+                                 bl.size() == 52 ? bl.data() : nullptr, &light, pb, t, 1, W, H);
+        pms_submit_camera_frame(g_e, pb, 0, t);
+        static ARKitFace3D face;
+        const bool have = arkit_face3d_take(&face);
+        if (have && face.eyes.measured) { ++measured; det_ms.push_back(face.eyes.det_ms); }
         Img im = render();       // every frame renders: the vertex filter runs in time
         if (picks.count(i)) {
             const std::string st = face_status();
             if (st != "applied") fail("frame " + std::to_string(i) + ": face_fx status " + st);
             char nm[64];
             snprintf(nm, sizeof nm, "/f%04d.png", i);
+            if (lids && have && face.eyes.measured) {
+                const uint8_t green[3] = {0, 255, 0}, cyan[3] = {255, 200, 0};
+                for (int e = 0; e < 2; ++e)
+                    for (int l = 0; l < 2; ++l)
+                        for (int j = 0; j + 1 < 9; ++j)
+                            draw_line(im, face.eyes.lid2d[e][l][j][0], face.eyes.lid2d[e][l][j][1],
+                                      face.eyes.lid2d[e][l][j + 1][0], face.eyes.lid2d[e][l][j + 1][1],
+                                      l == 0 ? green : cyan);
+            }
             write_png(out + nm, im.px.data());
             if (raw) {
                 std::vector<uint8_t> src((size_t)W * H * 4);
@@ -249,8 +306,25 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
         stbi_image_free(rgb);
     }
     CVPixelBufferRelease(pb);
+    std::sort(det_ms.begin(), det_ms.end());
     printf("arkit native replay: %d frames, %d PNGs in %s (blink f%04d, jaw f%04d, smile f%04d, yaw f%04d)\n",
            (int)recs.size(), written, out.c_str(), best[0], best[1], best[2], best[3]);
+    if (!conds.empty()) {
+        printf("  conditions:");
+        for (const auto& c : conds) printf(" %s f%04d", c.first.c_str(), c.second[c.second.size() / 2]);
+        printf("\n");
+    }
+    if (!det_ms.empty())
+        printf("  eyelids measured on %d frames: detector median %.1f ms, p95 %.1f ms\n", measured,
+               det_ms[det_ms.size() / 2], det_ms[(det_ms.size() * 95) / 100]);
+    // The phone's own cost, recorded per frame while a look was live.
+    std::vector<float> phone;
+    for (const json& r : recs)
+        if (r.value("eyes_ms", 0.f) > 0.f) phone.push_back(r["eyes_ms"].get<float>());
+    std::sort(phone.begin(), phone.end());
+    if (!phone.empty())
+        printf("  phone: eyelids measured on %zu frames, median %.1f ms, p95 %.1f ms\n", phone.size(),
+               phone[phone.size() / 2], phone[(phone.size() * 95) / 100]);
     return 0;
 }
 
@@ -322,10 +396,12 @@ static int run_synth(const std::string& out, const std::string& look, double amo
                             {"yaw", 0.f, 22.f * (float)M_PI / 180.f}};
     double t = 1.0;
     auto submit = [&](const float (*v)[3], const float* m, const float* b) {
+        pms_submit_arkit_face_3d(g_e, &v[0][0], m, view, proj, nullptr, nullptr, b, &light,
+                                 nullptr, t, 1, W, H);
         pms_submit_camera_frame(g_e, pb, 0, t);
-        pms_submit_arkit_face_3d(g_e, &v[0][0], m, view, proj, b, &light, 1, W, H);
         t += 0.2;   // > the vertex filter's reset gap: each pose renders unfiltered
     };
+    arkit_eyes_set_mode(ArkitEyesMode::Off);   // flat skin: no eyelids to measure
     set_look(look, amount);
     std::vector<Img> outs;
     for (const Frame& fr : frames) {
@@ -401,19 +477,20 @@ static int run_synth(const std::string& out, const std::string& look, double amo
 int main(int argc, char** argv) {
     if (argc < 4) {
         fprintf(stderr,
-                "usage: %s <capture_dir> <out_dir> <look_id> [amount] [--every N] [--frames i,j] [--raw]\n"
+                "usage: %s <capture_dir> <out_dir> <look_id> [amount] [--every N] [--frames i,j] [--raw] [--lids]\n"
                 "       %s synth <out_dir> <look_id> [amount]\n", argv[0], argv[0]);
         return 2;
     }
     const std::string src = argv[1], out = argv[2], look = argv[3];
     double amount = 1.0;
     int every = 15;
-    bool raw = false;
+    bool raw = false, lids = false;
     std::set<int> only;
     for (int i = 4; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--every" && i + 1 < argc) every = atoi(argv[++i]);
         else if (a == "--raw") raw = true;
+        else if (a == "--lids") lids = true;
         else if (a == "--frames" && i + 1 < argc) {
             std::string list = argv[++i];
             for (size_t p = 0; p < list.size();) {
@@ -424,9 +501,6 @@ int main(int argc, char** argv) {
             }
         } else amount = atof(a.c_str());
     }
-    // The eyelid model runs on a worker thread; in the replay each frame waits
-    // for the previous frame's result, so PNGs are deterministic.
-    setenv("PMS_ARKIT_SYNC", "1", 1);
     @autoreleasepool {
         const char* sd = getenv("PMS_SHADER_DIR");
         const std::string home = getenv("HOME") ? getenv("HOME") : "";
@@ -439,7 +513,7 @@ int main(int argc, char** argv) {
         if (!g_e) fail("pms_create");
         g_rq = [g_dev newCommandQueue];
         int rc = src == "synth" ? run_synth(out, look, amount)
-                                : run_fixture(src, out, look, amount, every, only, raw);
+                                : run_fixture(src, out, look, amount, every, only, raw, lids);
         pms_destroy(g_e);
         return rc;
     }

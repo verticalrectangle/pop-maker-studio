@@ -130,6 +130,7 @@ set(PMS_ENGINE_SOURCES
     src/face_cache.cpp
     src/face_filters.cpp
     src/arkit_face.cpp
+    src/arkit_eyes.cpp
     src/recorder.cpp
     src/video_recorder.cpp
     src/av_sync.cpp
@@ -261,6 +262,12 @@ add_dependencies(pms-engine check_engine_deps)
 add_executable(engine-smoke tools/engine_smoke.cpp)
 target_link_libraries(engine-smoke PRIVATE pms-engine)
 target_include_directories(engine-smoke PRIVATE src ${CMAKE_SOURCE_DIR}/vendor)
+
+# arkit-eyes-check: runs the eyelid measurement (src/arkit_eyes.cpp) over a
+# recorded ARKit fixture without a GPU — overlays + per-frame metrics.
+add_executable(arkit-eyes-check tools/arkit_eyes_check.cpp)
+target_link_libraries(arkit-eyes-check PRIVATE pms-engine)
+target_include_directories(arkit-eyes-check PRIVATE src ${CMAKE_SOURCE_DIR}/vendor)
 
 # shape-smoke: verify the shape clip engine surface (ClipType::Shape) through
 # the C ABI — preset bake, freehand path, style, morph keyframes, draw-on,
