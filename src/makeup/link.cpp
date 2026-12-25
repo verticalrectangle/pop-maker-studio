@@ -840,24 +840,25 @@ struct Link::Impl {
                 batch.swap(raw);
                 st.dropped += batch.size() - 1;
             }
-            record(batch);
             Raw& r = batch.back();
             const bool ok = decode_frame(r.payload.data() + r.parts.jpeg_at, r.payload.size() - r.parts.jpeg_at,
                                          *r.frame, nullptr);
             {
                 std::lock_guard<std::mutex> lk(mu);
-                if (st.state != LinkState::Connected || r.frame->session != session) continue;
-                if (ok) {
-                    if (latest && latest->session == session && !latest_taken) ++st.dropped;
-                    latest = std::move(r.frame);
-                    latest_taken = false;
-                } else {               // it will never be shown; do not keep the phone waiting
-                    ++st.dropped;
-                    ack_n = std::max(ack_n, r.frame->index);
+                if (st.state == LinkState::Connected && r.frame->session == session) {
+                    if (!ok) {             // it will never be shown; do not keep the phone waiting
+                        ++st.dropped;
+                        ack_n = std::max(ack_n, r.frame->index);
+                    } else {
+                        if (latest && latest->session == session && !latest_taken) ++st.dropped;
+                        latest = std::move(r.frame);
+                        latest_taken = false;
+                    }
                 }
             }
             if (ok) wake_ui();
             else wake_net();
+            record(batch);                 // after showing it: the disk may be slow
         }
     }
 
