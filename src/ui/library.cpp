@@ -475,11 +475,11 @@ static void lyrics_panel(AppState& s) {
 
 // ── Shapes ───────────────────────────────────────────────────────────────────
 
-static const struct { ShapePreset p; Icon icon; } kShapes[] = {
-    {ShapePreset::Circle, ico::circle}, {ShapePreset::Square, ico::square}, {ShapePreset::Triangle, ico::triangle},
-    {ShapePreset::Star, ico::star}, {ShapePreset::Heart, ico::heart}, {ShapePreset::Polygon, ico::pentagon},
-    {ShapePreset::Hexagon, ico::hexagon}, {ShapePreset::Burst, ico::sun_dim}, {ShapePreset::Arrow, ico::arrow_right},
-    {ShapePreset::Lightning, ico::lightning}, {ShapePreset::Diamond, ico::diamond}, {ShapePreset::Cross, ico::plus},
+static const struct { ShapePreset p; Icon icon; const char* name; } kShapes[] = {
+    {ShapePreset::Circle, ico::circle, "Circle"}, {ShapePreset::Square, ico::square, "Square"}, {ShapePreset::Triangle, ico::triangle, "Triangle"},
+    {ShapePreset::Star, ico::star, "Star"}, {ShapePreset::Heart, ico::heart, "Heart"}, {ShapePreset::Polygon, ico::pentagon, "Polygon"},
+    {ShapePreset::Hexagon, ico::hexagon, "Hexagon"}, {ShapePreset::Burst, ico::sun_dim, "Burst"}, {ShapePreset::Arrow, ico::arrow_right, "Arrow"},
+    {ShapePreset::Lightning, ico::lightning, "Lightning"}, {ShapePreset::Diamond, ico::diamond, "Diamond"}, {ShapePreset::Cross, ico::plus, "Cross"},
 };
 
 static void add_shape(AppState& s, ShapePreset p) {
@@ -502,13 +502,12 @@ static void shapes_panel(AppState& s) {
     gap(space::xs);
     Grid g(76.f);
     for (auto& k : kShapes) {
-        const char* name = shape_preset_name(k.p);
         g.next();
-        CardEvent e = card_begin(name, {.w = g.cell_w(), .h = 64.f + 25.f, .title = name});
+        CardEvent e = card_begin(k.name, {.w = g.cell_w(), .h = 64.f + 25.f, .title = k.name});
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(e.pic_min, e.pic_max, e.hovered ? color::hover : color::raised, radius::m);
         draw_icon(dl, k.icon, {(e.pic_min.x + e.pic_max.x) * 0.5f, (e.pic_min.y + e.pic_max.y) * 0.5f}, 30.f, color::text, true);
-        card_end(e, {.w = g.cell_w(), .h = 64.f + 25.f, .title = name});
+        card_end(e, {.w = g.cell_w(), .h = 64.f + 25.f, .title = k.name});
         if (e.clicked) add_shape(s, k.p);
     }
 }
@@ -610,12 +609,28 @@ static void add_grade(AppState& s, const EffectPreset& p) {
     place(s, 0, std::move(c), PanelView::OverrideAdj, "Add " + p.name);
 }
 
+// The first preview of an effect compiles its shader. One new effect per frame
+// keeps a freshly opened or scrolled panel responsive; the rest show the
+// placeholder until their turn.
+static bool preview_ready(uint64_t key) {
+    static std::unordered_set<uint64_t> s_warm;
+    static int s_frame = -1;
+    if (s_warm.contains(key)) return true;
+    if (s_frame == ImGui::GetFrameCount()) return false;
+    s_frame = ImGui::GetFrameCount();
+    s_warm.insert(key);
+    return true;
+}
+
 // Preview pictures are 9:16; show the part with the face.
 static void fx_picture(ImDrawList* dl, uintptr_t tex, const CardEvent& e) {
     float box = (e.pic_max.y - e.pic_min.y) / (e.pic_max.x - e.pic_min.x), v = std::min(1.f, box * 9.f / 16.f);
     float v0 = (1.f - v) * 0.3f;
     if (tex) dl->AddImageRounded((ImTextureID)tex, e.pic_min, e.pic_max, {0.f, v0}, {1.f, v0 + v}, IM_COL32_WHITE, radius::m);
-    else     dl->AddRectFilled(e.pic_min, e.pic_max, color::raised, radius::m);
+    else {
+        dl->AddRectFilled(e.pic_min, e.pic_max, color::raised, radius::m);
+        spinner(dl, {(e.pic_min.x + e.pic_max.x) * 0.5f, (e.pic_min.y + e.pic_max.y) * 0.5f}, 8.f, color::text_3);
+    }
 }
 
 static CardEvent fx_card(AppState& s, const FxInfo& fx, float w) {
@@ -626,7 +641,7 @@ static CardEvent fx_card(AppState& s, const FxInfo& fx, float w) {
     e = card_begin("fx", c);
     ImGuiID uid = ImGui::GetItemID();
     float t = hover_time(uid, e.hovered);
-    fx_picture(ImGui::GetWindowDrawList(), video_fx_preview_texture(fx.type, e.hovered ? t : 0.6f, e.hovered), e);
+    fx_picture(ImGui::GetWindowDrawList(), preview_ready((uint64_t)fx.type) ? video_fx_preview_texture(fx.type, e.hovered ? t : 0.6f, e.hovered) : 0, e);
     card_end(e, c);
     int ft = (int)fx.type;
     drag_source("FX_CREATIVE", &ft, sizeof ft, fx.name);
@@ -845,7 +860,7 @@ static void body_effects(AppState& s) {
             CardEvent e = card_begin("body", k);
             ImGuiID uid = ImGui::GetItemID();
             float t = hover_time(uid, e.hovered);
-            uintptr_t tex = body_fx_preview_texture(x.type, e.hovered ? t : 0.6f);
+            uintptr_t tex = preview_ready(1ull << 32 | (uint64_t)x.type) ? body_fx_preview_texture(x.type, e.hovered ? t : 0.6f, e.hovered) : 0;
             fx_picture(ImGui::GetWindowDrawList(), tex, e);
             card_end(e, k);
             int bt = (int)x.type;

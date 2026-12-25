@@ -14,6 +14,7 @@
 
 #include "generated/body_fx_preview.h"   // embedded card-preview portrait + body mask
 #endif  // PMS_HAS_GL (GL-only includes)
+#include <unordered_set>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1639,7 +1640,11 @@ static void ensure_bfx_prev_source() {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
-uintptr_t body_fx_preview_texture(BodyFXType type, float t) {
+uintptr_t body_fx_preview_texture(BodyFXType type, float t, bool live) {
+    // Resting cards keep one picture; only the hovered one runs its shader.
+    static std::unordered_set<int> s_resting;
+    if (live) s_resting.erase((int)type);
+    else if (!s_resting.insert((int)type).second) return (uintptr_t)g_bfx_prev_cache[(int)type];
     ensure_bfx_prev_source();
     const int W = body_fx_preview_w, H = body_fx_preview_h;
     const BodyFXInfo* info = body_fx_find_info(type);
