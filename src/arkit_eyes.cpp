@@ -207,7 +207,7 @@ void sample_crop(const ArkitPixels& px, float cx, float cy, float size, float ro
 // One-euro filter on a 3D point (meters): the landmark net's contours jitter
 // about ±0.3 mm on a still face; lid motion (blinks travel ~0.1 m/s) opens the
 // cutoff so blinks pass with about a frame of lag.
-constexpr float kMinCut = 1.5f, kBeta = 300.f, kDCut = 4.f;
+constexpr float kMinCut = 1.5f, kBeta = 400.f, kDCut = 10.f;
 struct Euro3 {
     bool init = false;
     V3 x, dx;
@@ -311,14 +311,55 @@ struct State {
     Patch patch[2];
     double last_t = -1.0;
     Euro3 filt[2][kRim];
+    float lean[2] = {-1.f, -1.f};   // see lid_lean; < 0: start over
     Euro3 feature[kFeaturePts];   // lips, then brows
 };
 State g;
 std::atomic<double> g_used_t{-1e30};
 std::atomic<int> g_mode{(int)ArkitEyesMode::Auto};
 
-void reset_eye(int e) { for (auto& f : g.filt[e]) f.init = false; }
+void reset_eye(int e) { for (auto& f : g.filt[e]) f.init = false; g.lean[e] = -1.f; }
 void reset_features() { for (auto& f : g.feature) f.init = false; }
+
+// ── Which upper lid is right ─────────────────────────────────────────────────
+// The two trackers fail in opposite ways: ARKit's rim rides onto a lid lowered
+// to look down, the landmark net's lid lags above one that is half closed. The
+// pixels decide: lashes and lid shadow draw a dark line right under the lid's
+// edge. Returns 0 for the net's line, 1 for ARKit's, or in between — one value
+// for the whole lid, so it can never tear the line. (x, net[k]) and (x, ark[k])
+// are the same rim points in the eye's frame, O + u·x + v·y in the image.
+float lid_lean(const ArkitPixels& px, const float O[2], float ux, float uy, float vx, float vy,
+               const float* x, const float* net, const float* ark, int n, float ppmm) {
+    auto dark = [&](float ex, float ey) {
+        float acc = 0.f;
+        for (int t = -1; t <= 1; ++t) {
+            const float a = ex + (float)t * 0.3f * ppmm;
+            const int sx = std::clamp((int)std::lround(O[0] + ux * a + vx * ey), 0, px.w - 1);
+            const int sy = std::clamp((int)std::lround(O[1] + uy * a + vy * ey), 0, px.h - 1);
+            acc += (float)px.data[(size_t)sy * (size_t)px.stride + (size_t)sx * (size_t)px.bpp + 1];
+        }
+        return acc / 3.f;
+    };
+    float best = -1e9f, at = 0.f, apart = 0.f;
+    for (int k = 0; k < n; ++k) apart += std::fabs(net[k] - ark[k]) / (float)n;
+    if (apart < 0.25f * ppmm) return 0.f;
+    for (int i = 0; i <= 8; ++i) {
+        const float a = (float)i / 8.f;
+        float score = 0.f;
+        for (int k = 0; k < n; ++k) {
+            const float y = net[k] + (ark[k] - net[k]) * a;
+            float lid = 0.f, line = 0.f;
+            for (int j = 0; j < 3; ++j) {
+                lid += dark(x[k], y - (0.5f + 0.35f * (float)j) * ppmm) / 3.f;
+                line += dark(x[k], y + (0.05f + 0.25f * (float)j) * ppmm) / 3.f;
+            }
+            score += (lid - line) / std::max(lid, 16.f) / (float)n;
+        }
+        score -= 0.03f * a;                     // the net unless the pixels say otherwise
+        if (score > best) { best = score; at = a; }
+    }
+    return at;
+}
 
 // ── Lips and brows ───────────────────────────────────────────────────────────
 // How red a small patch is, independent of exposure; lips are redder than the
@@ -589,6 +630,15 @@ void arkit_eyes_update(ARKitFace3D* f, const ArkitPixels& px) {
             const bool first = std::fabs(x - lid[l][0][0]) < std::fabs(x - lid[l][kMpPts - 1][0]);
             return lid[l][first ? 0 : kMpPts - 1][1];
         };
+        float along[10], net[10], ark[10];
+        for (int k = 0; k < 10; ++k) {
+            const float dx = up[e][k + 1][0] - O[0], dy = up[e][k + 1][1] - O[1];
+            along[k] = dx * ux + dy * uy;
+            ark[k] = dx * vx + dy * vy;
+            net[k] = height(0, along[k], ark[k]);
+        }
+        const float lean = lid_lean(px, O, ux, uy, vx, vy, along + 1, net + 1, ark + 1, 8, ppmm);
+        g.lean[e] = g.lean[e] < 0.f ? lean : g.lean[e] + (lean - g.lean[e]) * (1.f - std::exp(-dt / 0.02f));
         for (int slot = 0; slot < kRim; ++slot) {
             const float* P = slot < 12 ? up[e][slot] : lo[e][slot - 11];
             const float dx = P[0] - O[0], dy = P[1] - O[1];
@@ -601,6 +651,7 @@ void arkit_eyes_update(ARKitFace3D* f, const ArkitPixels& px) {
                 ty = C[1];
             } else {
                 ty = height(slot < 12 ? 0 : 1, x, y);
+                if (slot < 12) ty += (y - ty) * g.lean[e];
             }
             ty = std::clamp(ty, y - 4.f * ppmm, y + 4.f * ppmm);
             move(slot, O[0] + ux * x + vx * ty, O[1] + uy * x + vy * ty);

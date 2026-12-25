@@ -21,6 +21,9 @@
 // liner, lashes, eyeshadow, skin smoothing, occlusion — then sees the real
 // eye, with no eye-specific corrections downstream.
 //
+// The net in turn draws a half-closed upper lid too high, where ARKit has it
+// right; there the dark line under the lid's edge picks between the two.
+//
 // The same landmark run locates the lips and brows, which ARKit's mesh only
 // approximates: its mouth loops sit up to a few millimetres off the wearer's
 // vermilion border. The lip border is then snapped to the strongest change
