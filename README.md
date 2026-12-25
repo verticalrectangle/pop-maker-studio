@@ -1,11 +1,11 @@
 # Pop Maker Studio
 
-![The editor: library, picture, inspector and timeline](docs/editor.png)
+![The editor: library, picture, inspector and timeline](docs/editor.webp)
 
 | | |
 |---|---|
-| ![The makeup studio](docs/makeup-studio.png) | ![The effects library](docs/effects.png) |
-| ![Titles](docs/titles.png) | ![The home screen](docs/home.png) |
+| ![The makeup studio](docs/makeup-studio.webp) | ![The effects library](docs/effects.webp) |
+| ![Titles](docs/titles.webp) | ![The home screen](docs/home.webp) |
 
 A native C++ music video and lyric video editor built for pop artists. No subscription. No cloud. No Python runtime. Everything — transcription, vocal separation, voice conversion, background removal, GPU effects — runs entirely on your machine.
 
