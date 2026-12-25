@@ -611,6 +611,15 @@ void LipTracker::opening(const Frame& fr, Mouth& m) const {
             if (sum > best) { best = sum; top[c] = begin; low[c] = y + 0.5f * step[c]; }
         }
         if (best < 0.35f) top[c] = low[c] = m.seam[c];
+        else {
+            // A tongue raised behind the teeth is as red as a lip and touches the
+            // upper one. That lip never grows as the mouth opens, and the landmarks
+            // know where it ends unless they are nowhere near it.
+            const float net_tall = saw > 1.f ? 0.9f * (net[0][c] - m.border[0][c]) * mm : 1e9f, rest = rest_[c];
+            const float tall = std::max(std::min(net_tall, 1.05f * rest), 0.7f * rest);
+            const float over = (top[c] - m.border[0][c]) * mm - tall;
+            if (over > 0.f) top[c] -= over / mm * smooth01((over - 0.6f) / 0.6f);
+        }
         if (c >= kAcross / 5 && c < kAcross - kAcross / 5)
             wide += (low[c] - top[c]) * mm > 1.2f ? 1.f / (float)(kAcross - 2 * (kAcross / 5)) : 0.f;
     }
@@ -685,6 +694,11 @@ void LipTracker::update(ARKitFace3D* f, const ArkitPixels& px, const Cam& cam, c
         m.line(p, kCols, m.border[l]);
     }
     for (int c = 0; c < kAcross; ++c) m.border[1][c] = std::max(m.border[1][c], m.border[0][c]);
+    if (fresh) {                                          // until the mouth has been seen shut
+        float inner[kAcross];
+        m.line(net.p[1][0], kMpLipPts, inner);
+        for (int c = 0; c < kAcross; ++c) rest_[c] = std::max(inner[c] - m.border[0][c], 0.f) / fr.ppmm;
+    }
     opening(fr, m);
 
     // Each lip's height from its border to the opening moves with the lip, so
@@ -709,6 +723,10 @@ void LipTracker::update(ARKitFace3D* f, const ArkitPixels& px, const Cam& cam, c
         m.seam[c] = 0.5f * (a + b);
         m.gap[c] = std::max(b - a, 0.f);
     }
+
+    // The upper lip's height while the mouth is shut, for when it is not.
+    if (*std::max_element(m.gap, m.gap + kAcross) < 1.f * fr.ppmm)
+        for (int c = 0; c < kAcross; ++c) rest_[c] += (lip_[0][c] - rest_[c]) * (1.f - std::exp(-dt / 0.5f));
 
     // Toward its corners a lip only thins.
     constexpr int kThin = kAcross * 3 / 10;

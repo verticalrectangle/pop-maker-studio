@@ -68,7 +68,8 @@ of being found again on every frame:
 
 The opening of the mouth is not on the skin. It is measured between the borders
 on every frame: the darkest line while the lips are closed, else the stretch that
-is dark or as gray as teeth. Only the height of each lip is smoothed, by how fast
+is dark or as gray as teeth. A tongue is as red as a lip, so the upper lip may not
+grow past its height while the mouth was shut or the landmarks' inner line. Only the height of each lip is smoothed, by how fast
 a whole stretch of it changes. The corners are where that line runs out near the
 landmarks' corners.
 
