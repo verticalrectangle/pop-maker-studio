@@ -46,6 +46,8 @@ int main() {
     const char* root = "/tmp/pms-shape-smoke";
     std::string rm = "rm -rf " + std::string(root);
     system(rm.c_str());
+    // Keep recents/config writes inside the smoke sandbox, not the real $HOME.
+    setenv("HOME", (std::string(root) + "/home").c_str(), 1);
 
     pms_engine* e = pms_create(nullptr, root, root);
     expect(e != nullptr, "pms_create");
