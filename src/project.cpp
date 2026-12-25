@@ -2,9 +2,11 @@
 #include "engine_seams.h"
 #include "body_fx.h"
 #include <algorithm>
-#include <fstream>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <set>
 
@@ -14,11 +16,7 @@ static const uint32_t MAGIC   = 0x534D5001u; // "PMS\x01"
 static const uint32_t VERSION = 73u;  // v73: timeline row heights; v72: saved audio-analysis request; v71: typography is Script clips (preset/tweak store removed); v70: script clip path + params
 extern "C" uint32_t pms_project_version() { return VERSION; }  // C ABI (pms_engine.h)
 
-// Version used to gate the registry-effect read block (generated/fx_project_read.h).
-// Normally the file's format version; project_load decrements it by 1 on a retry
-// to skip an effect introduced at exactly the file's version without a format
-// bump, recovering projects saved just before that effect. Load is single-threaded.
-static uint32_t g_fx_read_version = 0u;
+#include "generated/fx_project_layouts.h"
 
 // File references inside the project's own folder are stored relative to the
 // .pms ("./media/clip.mov"): the folder can be copied, moved between machines,
@@ -56,27 +54,45 @@ struct Writer {
 };
 
 struct Reader {
-    std::ifstream f;
-    bool ok = true;
-    explicit Reader(const std::string& path) : f(path, std::ios::binary) { ok = f.good(); }
+    std::string data;
+    size_t      at = 0;
+    bool        ok = true;
+    uint32_t    fx_layout = 0;   // which effect fields the file has (fx_project_layouts.h)
+    int         depth = 0;       // of nested effect chains
+
+    explicit Reader(const std::string& path) {
+        std::ifstream f(path, std::ios::binary);
+        data.assign(std::istreambuf_iterator<char>(f), {});
+        ok = f.good() || f.eof();
+    }
+    size_t left() const { return data.size() - at; }
+    bool   done() const { return ok && at == data.size(); }
+    bool take(void* to, size_t n) {
+        if (!ok || n > left()) return ok = false;
+        if (n) memcpy(to, data.data() + at, n);
+        at += n;
+        return true;
+    }
     template<typename T> T pod() {
-        T v{}; if (!ok) return v;
-        f.read(reinterpret_cast<char*>(&v), sizeof(T));
-        ok = f.good();
+        T v{};
+        take(&v, sizeof(T));
         return v;
     }
-    std::string str() {
+    // Length of a list. A count the rest of the file cannot hold means the
+    // fields are misread or the file is damaged; nothing is allocated for it.
+    uint32_t count(size_t item_bytes) {
         uint32_t n = pod<uint32_t>();
-        if (!ok || n > (1u<<24)) { ok=false; return {}; }
-        std::string s(n, '\0');
-        if (n) { f.read(s.data(), n); ok = f.good(); }
+        if (n > left() / item_bytes) ok = false;
+        return ok ? n : 0u;
+    }
+    std::string str() {
+        std::string s(count(1), '\0');
+        take(s.data(), s.size());
         return s;
     }
     std::vector<float> vecf() {
-        uint32_t n = pod<uint32_t>();
-        if (!ok || n > (1u<<24)) { ok=false; return {}; }
-        std::vector<float> v(n);
-        if (n) { f.read(reinterpret_cast<char*>(v.data()), n*sizeof(float)); ok = f.good(); }
+        std::vector<float> v(count(sizeof(float)));
+        take(v.data(), v.size() * sizeof(float));
         return v;
     }
 };
@@ -100,7 +116,7 @@ static void write_proptrack(Writer& w, const PropTrack& pt) {
 }
 static PropTrack read_proptrack(Reader& r) {
     PropTrack pt;
-    uint32_t n = r.pod<uint32_t>();
+    uint32_t n = r.count(9);
     for (uint32_t i = 0; i < n && r.ok; ++i)
         pt.keys.push_back(read_keyframe(r));
     return pt;
@@ -434,18 +450,16 @@ static Clip read_clip(Reader& r, uint32_t version) {
         c.beat_src_track = r.pod<int>(); c.beat_src_clip = r.pod<int>(); c.beat_decay = r.pod<float>();
         c.beat_bpm = r.pod<float>();
         c.beats_json_path = r.str();
-        uint32_t nb = r.pod<uint32_t>();
-        c.beats.reserve(nb);
-        for (uint32_t i = 0; i < nb && r.ok; ++i) c.beats.push_back(r.pod<float>());
+        c.beats = r.vecf();
     }
     // ktracks
-    uint32_t nk = r.pod<uint32_t>();
+    uint32_t nk = r.count(8);
     for (uint32_t i = 0; i < nk && r.ok; ++i) {
         std::string key = r.str();
         c.ktracks[key] = read_proptrack(r);
     }
     // per-clip word list
-    uint32_t nw = r.pod<uint32_t>();
+    uint32_t nw = r.count(12);
     for (uint32_t i = 0; i < nw && r.ok; ++i)
         c.words.push_back(read_wordentry(r));
     // v26: runtime FX
@@ -478,10 +492,12 @@ static Clip read_clip(Reader& r, uint32_t version) {
     // v30: MultiFX chain
     if (version >= 30u) {
         c.rel_start = r.pod<float>(); c.rel_end = r.pod<float>();
-        uint32_t nchain = r.pod<uint32_t>();
-        c.fx_chain.reserve(nchain);
+        uint32_t nchain = r.count(1000);
+        if (nchain && r.depth >= 4) r.ok = false;   // chains hold single effects
+        ++r.depth;
         for (uint32_t i = 0; i < nchain && r.ok; ++i)
             c.fx_chain.push_back(read_clip(r, version));
+        --r.depth;
     }
     // v31: callout overlay fields
     if (version >= 31u) {
@@ -503,7 +519,7 @@ static Clip read_clip(Reader& r, uint32_t version) {
         c.crop_r = r.pod<float>(); c.crop_b = r.pod<float>();
     }
     if (version >= 38u) {
-        uint32_t ntk = r.pod<uint32_t>();
+        uint32_t ntk = r.count(4);
         c.rec_takes.reserve(ntk);
         for (uint32_t i = 0; i < ntk && r.ok; ++i) c.rec_takes.push_back(r.str());
         c.rec_take_sel = r.pod<int>();
@@ -619,7 +635,7 @@ static Clip read_clip(Reader& r, uint32_t version) {
     if (version >= 61u) c.rec_pair_id = r.pod<int>();
     if (version >= 62u) c.group_id    = r.pod<int>();
     if (version >= 65u) {
-        uint32_t npts = r.pod<uint32_t>();
+        uint32_t npts = r.count(12);
         c.shape_path.pts.resize(npts);
         for (uint32_t i = 0; i < npts && r.ok; ++i) {
             c.shape_path.pts[i].x = r.pod<float>();
@@ -646,11 +662,11 @@ static Clip read_clip(Reader& r, uint32_t version) {
         s.glow_intensity = r.pod<float>();
         c.shape_stroke_length   = r.pod<float>();
         c.shape_stroke_width_mul = r.pod<float>();
-        uint32_t nkeys = r.pod<uint32_t>();
+        uint32_t nkeys = r.count(13);
         c.shape_path_keys.keys.resize(nkeys);
         for (uint32_t k = 0; k < nkeys && r.ok; ++k) {
             c.shape_path_keys.keys[k].time = r.pod<float>();
-            uint32_t kn = r.pod<uint32_t>();
+            uint32_t kn = r.count(12);
             c.shape_path_keys.keys[k].path.pts.resize(kn);
             for (uint32_t i = 0; i < kn && r.ok; ++i) {
                 c.shape_path_keys.keys[k].path.pts[i].x = r.pod<float>();
@@ -663,11 +679,11 @@ static Clip read_clip(Reader& r, uint32_t version) {
         if (version >= 66u) {
             c.shape_mirror_fold    = r.pod<float>();
             c.shape_mirror_reflect = r.pod<float>();
-            uint32_t nct = r.pod<uint32_t>();
+            uint32_t nct = r.count(8);
             for (uint32_t i = 0; i < nct && r.ok; ++i) {
                 std::string name = r.str();
                 ColorPropTrack track;
-                uint32_t nk = r.pod<uint32_t>();
+                uint32_t nk = r.count(21);
                 for (uint32_t k = 0; k < nk && r.ok; ++k) {
                     ColorKeyframe ck;
                     ck.time = r.pod<float>();
@@ -718,7 +734,7 @@ static Track read_track(Reader& r, uint32_t version) {
         t.group_collapsed = (bool)r.pod<uint8_t>();
     }
     if (version >= 73u) t.row_h = r.pod<float>();
-    uint32_t nc = r.pod<uint32_t>();
+    uint32_t nc = r.count(100);
     for (uint32_t i = 0; i < nc && r.ok; ++i)
         t.clips.push_back(read_clip(r, version));
     return t;
@@ -837,11 +853,34 @@ static bool project_write(const AppState& state, const std::string& file, const 
     return w.ok && !w.f.fail();
 }
 
+// Saving raises a project to the current format, which older builds cannot open.
+// The first save over an older file leaves that file beside it as
+// "<name> (old format).pms".
+static bool keep_older_format(const std::string& path) {
+    namespace fs = std::filesystem;
+    uint32_t head[2] = {};
+    std::ifstream f(path, std::ios::binary);
+    if (!f.read(reinterpret_cast<char*>(head), sizeof(head)) || head[0] != MAGIC || head[1] >= VERSION) return true;
+    f.close();
+    const fs::path p(path);
+    const std::string stem = (p.parent_path() / p.stem()).string() + " (old format";
+    std::error_code ec;
+    fs::path to = stem + ").pms";
+    for (int n = 2; fs::exists(to, ec); ++n) to = stem + " " + std::to_string(n) + ").pms";
+    const fs::path part = to.string() + ".saving";
+    if (fs::copy_file(p, part, fs::copy_options::overwrite_existing, ec)) {
+        fs::rename(part, to, ec);
+        if (!ec) return true;
+    }
+    fs::remove(part, ec);
+    return false;
+}
+
 // The previous file stays intact until the new one is complete on disk.
 bool project_save(const AppState& state, const std::string& path) {
     const std::string tmp = path + ".saving";
     std::error_code ec;
-    if (project_write(state, tmp, path)) {
+    if (project_write(state, tmp, path) && keep_older_format(path)) {
         std::filesystem::rename(tmp, path, ec);
         if (!ec) return true;
     }
@@ -880,15 +919,9 @@ static void resolve_refs(AppState& state, const std::string& pms_path) {
     for (auto& b : state.bin) fix(b);
 }
 
-static bool project_load_pass(AppState& state, const std::string& path, int fx_off) {
-    Reader r(path);
-    if (!r.ok) return false;
-
-    uint32_t magic   = r.pod<uint32_t>();
-    uint32_t version = r.pod<uint32_t>();
-    if (magic != MAGIC || version < 1u || version > VERSION) return false;
-    g_fx_read_version = (uint32_t)((int)version + fx_off);
-
+// Reads everything after the header, as a file of `version` with the effect
+// fields of `r.fx_layout`. False unless that accounts for every byte.
+static bool read_project(AppState& state, Reader& r, uint32_t version) {
     state = AppState{};
     state.splash_timer = 0.f;
 
@@ -897,6 +930,7 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
     state.words_json_path    = r.str(); state.segments_json_path = r.str();
     state.beats_json_path    = r.str(); state.envelope_json_path = r.str();
     state.video_path         = r.str();
+    if (version < 25u) (void)r.str();   // a Python interpreter
     state.out_mp4            = r.str(); state.out_wav        = r.str();
     state.out_srt            = r.str();
 
@@ -907,7 +941,7 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
     state.amplitude_envelope   = r.vecf();
 
     // Tracks
-    uint32_t nt = r.pod<uint32_t>();
+    uint32_t nt = r.count(12);
     for (uint32_t i = 0; i < nt && r.ok; ++i)
         state.tracks.push_back(read_track(r, version));
 
@@ -944,7 +978,7 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
 
     // v31: chapter markers
     if (version >= 31u) {
-        uint32_t nm = r.pod<uint32_t>();
+        uint32_t nm = r.count(12);
         state.markers.reserve(nm);
         for (uint32_t i = 0; i < nm && r.ok; ++i) {
             Marker m;
@@ -959,7 +993,7 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
 
     // v33: lyrics word edits
     if (version >= 33u) {
-        uint32_t ne = r.pod<uint32_t>();
+        uint32_t ne = r.count(8);
         for (uint32_t i = 0; i < ne && r.ok; ++i) {
             int k = r.pod<int>();
             std::string v = r.str();
@@ -969,7 +1003,7 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
 
     // v36: project bin
     if (version >= 36u) {
-        uint32_t nb = r.pod<uint32_t>();
+        uint32_t nb = r.count(4);
         state.bin.reserve(nb);
         for (uint32_t i = 0; i < nb && r.ok; ++i)
             state.bin.push_back(r.str());
@@ -978,11 +1012,11 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
     // v42..46: old global buses block — read and discard to keep byte alignment
     // (bus bricks are now plain clips, already loaded as part of the tracks).
     if (version >= 42u && version < 47u) {
-        uint32_t nbus = r.pod<uint32_t>();
+        uint32_t nbus = r.count(12);
         for (uint32_t i = 0; i < nbus && r.ok; ++i) {
             (void)r.str();           // name
             (void)r.pod<float>();    // gain
-            uint32_t nch = r.pod<uint32_t>();
+            uint32_t nch = r.count(1000);
             for (uint32_t k = 0; k < nch && r.ok; ++k)
                 (void)read_clip(r, version);   // discard fx-chain entries
         }
@@ -1082,7 +1116,7 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
             rq.from_json = (bool)r.pod<uint8_t>();
             rq.audio_path = r.str();
             rq.json_path = r.str();
-            uint32_t nl = r.pod<uint32_t>();
+            uint32_t nl = r.count(21);
             rq.lyrics.clear();
             for (uint32_t i = 0; i < nl && r.ok; ++i) {
                 LyricLine l;
@@ -1100,10 +1134,9 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
             if (!rq.has_range || !(rq.range_t1 > rq.range_t0) || rq.range_t0 < 0.0)
                 rq.has_range = false;
         }
-        if (!r.ok) rq.active = false;
     }
 
-    return r.ok;
+    return r.done();
 }
 
 std::string project_thumb_path(const std::string& pms_path) {
@@ -1118,15 +1151,27 @@ std::string project_thumb_path(const std::string& pms_path) {
 }
 
 bool project_load(AppState& state, const std::string& path) {
-    // First pass uses the real format version. If it fails, the project was saved
-    // at exactly an effect's add-version that landed without a format bump, so it
-    // is missing that effect's fields — the read over-runs the effect block and
-    // derails. Retry once with the effect-read version decremented by one, which
-    // skips effects whose since_version equals the file version. project_load_pass
-    // resets `state` on entry, so the second pass starts from a clean slate.
-    if (!project_load_pass(state, path, 0) && !project_load_pass(state, path, -1)) return false;
-    resolve_refs(state, path);
-    return true;
+    Reader r(path);
+    const uint32_t magic   = r.pod<uint32_t>();
+    const uint32_t version = r.pod<uint32_t>();
+    if (!r.ok || magic != MAGIC || version < 1u || version > VERSION) return false;
+    const size_t body = r.at;
+
+    // Effects were sometimes added without raising the format version, so the
+    // version alone does not say which effect fields a file has. Nothing else in
+    // it does either, but only the right layout ends exactly at the end of the
+    // file: try them from the newest the version allows.
+    r.fx_layout = fx_layout(version, true);
+    if (read_project(state, r, version)) { resolve_refs(state, path); return true; }
+    bool newest = true;
+    for (uint32_t layout : kFxLayouts) {
+        if (layout > fx_layout(version, true)) continue;
+        if (newest) { newest = false; continue; }   // same fields as the first try
+        r.at = body; r.ok = true; r.depth = 0;
+        r.fx_layout = layout;
+        if (read_project(state, r, version)) { resolve_refs(state, path); return true; }
+    }
+    return false;
 }
 
 // ── Collect: produce a self-contained project folder ──────────────────────────

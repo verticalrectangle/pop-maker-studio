@@ -320,6 +320,7 @@ add_dependencies(pms-engine check_engine_deps)
 add_executable(engine-smoke tools/engine_smoke.cpp)
 target_link_libraries(engine-smoke PRIVATE pms-engine)
 target_include_directories(engine-smoke PRIVATE src ${CMAKE_SOURCE_DIR}/vendor)
+target_compile_definitions(engine-smoke PRIVATE PMS_FIXTURES="${CMAKE_SOURCE_DIR}/tools/fixtures")
 
 # arkit-eyes-check: runs the eyelid measurement (src/arkit_eyes.cpp) over a
 # recorded ARKit fixture without a GPU — overlays + per-frame metrics.

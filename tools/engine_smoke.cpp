@@ -7,12 +7,15 @@
 // recents queries → event drain. Exit 0 = the engine core is genuinely
 // standalone AND its persistence + FX projection round-trip.
 #include "../src/pms_engine.h"
+#include "../src/project.h"
 #include "json.hpp"
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <cstdlib>
 #include <cmath>
+#include <iterator>
+#include <memory>
 #include <string>
 
 using json = nlohmann::json;
@@ -97,6 +100,77 @@ static json find_clip(const json& proj, int ti, const std::string& type) {
     fail("no clip of type '" + type + "' on track " + std::to_string(ti) +
          " — tracks: " + proj["tracks"].dump().substr(0, 2000));
     return {};
+}
+
+// ── Projects saved by older builds ───────────────────────────────────────────
+// tools/fixtures/formats holds one synthetic project per layout, written by the
+// serializer of that time. "-first" is the format before effects were added to
+// it without raising the version: the same number, fewer fields.
+static void test_old_formats() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(PMS_FIXTURES) / "formats", out = fs::path(k_root) / "formats";
+    fs::remove_all(out); fs::create_directories(out);
+    auto bytes = [](const fs::path& p) {
+        std::ifstream f(p, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(f), {});
+    };
+
+    struct Field { const char* name; float Clip::*at; float saved; int since; bool late; };
+    const Field fields[] = {
+        {"pixelate size",      &Clip::fx_pixelate_size,           0.375f,   16, false},
+        {"double exposure",    &Clip::fx_double_exposure_opacity, 0.3125f,  16, false},
+        {"background speed",   &Clip::bg_speed,                   0.21875f, 24, false},
+        {"breathe rate",       &Clip::fx_breathe_breathe_rate,    0.4375f,  35, true},
+        {"color grade hue",    &Clip::grade_hue,                  0.15625f, 35, false},
+        {"crop",               &Clip::crop_l,                     0.125f,   37, false},
+        {"glow up",            &Clip::fx_glow_up_amount,          0.5625f,  39, true},
+        {"camera shake",       &Clip::fx_cam_shake_amount,        0.6875f,  54, true},
+        {"green screen",       &Clip::fx_greenscreen_amount,      0.8125f,  55, true},
+        {"acid trip",          &Clip::fx_acid_trip_amount,        0.9375f,  64, true},
+    };
+    const Clip fresh;
+    auto s = std::make_unique<AppState>();
+    int n = 0;
+    for (const auto& e : fs::directory_iterator(dir)) {
+        const std::string name = e.path().stem().string();
+        const int  version = atoi(name.c_str() + 1);
+        const bool first   = name.find("-first") != std::string::npos;
+        expect(project_load(*s, e.path().string()), name + " must open");
+        expect(s->tracks.size() == 3 && s->tracks[0].name == "Words" && s->tracks[2].name == "Effects", name + ": tracks");
+        expect(s->duration == 12.5f && s->playhead == 1.25f && s->fps == 24 && s->beats.size() == 2, name + ": project values");
+        const Clip& words = s->tracks[0].clips.at(0);
+        expect(words.text == "hello" && words.words.size() == 1 && words.ktracks.count("opacity"), name + ": words");
+        expect(version < 31 || (s->markers.size() == 1 && s->markers[0].label == "Verse"), name + ": markers");
+        expect(version < 36 || (s->bin.size() == 1 && s->bin[0] == "clip.mp4"), name + ": media");
+        for (const auto& t : s->tracks)
+            for (const auto& f : fields) {
+                const bool has = version > f.since || (version == f.since && !(f.late && first));
+                expect(t.clips.at(0).*f.at == (has ? f.saved : fresh.*f.at), name + ": " + f.name + " on " + t.name);
+            }
+        ++n;
+    }
+    expect(n >= 20, "old format fixtures are missing");
+
+    // Damaged files are refused, at whatever byte they end.
+    const std::string whole = bytes(dir / "v36.pms");
+    const std::string cut = (out / "cut.pms").string();
+    for (size_t len = 0; len < whole.size(); len += 97) {
+        std::ofstream(cut, std::ios::binary).write(whole.data(), (std::streamsize)len);
+        expect(!project_load(*s, cut), "a file cut at byte " + std::to_string(len) + " must be refused");
+    }
+
+    // The first save over an older file keeps it; later saves add nothing.
+    const std::string song = (out / "song.pms").string();
+    const fs::path kept = out / "song (old format).pms";
+    fs::copy_file(dir / "v36.pms", song);
+    expect(project_load(*s, song) && bytes(song) == whole, "opening must not change the file");
+    expect(project_save(*s, song), "saving an older project");
+    expect(bytes(kept) == whole, "the older file must be kept unchanged");
+    expect(bytes(song) != whole && project_load(*s, song), "the project itself must be saved");
+    expect(project_save(*s, song) && !fs::exists(out / "song (old format 2).pms"), "one copy is enough");
+    fs::copy_file(dir / "v35.pms", song, fs::copy_options::overwrite_existing);
+    expect(project_save(*s, song) && bytes(kept) == whole && bytes(out / "song (old format 2).pms") == bytes(dir / "v35.pms"),
+           "an earlier copy must not be replaced");
 }
 
 int main() {
@@ -530,6 +604,8 @@ int main() {
         expect(fs::file_size(b / "project.pms") == before, "a failed save must keep the old project");
     }
     pms_destroy(e2);
+
+    test_old_formats();
 
     printf("engine smoke: PASS (ABI %u, .pms v%u)\n",
            pms_abi_version(), pms_project_version());

@@ -1,6 +1,6 @@
 {
   "_comment": "Pop Maker Studio — generated effects registry. Run tools/codegen_effects.py after changes.",
-  "project_version": 25,
+  "project_version": 16,
   "effects": [
     {
       "id": "pixelate",
@@ -809,6 +809,7 @@
     {
       "id": "breathe",
       "since_version": 35,
+      "late": true,
       "enum": "Breathe",
       "label": "Breathe",
       "description": "Edge-driven breathing — contours expand and contract along their normals with hue cycling and chromatic fringing",
@@ -4726,6 +4727,7 @@
     {
       "id": "skin_smooth",
       "since_version": 39,
+      "late": true,
       "enum": "SkinSmooth",
       "label": "Smooth skin",
       "abbrev": "SKIN",
@@ -4764,6 +4766,7 @@
     {
       "id": "glow_up",
       "since_version": 39,
+      "late": true,
       "enum": "GlowUp",
       "label": "Glow up",
       "abbrev": "GLOW",
@@ -4811,6 +4814,7 @@
     {
       "id": "cam_shake",
       "since_version": 54,
+      "late": true,
       "enum": "CamShake",
       "label": "Camera shake",
       "abbrev": "SHAKE",
@@ -4849,6 +4853,7 @@
     {
       "id": "greenscreen",
       "since_version": 55,
+      "late": true,
       "enum": "GreenScreen",
       "label": "Green screen",
       "abbrev": "KEY",
@@ -5097,7 +5102,8 @@
       ],
       "amount_default": 1.0,
       "category": "Beauty",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Smooth, bright, even skin"
     },
     {
@@ -5144,7 +5150,8 @@
       ],
       "amount_default": 1.0,
       "category": "Beauty",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Soft skin with a pink or peach flush"
     },
     {
@@ -5191,7 +5198,8 @@
       ],
       "amount_default": 1.0,
       "category": "Beauty",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Golden glow over the whole picture"
     },
     {
@@ -5238,7 +5246,8 @@
       ],
       "amount_default": 1.0,
       "category": "Beauty",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Smooth skin, cool shadows and a little sparkle"
     },
     {
@@ -5285,7 +5294,8 @@
       ],
       "amount_default": 1.0,
       "category": "Trippy",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Colors cycle and the picture wobbles"
     },
     {
@@ -5332,7 +5342,8 @@
       ],
       "amount_default": 1.0,
       "category": "Trippy",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "The picture flows like ink in water"
     },
     {
@@ -5379,7 +5390,8 @@
       ],
       "amount_default": 1.0,
       "category": "Trippy",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Mirrors inside mirrors that slowly turn"
     },
     {
@@ -5426,7 +5438,8 @@
       ],
       "amount_default": 1.0,
       "category": "Trippy",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Pulses in and out with colored edges"
     },
     {
@@ -5473,7 +5486,8 @@
       ],
       "amount_default": 1.0,
       "category": "Trippy",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Runs down like hot wax"
     },
     {
@@ -5520,7 +5534,8 @@
       ],
       "amount_default": 1.0,
       "category": "Cyberpunk",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Night street in pink and blue neon"
     },
     {
@@ -5567,7 +5582,8 @@
       ],
       "amount_default": 1.0,
       "category": "Cyberpunk",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Liquid metal with a pulsing blue edge"
     },
     {
@@ -5614,7 +5630,8 @@
       ],
       "amount_default": 1.0,
       "category": "Cyberpunk",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Futuristic screen with dropouts"
     },
     {
@@ -5661,7 +5678,8 @@
       ],
       "amount_default": 1.0,
       "category": "Cyberpunk",
-      "since_version": 25,
+      "since_version": 64,
+      "late": true,
       "tagline": "Blue evening with orange street lights"
     }
   ]

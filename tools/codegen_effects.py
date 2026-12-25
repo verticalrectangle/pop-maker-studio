@@ -206,40 +206,53 @@ def main():
     write(os.path.join(GEN_DIR, "fx_project_write.h"), "\n".join(lines) + "\n")
 
     # ── fx_project_read.h ─────────────────────────────────────────────────────
-    # Each effect is gated by its own since_version (defaults to project_version).
-    # Individual params added later carry their own since_version: those fields
-    # are read only when the file is new enough, otherwise the Clip default
-    # (the registry default, via the member initializer) is kept. This keeps
-    # old .pms files byte-aligned without a format bump per param.
-    # Gated on g_fx_read_version (not the clip's `version`) so project_load can
-    # decrement it by 1 to skip an effect introduced at exactly the file's
-    # version without a format bump — recovering files saved just before it.
+    # An effect or param is in a file from its since_version on (default:
+    # project_version, the first format with these effects). A new one needs
+    # since_version = the format version that is raised for it. "late" marks
+    # those that came without a raise: files of exactly that version exist with
+    # and without them, so project_load tries both. Fields a file does not have
+    # keep the Clip default.
+    def gate(x, default):
+        return (x.get("since_version", default[0]), bool(x.get("late", default[1])))
+    def cond(g):
+        return f'r.fx_layout >= fx_layout({g[0]}, {"true" if g[1] else "false"})'
+    BEAT_SINCE = (23, False)
+    layouts = {(pv_default, False), BEAT_SINCE}
     lines = []
-    cur_pv = None
+    cur = None
     for e in effects:
         eid = e["id"]
-        pv = e.get("since_version", pv_default)
-        if pv != cur_pv:
-            if cur_pv is not None:
+        eg = gate(e, (pv_default, False))
+        layouts.add(eg)
+        beat = e.get("kind") != "transform"
+        if eg != cur:
+            if cur is not None:
                 lines.append('    }')
-            lines.append(f'    if (g_fx_read_version >= {pv}u) {{')
-            cur_pv = pv
+            lines.append(f'    if ({cond(eg)}) {{')
+            cur = eg
         lines.append(f'        c.fx_{eid}_amount = r.pod<float>();')
         for p in e["params"]:
-            ppv = p.get("since_version", pv)
-            if ppv == pv:
-                lines.append(f'        c.fx_{eid}_{p["name"]} = r.pod<float>();')
-                if e.get("kind") != "transform":
-                    lines.append(f'        c.fx_{eid}_{p["name"]}_beat = r.pod<float>();')
-            else:
-                lines.append(f'        if (g_fx_read_version >= {ppv}u) {{')
-                lines.append(f'            c.fx_{eid}_{p["name"]} = r.pod<float>();')
-                if e.get("kind") != "transform":
-                    lines.append(f'            c.fx_{eid}_{p["name"]}_beat = r.pod<float>();')
-                lines.append(f'        }}')
-    if cur_pv is not None:
+            pg = gate(p, eg)
+            layouts.add(pg)
+            ind = "        "
+            if pg != eg:
+                lines.append(f'{ind}if ({cond(pg)}) {{')
+                ind += "    "
+            lines.append(f'{ind}c.fx_{eid}_{p["name"]} = r.pod<float>();')
+            if beat:
+                cond_beat = f'if ({cond(BEAT_SINCE)}) ' if pg < BEAT_SINCE else ''
+                lines.append(f'{ind}{cond_beat}c.fx_{eid}_{p["name"]}_beat = r.pod<float>();')
+            if pg != eg:
+                lines.append('        }')
+    if cur is not None:
         lines.append('    }')
     write(os.path.join(GEN_DIR, "fx_project_read.h"), "\n".join(lines) + "\n")
+
+    entries = ", ".join(f'fx_layout({v}, {"true" if late else "false"})' for v, late in sorted(layouts, reverse=True))
+    write(os.path.join(GEN_DIR, "fx_project_layouts.h"),
+          "// Every field layout the effect block of a .pms file has had, newest first.\n"
+          "constexpr uint32_t fx_layout(uint32_t version, bool late) { return version * 2u + (late ? 1u : 0u); }\n"
+          f"static constexpr uint32_t kFxLayouts[] = {{{entries}}};\n")
 
     # ── fx_ui_inspector.h ─────────────────────────────────────────────────────
     # Amount first (system), then the effect's own parameters. effect_rows()

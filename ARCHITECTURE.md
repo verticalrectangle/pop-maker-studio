@@ -332,12 +332,16 @@ is deleted — the GL pipe is the only export path.
 
 Binary format:
 ```
-[MAGIC: u32 = 0x534D5001]  [VERSION: u32 = 36]  [fields...]
+[MAGIC: u32 = 0x534D5001]  [VERSION: u32]  [fields...]
 ```
 
-When adding a field: bump `VERSION`, write unconditionally in `write_clip`/`project_save`, wrap the read in `if (version >= N)` in `read_clip`/`project_load` with a sensible default. Never reorder existing fields. Never remove version guards. Recent gates: v33 lyrics word edits, v36 project bin (also backfilled from existing clip paths for pre-v36 saves).
+When adding a field: bump `VERSION`, write unconditionally in `write_clip`/`project_save`, wrap the read in `if (version >= N)` in `read_clip`/`project_load` with a sensible default. Never reorder existing fields. Never remove version guards.
 
-The generated effect fields are all written under a single version gate tied to `project_version` in `effects/registry.json` — when the effect set changes, that version bumps and the codegen regenerates `fx_project_read.h` with the new gate. Old projects get default-constructed values for new fields.
+A new effect, or a new parameter of an existing one, changes the format too: raise `VERSION` and give it `"since_version": <that version>` in `effects/registry.json`. The codegen gates its fields in `fx_project_read.h`; older projects get the defaults. Entries marked `"late"` were once added without raising the version, so files of that version exist with and without them: `project_load` tries each known layout (`fx_project_layouts.h`) and takes the one that ends exactly at the end of the file.
+
+`engine-smoke` opens one synthetic project per old layout from `tools/fixtures/formats`. When you raise `VERSION`, add a file saved by the version before it.
+
+Saving over a file of an older format first keeps that file as `<name> (old format).pms`.
 
 ---
 
