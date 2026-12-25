@@ -489,8 +489,7 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
     }
     float real = std::max(smooth01(seen / std::max(looked, 1.f) / 0.3f),
                                 smooth01((*std::max_element(gap, gap + kCols) / ppmm - 3.f) / 1.5f));
-    const bool parted = looked > 0.f;
-    if (parted) for (float& g : gap) g *= real;
+    if (looked > 0.f) for (float& g : gap) g *= real;
 
     // The seam: darker than what is just above and below it. Facing the camera
     // the net knows best where to look; on a fast or far turn it draws the mouth
@@ -541,6 +540,16 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
     // and the dark behind them — so neither is ever painted.
     {
         float edge[2][kCols];
+        // A mouth just opening shows only a red dark, wider than the line between
+        // closed lips and well below the lower lip's own brightness.
+        const bool unsure = real < 0.5f;
+        float lip_luma = 0.f;
+        for (int c = kCols * 3 / 10; c < kCols * 7 / 10; ++c) {
+            float q[2];
+            at(X[c], seam[c] + 0.75f * (line[0][1][c] - seam[c]), q);
+            lip_luma += patch_color(px, q[0], q[1], 0.3f * ppmm).y / (float)(kCols * 7 / 10 - kCols * 3 / 10);
+        }
+        const float dark = unsure ? std::min(0.62f * lit.y, 0.75f * lip_luma) : 0.f;
         for (int l = 0; l < 2; ++l) {
             const float dir = l ? 1.f : -1.f;
             for (int c = 0; c < kCols; ++c) {
@@ -551,7 +560,7 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
                     float q[2];
                     at(X[c], from + dir * (d + 0.5f * kStep) * ppmm, q);
                     const Chroma m = patch_color(px, q[0], q[1], 0.15f * ppmm);
-                    if (no_lip(m)) grown = d + kStep;
+                    if (no_lip(m) || m.y < dark) grown = d + kStep;
                     else if (d > grown + 0.75f) break;
                 }
                 // Past the front teeth the cheek's shadow looks the same.
@@ -567,8 +576,8 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
                 }
             }
         }
-        // Lips the net calls closed are open only where something wide shows.
-        if (!parted) {
+        // Lips that look closed so far are open only where something wide shows.
+        if (unsure) {
             float wide = 0.f;
             for (int c = kCols / 4; c < kCols * 3 / 4; ++c)
                 wide += edge[0][c] + edge[1][c] > 1.3f * ppmm ? 1.f / (float)(kCols * 3 / 4 - kCols / 4) : 0.f;
