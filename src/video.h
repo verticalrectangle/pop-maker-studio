@@ -217,13 +217,6 @@ std::string video_extract_segment(const std::string& src,
                                   const std::string& dst,
                                   bool audio_only = false);
 
-// Browser thumbnail cache: load any JPEG/PNG file as a GL texture.
-// Returns 0 if the file does not exist yet. Textures are cached by path
-// for the session and never freed (one texture per source file, ~few KB each).
-// out_w / out_h receive the image dimensions (may be nullptr).
-uintptr_t video_load_thumb(const std::string& jpeg_or_png_path,
-                           int* out_w = nullptr, int* out_h = nullptr);
-
 // ── Export path ───────────────────────────────────────────────────────────────
 //
 // Each export slot (0 .. MAX_VIDEO_TRACKS*2-1) has its own independent FFmpeg

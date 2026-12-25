@@ -2681,51 +2681,6 @@ std::string video_extract_segment(const std::string& src,
     return "";
 }
 
-// ── Browser thumbnail cache ───────────────────────────────────────────────────
-
-uintptr_t video_load_thumb(const std::string& path, int* out_w, int* out_h) {
-    struct Entry { GLuint tex; int w, h; };
-    static std::unordered_map<std::string, Entry> s_cache;
-    auto it = s_cache.find(path);
-    if (it != s_cache.end()) {
-        if (out_w) *out_w = it->second.w;
-        if (out_h) *out_h = it->second.h;
-        return it->second.tex;
-    }
-
-    if (!fs::exists(path)) return 0;
-
-    FILE* f = fopen(path.c_str(), "rb");
-    if (!f) return 0;
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    rewind(f);
-    if (sz <= 0) { fclose(f); return 0; }
-    std::vector<uint8_t> buf((size_t)sz);
-    fread(buf.data(), 1, (size_t)sz, f);
-    fclose(f);
-
-    int w, h, ch;
-    uint8_t* px = stbi_load_from_memory(buf.data(), (int)sz, &w, &h, &ch, 3);
-    if (!px) { s_cache[path] = {0, 0, 0}; return 0; }
-
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, w, h, 0, GL_RGB, GL_UNSIGNED_BYTE, px);
-    glBindTexture(GL_TEXTURE_2D, 0);
-    stbi_image_free(px);
-
-    s_cache[path] = {tex, w, h};
-    if (out_w) *out_w = w;
-    if (out_h) *out_h = h;
-    return tex;
-}
-
 // ── Export path — FFmpeg original file ───────────────────────────────────────
 //
 // Each slot is an independent decoder so that two clips in a cross-dissolve
@@ -3141,7 +3096,7 @@ static const int FXP_W = portrait_preview_w;   // 108
 static const int FXP_H = portrait_preview_h;   // 192
 static const int FXP_N = 8;  // number of legacy FXType enum values
 
-struct FXPrev { GLuint tex = 0; bool animated = false; int src_ver = -1; };
+struct FXPrev { GLuint tex = 0; bool animated = false; int src_ver = -2; };
 static std::array<FXPrev, FXP_N> s_fxp;
 static std::vector<uint8_t> s_fxp_src;      // base source image (RGB)
 
@@ -3243,10 +3198,11 @@ static uintptr_t ensure_face_gl() {
 // to animate. (CC BY 3.0 — Hackensack Meridian Health; see CREDITS.)
 static std::vector<std::vector<uint8_t>> s_fxp_motion;   // RGB, FXP_W×FXP_H
 static int  s_fxp_motion_cur   = -1;
-static bool s_fxp_motion_tried = false;
+static std::vector<uint8_t> s_fxp_live;      // current frame of the clip
+static std::vector<uint8_t> s_fxp_live_ck;   // same, over the canned green screen
 
-static void fxp_load_motion() {
-    s_fxp_motion_tried = true;
+static std::vector<std::vector<uint8_t>> fxp_load_motion() {
+    std::vector<std::vector<uint8_t>> frames;
     // Materialise the embedded clip to a cache file, then decode it with a plain
     // file-based libav loop (simpler/safer than custom-AVIO memory IO).
     std::string path = media_cache_dir() + "/fx_preview_motion.webm";
@@ -3255,21 +3211,21 @@ static void fxp_load_motion() {
               (std::streamsize)fx_motion_webm_size); }
 
     AVFormatContext* fc = nullptr;
-    if (avformat_open_input(&fc, path.c_str(), nullptr, nullptr) != 0) return;
-    if (avformat_find_stream_info(fc, nullptr) < 0) { avformat_close_input(&fc); return; }
+    if (avformat_open_input(&fc, path.c_str(), nullptr, nullptr) != 0) return frames;
+    if (avformat_find_stream_info(fc, nullptr) < 0) { avformat_close_input(&fc); return frames; }
 
     int vs = -1;
     for (unsigned i = 0; i < fc->nb_streams; ++i)
         if (fc->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_VIDEO) { vs = (int)i; break; }
-    if (vs < 0) { avformat_close_input(&fc); return; }
+    if (vs < 0) { avformat_close_input(&fc); return frames; }
 
     AVCodecParameters* cp = fc->streams[vs]->codecpar;
     const AVCodec* dec = avcodec_find_decoder(cp->codec_id);
     AVCodecContext* cc = dec ? avcodec_alloc_context3(dec) : nullptr;
-    if (!cc) { avformat_close_input(&fc); return; }
+    if (!cc) { avformat_close_input(&fc); return frames; }
     avcodec_parameters_to_context(cc, cp);
     if (avcodec_open2(cc, dec, nullptr) < 0) {
-        avcodec_free_context(&cc); avformat_close_input(&fc); return;
+        avcodec_free_context(&cc); avformat_close_input(&fc); return frames;
     }
 
     SwsContext* sws = nullptr;
@@ -3285,7 +3241,7 @@ static void fxp_load_motion() {
         uint8_t* d[1]  = { rgb.data() };
         int      ls[1] = { FXP_W * 3 };
         sws_scale(sws, fr->data, fr->linesize, 0, fr->height, d, ls);
-        s_fxp_motion.push_back(std::move(rgb));
+        frames.push_back(std::move(rgb));
     };
     while (av_read_frame(fc, pk) >= 0) {
         if (pk->stream_index == vs && avcodec_send_packet(cc, pk) == 0)
@@ -3300,12 +3256,21 @@ static void fxp_load_motion() {
     if (sws) sws_freeContext(sws);
     avcodec_free_context(&cc);
     avformat_close_input(&fc);
+    return frames;
 }
 
-// Advance the shared preview source to the clip frame for `now` (seconds). Cheap
-// when the frame hasn't changed; re-uploads the GL portrait when it flips.
+// Advance the moving preview source to the clip frame for `now` (seconds). Only
+// hovered cards sample it; resting cards show the still portrait. The clip is
+// decoded in the background on first use.
 void fxp_motion_advance(double now) {
-    if (!s_fxp_motion_tried) fxp_load_motion();
+    static std::future<std::vector<std::vector<uint8_t>>> s_load;
+    static bool s_loaded = false;
+    if (!s_loaded) {
+        if (!s_load.valid()) s_load = std::async(std::launch::async, fxp_load_motion);
+        if (s_load.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+        s_fxp_motion = s_load.get();
+        s_loaded = true;
+    }
     if (s_fxp_motion.empty()) return;
     const double kFps = 24.0;
     int n   = (int)s_fxp_motion.size();
@@ -3314,22 +3279,28 @@ void fxp_motion_advance(double now) {
     if (idx == s_fxp_motion_cur) return;
     s_fxp_motion_cur = idx;
 
-    if (s_fxp_src.empty()) fxp_make_sources();   // ensure size/buffers exist
-    s_fxp_src = s_fxp_motion[idx];
-    // Rebuild the chroma-key source (green over the right 55%) from the new frame.
-    s_fxp_src_ck = s_fxp_src;
+    s_fxp_live = s_fxp_motion[idx];
+    // Green over the right 55%, for the chroma-key cards.
+    s_fxp_live_ck = s_fxp_live;
     for (int y = 0; y < FXP_H; ++y)
         for (int x = (int)(FXP_W * 0.45f); x < FXP_W; ++x) {
             size_t i = ((size_t)y * FXP_W + x) * 3;
-            s_fxp_src_ck[i+0] = 20; s_fxp_src_ck[i+1] = 200; s_fxp_src_ck[i+2] = 40;
+            s_fxp_live_ck[i+0] = 20; s_fxp_live_ck[i+1] = 200; s_fxp_live_ck[i+2] = 40;
         }
     if (s_fxp_portrait_gl) {
         glBindTexture(GL_TEXTURE_2D, s_fxp_portrait_gl);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, FXP_W, FXP_H,
-                        GL_RGB, GL_UNSIGNED_BYTE, s_fxp_src.data());
+                        GL_RGB, GL_UNSIGNED_BYTE, s_fxp_live.data());
         glBindTexture(GL_TEXTURE_2D, 0);
     }
 }
+
+// Source and version for a card: the moving frame while hovered, else the still.
+static const std::vector<uint8_t>& fxp_source(bool live) {
+    if (s_fxp_src.empty()) fxp_make_sources();
+    return live && !s_fxp_live.empty() ? s_fxp_live : s_fxp_src;
+}
+static int fxp_version(bool live) { return live ? s_fxp_motion_cur : -1; }
 
 // Apply one legacy CPU preview effect onto `src` (RGB, w*h*3) → `out` (RGB), at
 // time t. Size-parametric so the same code drives both the small card thumbnail
@@ -3350,7 +3321,7 @@ static bool fxp_cpu_effect(FXType ft, const std::vector<uint8_t>& src,
                 // Key the canned green screen and checker the transparent pixels.
                 out.resize((size_t)w * h * 3);
                 std::vector<uint8_t> rgba((size_t)w * h * 4);
-                cpu_apply_chroma_key(s_fxp_src_ck.data(), rgba.data(),
+                cpu_apply_chroma_key((&src == &s_fxp_live ? s_fxp_live_ck : s_fxp_src_ck).data(), rgba.data(),
                                      w, h, 0.f, 1.f, 0.f, 0.28f, 0.12f);
                 for (int y = 0; y < h; ++y)
                     for (int x = 0; x < w; ++x) {
@@ -3473,15 +3444,18 @@ uintptr_t video_fx_preview_texture(FXType ft, float t, bool live) {
         return (uintptr_t)kb_tex;
     }
 
-    // Generated effects — re-render every frame with current t (same as the
-    // animated legacy effects), then blit into a stable per-effect texture so
+    // Generated effects — render with t, then blit into a stable per-effect texture so
     // simultaneous picker cards don't alias the shared output slot.
     if (idx >= FXP_N) {
+        // Resting cards keep one picture; only the hovered one runs its shader.
+        static std::unordered_set<int> s_resting;
+        if (live) s_resting.erase(idx);
+        else if (!s_resting.insert(idx).second) return (uintptr_t)s_gen_fxp_cache[idx];
         ensure_portrait_gl();
 
         // Per-effect source: face for beauty effects (Skin Smooth, Glow Up),
         // else the moving clip (default).
-        uintptr_t src = (uintptr_t)s_fxp_portrait_gl;
+        uintptr_t src = live ? (uintptr_t)s_fxp_portrait_gl : ensure_still_gl();
         if (ft == FXType::SkinSmooth || ft == FXType::GlowUp) src = ensure_face_gl();
 
         // Render into the shared slot with live t
@@ -3535,13 +3509,14 @@ uintptr_t video_fx_preview_texture(FXType ft, float t, bool live) {
     // this card is hovered (live) — the shared motion source advanced, so a static
     // filter still loops the moving footage instead of freezing on the frame it was
     // first drawn on. Non-hovered cards keep one cached representative frame.
-    bool need = !pv.tex || pv.animated || (live && pv.src_ver != s_fxp_motion_cur);
+    const int ver = fxp_version(live);
+    bool need = pv.src_ver != ver || (live && pv.animated);
     if (!need) return (uintptr_t)pv.tex;
 
     std::vector<uint8_t> px;
-    pv.animated = fxp_cpu_effect(ft, s_fxp_src, px, FXP_W, FXP_H, t, true);
+    pv.animated = fxp_cpu_effect(ft, fxp_source(live), px, FXP_W, FXP_H, t, true);
     fxp_upload(pv, px);
-    pv.src_ver = s_fxp_motion_cur;
+    pv.src_ver = ver;
     return (uintptr_t)pv.tex;
 }
 
@@ -3700,7 +3675,7 @@ uintptr_t video_adj_preview_big(uintptr_t src_tex, int w, int h,
 // the preset list is static at runtime; we just keep one texture per preset.
 
 static const int ADJ_PREV_MAX = 64;
-struct AdjPrev { int id = -1; GLuint tex = 0; int src_ver = -1; };
+struct AdjPrev { int id = -1; GLuint tex = 0; int src_ver = -2; };
 static std::array<AdjPrev, ADJ_PREV_MAX> s_adj_prev;
 static int s_adj_prev_next = 0;
 
@@ -3716,17 +3691,17 @@ uintptr_t video_adj_preview_texture(int unique_id,
     AdjPrev* slot = nullptr;
     for (auto& a : s_adj_prev)
         if (a.id == unique_id) { slot = &a; break; }
-    if (slot && !(live && slot->src_ver != s_fxp_motion_cur))
+    if (slot && slot->src_ver == fxp_version(live))
         return (uintptr_t)slot->tex;
     if (!slot) {
         slot = &s_adj_prev[s_adj_prev_next % ADJ_PREV_MAX];
         s_adj_prev_next++;
         slot->id = unique_id;
     }
-    slot->src_ver = s_fxp_motion_cur;
+    slot->src_ver = fxp_version(live);
     AdjPrev& ap = *slot;
 
-    std::vector<uint8_t> px = s_fxp_src;
+    std::vector<uint8_t> px = fxp_source(live);
 
     if (contrast != 1.f || brightness != 0.f || saturation != 1.f || fabsf(hue) > 0.1f)
         cpu_apply_grade(px.data(), FXP_W, FXP_H, brightness, contrast, saturation, hue);
