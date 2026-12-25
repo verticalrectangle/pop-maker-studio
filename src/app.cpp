@@ -191,9 +191,9 @@ void app_frame(AppState& state) {
     ImGui::End();
 }
 
-void app_shutdown(AppState& state) {
+void app_shutdown(AppState& state, bool keep_recovery) {
     g_shutdown.store(true);
-    recovery_clear();       // clean exit → no crash-recovery file to offer next launch
+    if (!keep_recovery) recovery_clear();
     agent_shutdown();
     ipc_server_stop();
     vrecorder_shutdown();   // kill the camera-capture child so it isn't orphaned

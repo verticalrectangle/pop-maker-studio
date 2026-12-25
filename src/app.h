@@ -1032,7 +1032,7 @@ struct AppState {
 
 void app_init(AppState& state);
 void app_frame(AppState& state);
-void app_shutdown(AppState& state);
+void app_shutdown(AppState& state, bool keep_recovery);   // keep_recovery: offer the unsaved work at the next start
 
 // Accumulate all Effect clips on tracks above below_track_idx that are active at time t.
 EffectAccum      collect_effects     (const AppState& state, float t, int below_track_idx);

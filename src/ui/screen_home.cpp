@@ -44,7 +44,11 @@ void autosave_tick(AppState& state, float dt) {
     accum += dt;
     if (accum < INTERVAL) return;
     accum = 0.f;
+    autosave_now(state);
+}
 
+void autosave_now(AppState& state) {
+    static int last_pos = -999999;       // history cursor at the last successful write
     if (!project_has_content(state) || !project_dirty(state)) return;
     int pos = history_pos();
     if (pos == last_pos) return;         // nothing changed since the last write

@@ -18,5 +18,6 @@ void recent_projects_push(const std::string& path);    // call on save / open
 
 // ── Autosave / crash recovery ───────────────────────────────────────────────────
 void autosave_tick(AppState& state, float dt);         // periodic recovery write (studio only)
+void autosave_now(AppState& state);                    // the same at once, when the app is about to end
 bool recovery_available(std::string* name, std::string* when); // a recovery file is waiting
 void recovery_clear();                                 // drop the recovery file (clean exit / saved)

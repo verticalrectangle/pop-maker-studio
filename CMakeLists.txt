@@ -208,6 +208,7 @@ endif()
 # APP sources: desktop shell — windowing, panels, pickers, terminal.
 set(PMS_APP_SOURCES
     src/main.cpp
+    src/exit_log.cpp
     src/app.cpp
     src/filepicker.cpp
     src/terminal.cpp

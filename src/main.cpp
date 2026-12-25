@@ -20,6 +20,8 @@
 #include "ipc_server.h"
 #include "perf.h"
 #include "paths.h"
+#include "exit_log.h"
+#include "ui/screens.h"      // autosave_now
 #include "video.h"
 #include "fx_shader.h"
 #include "render.h"
@@ -204,6 +206,33 @@ static int display_connection() {
 #endif
 }
 
+// Xlib ends the process from inside the handler, or right after it returns.
+static int on_x_connection_lost(void*) {
+    exit_log_line("lost the connection to the X server");
+    exit_log_finish();
+    _exit(1);
+}
+static void watch_x_connection() {
+#ifdef __linux__
+    if (glfwGetPlatform() != GLFW_PLATFORM_X11) return;
+    void* lib = dlopen("libX11.so.6", RTLD_LAZY);
+    if (auto set = lib ? (void* (*)(int (*)(void*)))dlsym(lib, "XSetIOErrorHandler") : nullptr) set(on_x_connection_lost);
+#endif
+}
+// Wayland reports it instead: GLFW then asks every window to close, over and over.
+static bool wayland_connection_lost() {
+#ifdef __linux__
+    if (glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) return false;
+    static auto error = [] {
+        void* lib = dlopen("libwayland-client.so.0", RTLD_LAZY);
+        return lib ? (int (*)(void*))dlsym(lib, "wl_display_get_error") : nullptr;
+    }();
+    return error && error(glfwGetWaylandDisplay()) != 0;
+#else
+    return false;
+#endif
+}
+
 // Dump FX preview PNGs for every registered effect and exit.
 static void dump_fx_previews(const char* out_dir) {
     namespace fs = std::filesystem;
@@ -323,6 +352,7 @@ int main(int argc, char** argv) {
     // Set managed dir
     if (const char* home = getenv("HOME"))
         g_managed_dir = (fs::path(home) / ".local" / "share" / "pop-maker-studio").string();
+    exit_log_start(g_managed_dir);
 
     // Keep the regeneratable media cache from growing without bound. Pruning at
     // startup means nothing is in use yet, so we never yank a proxy/conform out
@@ -336,7 +366,7 @@ int main(int argc, char** argv) {
     if (offscreen) glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
 
     glfwSetErrorCallback(glfw_error_callback);
-    if (!glfwInit()) return 1;
+    if (!glfwInit()) { exit_log_line("no display to open a window on"); exit_log_finish(); return 1; }
     if (offscreen) glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
@@ -355,7 +385,8 @@ int main(int argc, char** argv) {
     glfwWindowHintString(GLFW_WAYLAND_APP_ID, "pop-maker-studio");
     glfwWindowHintString(GLFW_X11_CLASS_NAME, "pop-maker-studio");
     GLFWwindow* window = glfwCreateWindow(sized ? prefs().window_w : 1440, sized ? prefs().window_h : 900, "Pop Maker Studio", nullptr, nullptr);
-    if (!window) { glfwTerminate(); return 1; }
+    if (!window) { exit_log_line("could not open a window"); exit_log_finish(); glfwTerminate(); return 1; }
+    watch_x_connection();
 
     glfwSetWindowSizeLimits(window, 960, 600, GLFW_DONT_CARE, GLFW_DONT_CARE);
     glfwMakeContextCurrent(window);
@@ -419,11 +450,19 @@ int main(int argc, char** argv) {
     bool vsync_on = true;
     std::string cur_title;
     while (!glfwWindowShouldClose(window) || state.quit_prompt) {
+        // Nobody is there to answer a question: keep unsaved work for the next start.
+        if (exit_log_requested()) { autosave_now(state); break; }
         // Close intercepted: with unsaved edits in the editor, arm the
         // save-confirm modal instead of dying — the modal either saves and
         // confirms, discards and confirms, or cancels (quit_prompt drops and
         // we keep running).
         if (glfwWindowShouldClose(window)) {
+            if (wayland_connection_lost()) {
+                autosave_now(state);
+                exit_log_line("lost the connection to the Wayland compositor");
+                exit_log_finish();
+                _exit(1);
+            }
             if (state.in_studio && project_dirty(state) && !state.quit_confirmed) {
                 glfwSetWindowShouldClose(window, GLFW_FALSE);
                 state.quit_prompt = true;
@@ -588,7 +627,8 @@ int main(int argc, char** argv) {
 
     prefs().window_maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
     if (!prefs().window_maximized) glfwGetWindowSize(window, &prefs().window_w, &prefs().window_h);
-    app_shutdown(state);
+    app_shutdown(state, exit_log_requested() != nullptr);
+    exit_log_finish();
 
     ImGui_ImplOpenGL3_Shutdown();
     ImGui_ImplGlfw_Shutdown();
