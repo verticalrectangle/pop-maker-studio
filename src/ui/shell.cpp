@@ -426,7 +426,7 @@ static void inspector_area(AppState& state) {
         // A lyric video is a script clip; its style matters more than its script.
         const bool lyric_video = clip->clip_type == ClipType::Script && clip->script_path.starts_with("pms:typography/");
         if (lyric_video) list[n++] = {PanelView::Typography, "Lyric style"};
-        list[n++] = {PanelView::Clip, lyric_video ? "Layout" : clip->clip_type == ClipType::Video && is_image_path(clip->text) ? "Image" : clip_type_name(clip->clip_type)};
+        list[n++] = {PanelView::Clip, lyric_video ? "Layout" : clip->clip_type == ClipType::Video && is_image_path(clip->text) ? "Image" : clip->rec_photo ? "Photo" : clip_type_name(clip->clip_type)};
         if (clip->clip_type == ClipType::Lyrics) list[n++] = {PanelView::Typography, "Lyric video"};
         if (h.video >= 0) list[n++] = {PanelView::HostFX, "Effects"};
         if (h.audio >= 0) list[n++] = {PanelView::HostAudioFX, "Audio"};

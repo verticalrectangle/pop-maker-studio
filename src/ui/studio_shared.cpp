@@ -677,6 +677,17 @@ bool fx_type_is_adjustment_style(FXType ft) {
     }
 }
 
+// "Camera", then "Camera 2": the first of its kind needs no number.
+static std::string next_track_name(const AppState& state, std::string base) {
+    int n = 1;
+    auto taken = [&](const std::string& name) {
+        return std::any_of(state.tracks.begin(), state.tracks.end(), [&](const Track& t) { return t.name == name; });
+    };
+    std::string name = base;
+    while (taken(name)) name = base + ' ' + std::to_string(++n);
+    return name;
+}
+
 void add_record_brick(AppState& state) {
     float qfps = tl_fps(state);
     if (!(qfps > 0.f)) qfps = 30.f;
@@ -685,9 +696,7 @@ void add_record_brick(AppState& state) {
     cl.start     = snap_to_frame(state.playhead, (int)qfps);
     cl.end       = snap_end_to_frame(cl.start + 8.f, (int)qfps);
     Track t;
-    char n[32];
-    snprintf(n, sizeof(n), "Microphone %d", (int)state.tracks.size() + 1);
-    t.name = n;
+    t.name = next_track_name(state, "Microphone");
     float clip_end = cl.end;
     t.clips.push_back(std::move(cl));
     state.tracks.insert(state.tracks.begin(), std::move(t));
@@ -735,22 +744,17 @@ void add_video_record_brick(AppState& state) {
     mic.start       = cl.start;
     mic.end         = cl.end;
 
-    int idx = (int)state.tracks.size() + 1;
     Track t;
-    char n[32];
-    snprintf(n, sizeof(n), "Camera %d", idx);
-    t.name = n;
+    t.name = next_track_name(state, "Camera");
     float clip_end = cl.end;
     t.clips.push_back(std::move(cl));
     Track tm;
-    snprintf(n, sizeof(n), "Camera sound %d", idx);
-    tm.name = n;
+    tm.name = next_track_name(state, "Camera sound");
     tm.clips.push_back(std::move(mic));
     // The pair lives in a folder row (track group) named after the camera —
     // collapse it to one line, mute/lock both from the header, drag as one.
     Track head;
-    snprintf(n, sizeof(n), "Camera %d", idx);
-    head.name           = n;
+    head.name           = t.name;
     head.kind           = TrackKind::GroupHead;
     head.group_children = 2;
     state.tracks.insert(state.tracks.begin(), std::move(tm));
@@ -773,9 +777,7 @@ void add_photo_capture_brick(AppState& state) {
     cl.start     = snap_to_frame(state.playhead, (int)qfps);
     cl.end       = snap_end_to_frame(cl.start + 4.f, (int)qfps);
     Track t;
-    char n[32];
-    snprintf(n, sizeof(n), "Photo %d", (int)state.tracks.size() + 1);
-    t.name = n;
+    t.name = next_track_name(state, "Photo");
     float clip_end = cl.end;
     t.clips.push_back(std::move(cl));
     state.tracks.insert(state.tracks.begin(), std::move(t));
@@ -795,9 +797,7 @@ void add_bus_brick(AppState& state) {
     cl.end       = snap_end_to_frame(fmaxf(8.f, state.duration), (int)qfps);
     cl.volume    = 1.f;                       // gain (1.0 = unity)
     Track t;
-    char n[32];
-    snprintf(n, sizeof(n), "Bus %d", (int)state.tracks.size() + 1);
-    t.name = n;
+    t.name = next_track_name(state, "Bus");
     float clip_end = cl.end;
     t.clips.push_back(std::move(cl));
     state.tracks.insert(state.tracks.begin(), std::move(t));  // top → groups every track below

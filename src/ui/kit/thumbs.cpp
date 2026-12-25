@@ -238,7 +238,8 @@ static bool card_button(const char* name, ImVec2 c, int uid, Icon ic, const char
     ImGuiID id = ImGui::GetID(name);
     ImRect bb({c.x - 14.f, c.y - 14.f}, {c.x + 14.f, c.y + 14.f});
     bool hov = false, held = false, hit = false;
-    if (card_hovered && ImGui::ItemAdd(bb, id)) hit = ImGui::ButtonBehavior(bb, id, &hov, &held);
+    // While it is pressed the card under it no longer counts as hovered.
+    if ((card_hovered || GImGui->ActiveId == id) && ImGui::ItemAdd(bb, id)) hit = ImGui::ButtonBehavior(bb, id, &hov, &held);
     float show = anim(id, card_hovered || hov || on), h = anim(id + 1, hov);
     if (show > 0.f) {
         win->DrawList->AddCircleFilled(c, 12.f, ImGui::GetColorU32(fade(mix(hex(0x0A0A0C, 0.78f), color::accent, h), show)));

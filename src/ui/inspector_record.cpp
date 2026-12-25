@@ -333,7 +333,7 @@ void inspect_camera(Rows& r) {
         }
     }
     if (section("Beauty", false) && !beauty_looks(r)) return;
-    if (section("Lyrics and subtitles", false)) {
+    if (!c.rec_photo && section("Lyrics and subtitles", false)) {
         const bool have = !c.rec_photo && c.rec_take_sel >= 0 && c.rec_take_sel < (int)c.rec_takes.size();
         if (!have) text_wrapped(Text::Caption, "Record a take with sound first.", color::text_3);
         speech_tools(s, have ? c.rec_takes[(size_t)c.rec_take_sel] : std::string(), false);
