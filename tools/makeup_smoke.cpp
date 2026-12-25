@@ -1,0 +1,378 @@
+// makeup-smoke — the makeup system end to end (docs/MAKEUP.md): registry and
+// documents, the library on disk, the levers, mask baking, and the renderer on
+// a synthetic head, offscreen. Exit 0 = all of it holds.
+#include "egl_offscreen.h"
+#include "makeup/makeup.h"
+#include "makeup/regions.h"
+#include "pms_engine.h"
+#include "generated/arkit_canonical.h"
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <string>
+#include <vector>
+
+using makeup::json;
+namespace fs = std::filesystem;
+
+static const char* k_root = "/tmp/pms-makeup-smoke";
+
+static void fail(const std::string& msg) {
+    fprintf(stderr, "makeup smoke: FAIL — %s\n", msg.c_str());
+    exit(1);
+}
+static void expect(bool cond, const std::string& msg) {
+    if (!cond) fail(msg);
+}
+static bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
+
+// ── Registry and documents ───────────────────────────────────────────────────
+static void test_documents() {
+    std::set<std::string> paths;
+    for (const auto& s : makeup::schema()) {
+        bool amount = false;
+        for (const auto& p : s.params) {
+            expect(paths.insert(p.path).second, std::string("duplicate setting ") + p.path);
+            expect(p.def >= p.min && p.def <= p.max, std::string(p.path) + ": default out of range");
+            amount |= std::string(p.path) == s.amount;
+        }
+        expect(amount, std::string(s.id) + ": amount is not one of its settings");
+    }
+
+    json bare, again;
+    std::string err;
+    expect(makeup::normalize(json::object(), bare, &err), err);
+    expect(makeup::validate(bare, &err), "defaults do not validate: " + err);
+    expect(makeup::normalize(bare, again, &err) && again == bare, "normalizing twice changes a look");
+    expect(json::parse(bare.dump()) == bare, "a look does not survive its file format");
+
+    // Files from elsewhere load as far as they make sense.
+    json odd;
+    makeup::normalize({{"version", 2}, {"lips", {{"overline_mm", 99}, {"color", "red"}, {"glow", 1}}}}, odd, nullptr);
+    expect(odd["lips"]["overline_mm"] == 2.5, "out-of-range value not clamped on load");
+    expect(odd["lips"]["color"] == bare["lips"]["color"] && !odd["lips"].contains("glow"), "bad values kept on load");
+
+    // The one document format before this one.
+    const json v1 = {{"name", "Old"}, {"masks", {"a.png", "b.png"}}, {"reference_skin", "#c08070"},
+                     {"blush", {{"color", "#c08070"}, {"amount", 0.5}}},
+                     {"lips", {{"color", "#a02030"}, {"cover", 0.8}, {"gloss", 1.0}}},
+                     {"liner", {{"color", "#100808"}, {"amount", 1.0}, {"outer_mm", 1.2}, {"wing_mm", 7.0}}},
+                     {"lashes", {{"amount", 0.9}, {"upper", {{"len_outer_mm", 9.0}}}}}};
+    json v2;
+    expect(makeup::normalize(v1, v2, &err) && makeup::validate(v2, &err), "migration: " + err);
+    expect(v2["name"] == "Old" && v2["lips"]["color"] == "#a02030" && v2["lips"]["amount"] == 0.8 &&
+           v2["lips"]["finish"] == "gloss" && v2["liner"]["wing_mm"] == 7.0 && v2["lashes"]["length_mm"] == 9.0,
+           "migration lost a value: " + v2.dump());
+    expect(v2["blush"]["color"] == "#deb7ae", "a layer that matched its old reference skin must match the new one");
+}
+
+// ── Library, through the levers ──────────────────────────────────────────────
+static json send(pms_engine* e, const std::string& method, const json& params) {
+    char* r = pms_command(e, json{{"id", "s"}, {"method", method}, {"params", params}}.dump().c_str());
+    const json reply = json::parse(r ? r : "", nullptr, false);
+    pms_free(r);
+    if (reply.is_discarded()) fail(method + ": unparsable reply");
+    return reply;
+}
+static json ok(pms_engine* e, const std::string& method, const json& params = json::object()) {
+    const json r = send(e, method, params);
+    if (r.contains("error")) fail(method + ": " + r["error"].dump());
+    return r["result"];
+}
+static std::string error(pms_engine* e, const std::string& method, const json& params) {
+    const json r = send(e, method, params);
+    if (!r.contains("error")) fail(method + " accepted " + params.dump());
+    return r["error"].get<std::string>();
+}
+static json info(pms_engine* e, const std::string& id) {
+    const json looks = ok(e, "makeup_list")["looks"];
+    for (const json& l : looks) if (l["id"] == id) return l;
+    return nullptr;
+}
+
+static void test_library(pms_engine* e) {
+    expect(ok(e, "makeup_schema")["sections"].size() == makeup::schema().size(), "makeup_schema is incomplete");
+    const json listed = ok(e, "makeup_list")["looks"];
+    expect(listed.size() >= 4, "built-in looks missing");
+    for (const json& l : listed) {
+        const json raw = json::parse(std::ifstream(std::string(PMS_SOURCE_DIR) + "/models/face/arkit/" +
+                                                   l["id"].get<std::string>() + ".json"));
+        std::string err;
+        expect(makeup::validate(raw, &err), l["id"].get<std::string>() + ": " + err);
+        expect(!l["swatches"].empty() && l["swatches"].size() <= 4, "swatches");
+    }
+
+    const json before = ok(e, "makeup_get", {{"id", "egirl"}});
+    std::string m = error(e, "makeup_patch", {{"id", "egirl"}, {"patch", {{"lips", {{"overline_mm", 9}}}}}});
+    expect(has(m, "lips.overline_mm") && has(m, "2.5"), "range error does not name path and range: " + m);
+    m = error(e, "makeup_patch", {{"id", "egirl"}, {"patch", {{"lips", {{"colour", "#ffffff"}}}}}});
+    expect(has(m, "lips.colour"), "unknown setting not named: " + m);
+    m = error(e, "makeup_patch", {{"id", "egirl"}, {"patch", {{"shadow", {{"lid", {{"finish", "wet"}}}}}}}});
+    expect(has(m, "shadow.lid.finish") && has(m, "shimmer"), "choice error does not list the choices: " + m);
+    error(e, "makeup_patch", {{"id", "nope"}, {"patch", json::object()}});
+    expect(ok(e, "makeup_get", {{"id", "egirl"}}) == before, "a refused patch changed the look");
+
+    ok(e, "makeup_patch", {{"id", "egirl"}, {"patch", {{"lips", {{"color", "#112233"}, {"blur", 0.5}}}}}});
+    json live = ok(e, "makeup_get", {{"id", "egirl"}});
+    expect(live["look"]["lips"]["color"] == "#112233" && live["revision"] > before["revision"], "patch not applied");
+    expect(info(e, "egirl")["dirty"] == true, "edited look not dirty");
+    ok(e, "makeup_patch", {{"id", "egirl"}, {"patch", {{"lips", {{"blur", nullptr}}}}}});
+    expect(ok(e, "makeup_get", {{"id", "egirl"}})["look"]["lips"]["blur"] == 0.0, "null does not restore the default");
+
+    // Saving an edited built-in makes a user look and leaves the built-in clean.
+    const std::string id = ok(e, "makeup_save", {{"id", "egirl"}, {"name", "Blue Lip"}})["id"];
+    const std::string file = std::string(k_root) + "/looks/" + id + ".json";
+    expect(fs::exists(file) && json::parse(std::ifstream(file))["lips"]["color"] == "#112233", "saved look not on disk");
+    expect(info(e, "egirl")["dirty"] == false && ok(e, "makeup_get", {{"id", "egirl"}})["look"] == before["look"],
+           "edits stayed on the built-in");
+    expect(info(e, id)["name"] == "Blue Lip" && info(e, id)["dirty"] == false, "saved look listed wrong");
+
+    ok(e, "makeup_patch", {{"id", id}, {"patch", {{"blush", {{"amount", 0.9}}}}}});
+    ok(e, "makeup_revert", {{"id", id}});
+    expect(ok(e, "makeup_get", {{"id", id}})["look"]["blush"]["amount"] == before["look"]["blush"]["amount"], "revert");
+    ok(e, "makeup_patch", {{"id", id}, {"patch", {{"blush", {{"amount", 0.1}}}}}});
+    ok(e, "makeup_rename", {{"id", id}, {"name", "Bluer Lip"}});
+    json disk = json::parse(std::ifstream(file));
+    expect(disk["name"] == "Bluer Lip" && disk["blush"]["amount"] != 0.1, "renaming saved unsaved edits");
+    expect(info(e, id)["dirty"] == true, "renaming dropped unsaved edits");
+    expect(ok(e, "makeup_save", {{"id", id}})["id"] == id, "saving a user look made a copy");
+    expect(json::parse(std::ifstream(file))["blush"]["amount"] == 0.1, "save lost the edit");
+
+    // Looks from another device keep their id; ids are file names and must stay inside the folder.
+    ok(e, "makeup_put", {{"id", "from-phone"}, {"look", {{"version", 2}, {"name", "Phone"}, {"modified", 1000}}}});
+    expect(ok(e, "makeup_save", {{"id", "from-phone"}})["id"] == "from-phone", "synced look changed id");
+    expect(ok(e, "makeup_get", {{"id", "from-phone"}})["look"]["modified"] == 1000, "synced look lost its time");
+    error(e, "makeup_put", {{"id", "../evil"}, {"look", json::object()}});
+    error(e, "makeup_delete", {{"id", "egirl"}});
+    error(e, "makeup_rename", {{"id", "egirl"}, {"name", "Mine"}});
+    ok(e, "makeup_delete", {{"id", "from-phone"}});
+    ok(e, "makeup_delete", {{"id", id}});
+    expect(!fs::exists(file) && info(e, id).is_null(), "deleted look still there");
+}
+
+// ── Masks ────────────────────────────────────────────────────────────────────
+static void test_masks() {
+    using R = makeup::Regions;
+    auto look = [](const json& doc) {
+        json full;
+        makeup::normalize(doc, full, nullptr);
+        return makeup::resolve(full);
+    };
+    // Mask value under a mesh vertex.
+    auto at = [](const R& r, R::Atlas a, int channel, int v) {
+        const int x = std::min((int)(k_arkit_uv[v][0] * R::kSize), R::kSize - 1);
+        const int y = std::min((int)(k_arkit_uv[v][1] * R::kSize), R::kSize - 1);
+        return (int)r.pixels(a)[((size_t)y * R::kSize + (size_t)x) * 4 + (size_t)channel];
+    };
+    auto vertex = [](float x, float y) {      // front of the head nearest (x, y) mm
+        int best = 0;
+        float bd = 1e9f;
+        for (int i = 0; i < ARKIT_NPTS; ++i) {
+            const float* c = k_arkit_canonical[i];
+            const float d = std::hypot(c[0] - x, c[1] - y) - 0.01f * c[2];
+            if (d < bd) { bd = d; best = i; }
+        }
+        return best;
+    };
+    R r;
+    json doc = {{"version", 2}, {"blush", {{"amount", 1.0}}}};
+    expect(r.bake(look(doc)) == (1u << R::kAtlases) - 1u, "first bake must fill every atlas");
+    const int cheek[2] = {vertex(-42.f, -2.f), vertex(42.f, -2.f)};
+    expect(at(r, R::kSkin, 3, cheek[0]) > 200 && at(r, R::kSkin, 3, cheek[1]) > 200, "no blush on the cheeks");
+    expect(std::abs(at(r, R::kSkin, 3, cheek[0]) - at(r, R::kSkin, 3, cheek[1])) < 12, "blush is lopsided");
+    for (float y : {60.f, -60.f}) expect(at(r, R::kSkin, 3, vertex(0.f, y)) == 0, "blush off the cheeks");
+    const int lid = at(r, R::kLids, 0, vertex(33.f, 32.f));
+    expect(lid > 120, "no eyeshadow on the lid: " + std::to_string(lid));
+    for (int c = 0; c < 4; ++c) expect(at(r, R::kLids, c, cheek[1]) == 0, "eyeshadow on the cheek");
+    for (int v : makeup::head_topology().outline)
+        for (int c = 0; c < 4; ++c)
+            expect(at(r, R::kSkin, c, v) < 12, "a mask reaches the edge of the mesh");
+
+    expect(r.bake(look(doc)) == 0, "nothing changed, yet masks re-baked");
+    doc["blush"]["color"] = "#ff0000";
+    expect(r.bake(look(doc)) == 0, "a color re-baked masks");
+    doc["blush"]["up_mm"] = 12.0;
+    const auto t0 = std::chrono::steady_clock::now();
+    expect(r.bake(look(doc)) == 1u << R::kSkin, "moving blush must re-bake its atlas alone");
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    expect(at(r, R::kSkin, 3, vertex(44.f, 12.f)) > at(r, R::kSkin, 3, vertex(44.f, -14.f)), "blush did not move up");
+    doc["shadow"]["blend_mm"] = 4.0;
+    expect(r.bake(look(doc)) == 1u << R::kLids, "eyeshadow blending must re-bake the lids alone");
+    doc["freckles"]["density"] = 1.0;
+    expect(r.bake(look(doc)) == 1u << R::kFreckles, "freckles must re-bake alone");
+    printf("makeup smoke: blush re-bake %.2f ms\n", ms);
+}
+
+// ── Renderer ─────────────────────────────────────────────────────────────────
+constexpr int W = 720, H = 960;
+using Pixels = std::vector<uint8_t>;
+
+static ARKitFace3D head(float yaw_deg, bool blink) {
+    ARKitFace3D f{};
+    f.valid = true;
+    f.w = W; f.h = H;
+    for (int i = 0; i < ARKIT_NPTS; ++i)
+        for (int c = 0; c < 3; ++c) f.verts[i][c] = k_arkit_canonical[i][c] * 1e-3f;
+    if (blink)
+        for (int e = 0; e < 2; ++e)
+            for (int k = 1; k < 11; ++k) {     // each upper-rim vertex onto the lower rim
+                float* v = f.verts[kArkitUpper[e][k]];
+                for (int j = 1; j < 14; ++j) {
+                    const float *a = f.verts[kArkitLower[e][j - 1]], *b = f.verts[kArkitLower[e][j]];
+                    if ((v[0] - a[0]) * (v[0] - b[0]) > 0.f || a[0] == b[0]) continue;
+                    v[1] = a[1] + (b[1] - a[1]) * (v[0] - a[0]) / (b[0] - a[0]);
+                }
+            }
+    const float c = std::cos(yaw_deg * 0.0174533f), s = std::sin(yaw_deg * 0.0174533f);
+    const float model[16] = {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, -0.42f, 1};
+    const float view[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const float fy = 3.2f, fx = fy * H / W, n = 0.01f, z = 10.f;
+    const float proj[16] = {fx, 0, 0, 0, 0, fy, 0, 0, 0, 0, z / (n - z), -1, 0, 0, n * z / (n - z), 0};
+    std::memcpy(f.model, model, sizeof(model));
+    std::memcpy(f.view, view, sizeof(view));
+    std::memcpy(f.proj, proj, sizeof(proj));
+    return f;
+}
+
+struct Box { int x0 = W, y0 = H, x1 = 0, y1 = 0; };
+// Screen bounds of the canonical head's part between two heights.
+static Box bounds(const ARKitFace3D& f, float y0, float y1, float xmax, int pad) {
+    Box b;
+    for (int i = 0; i < ARKIT_NPTS; ++i) {
+        const float* c = k_arkit_canonical[i];
+        if (c[1] < y0 || c[1] > y1 || std::fabs(c[0]) > xmax) continue;
+        const float* v = f.verts[i];
+        const float* m = f.model;
+        const float x = m[0] * v[0] + m[8] * v[2], z = m[2] * v[0] + m[10] * v[2] + m[14];
+        const int px = (int)((f.proj[0] * x / -z * 0.5f + 0.5f) * W), py = (int)((0.5f - f.proj[5] * v[1] / -z * 0.5f) * H);
+        b.x0 = std::min(b.x0, px - pad); b.x1 = std::max(b.x1, px + pad);
+        b.y0 = std::min(b.y0, py - pad); b.y1 = std::max(b.y1, py + pad);
+    }
+    return b;
+}
+// Pixels in (or, inverted, outside) the box that differ by more than `tol`.
+static int differ(const Pixels& a, const Pixels& b, const Box& box, bool outside, int tol) {
+    int n = 0;
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const bool in = x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
+            if (in == outside) continue;
+            const size_t i = ((size_t)y * W + (size_t)x) * 4;
+            int d = 0;
+            for (size_t c = 0; c < 3; ++c) d = std::max(d, std::abs((int)a[i + c] - (int)b[i + c]));
+            n += d > tol;
+        }
+    return n;
+}
+
+static void test_renderer() {
+    expect(egl_offscreen(), "no OpenGL context");
+    // Light brown skin with lips where the mesh has them, under a soft gradient.
+    Pixels skin((size_t)W * H * 4, 255);
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            uint8_t* p = &skin[((size_t)y * W + (size_t)x) * 4];
+            const float l = 1.f - 0.25f * (float)x / W;
+            p[0] = (uint8_t)(200 * l); p[1] = (uint8_t)(150 * l); p[2] = (uint8_t)(130 * l);
+        }
+    GLuint tex[2], fbo;
+    glGenTextures(2, tex);
+    for (int i = 0; i < 2; ++i) {
+        glBindTexture(GL_TEXTURE_2D, tex[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, W, H, 0, GL_RGBA, GL_UNSIGNED_BYTE, i ? nullptr : skin.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    }
+    glGenFramebuffers(1, &fbo);
+    makeup::RenderOptions opt;
+    opt.still = true;
+    auto draw = [&](const ARKitFace3D& f, const std::string& id) {
+        const char* status = "";
+        if (!makeup::gl_render(tex[0], tex[1], W, H, f, id, opt, &status)) fail(id + ": " + status);
+        Pixels out((size_t)W * H * 4);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[1], 0);
+        glReadPixels(0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        return out;
+    };
+    const Box everything{0, 0, W, H};
+    const ARKitFace3D open = head(0.f, false), shut = head(0.f, true);
+
+    std::string err;
+    expect(makeup::put("bare", {{"version", 2}}, &err), err);
+    expect(differ(draw(open, "bare"), skin, everything, false, 1) == 0, "an empty look changes the picture");
+
+    for (const auto& l : makeup::list()) {
+        if (!l.builtin) continue;
+        for (float yaw : {0.f, 25.f, -35.f}) {
+            const ARKitFace3D f = head(yaw, false);
+            const Pixels p = draw(f, l.id);
+            const Box face = bounds(f, -100.f, 100.f, 100.f, 6);
+            const int stray = differ(p, skin, face, true, 0);
+            expect(stray == 0, l.name + ": pigment outside the face at yaw " + std::to_string((int)yaw) + ", " +
+                               std::to_string(stray) + " px");
+            expect(differ(p, skin, face, false, 4) > 2000, l.name + ": nothing drawn");
+        }
+        const Pixels a = draw(open, l.id), b = draw(shut, l.id);
+        expect(differ(a, b, bounds(open, 12.f, 36.f, 50.f, 0), false, 12) > 300, l.name + ": a blink leaves the eye makeup");
+        expect(differ(a, b, bounds(open, -58.f, -24.f, 28.f, 0), false, 2) == 0, l.name + ": a blink moves the lips");
+    }
+
+    const Pixels full = draw(open, "egirl");
+    opt.split = 0.5f;
+    const Pixels half = draw(open, "egirl");
+    expect(differ(half, skin, {0, 0, W / 2 - 1, H}, false, 0) == 0, "split: the bare side is made up");
+    expect(differ(half, full, {W / 2, 0, W, H}, false, 0) == 0, "split: the made-up side changed");
+    opt.split = -1.f;
+    opt.solo = "lips";
+    expect(differ(draw(open, "egirl"), skin, bounds(open, -62.f, -20.f, 34.f, 4), true, 1) == 0, "solo lips drew elsewhere");
+    opt.solo.clear();
+    opt.amount = 0.f;
+    expect(differ(draw(open, "egirl"), skin, everything, false, 1) == 0, "amount 0 changes the picture");
+    opt.amount = 1.f;
+
+    const char* status = "";
+    expect(!makeup::gl_render(tex[0], tex[1], W, H, open, "nope", opt, &status) && !std::strcmp(status, "look_missing"),
+           "unknown look");
+    expect(!makeup::gl_render(tex[0], tex[1], W, H, ARKitFace3D{}, "egirl", opt, &status) && !std::strcmp(status, "no_face"),
+           "no face");
+
+    // The caller's GL state comes back as it was.
+    glEnable(GL_SCISSOR_TEST);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_DST_COLOR, GL_ZERO, GL_ONE, GL_SRC_ALPHA);
+    glViewport(1, 2, 3, 4);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, tex[0]);
+    draw(open, "egirl");
+    GLint vp[4], src = 0, unit = 0, bound = 0, vao = -1;
+    glGetIntegerv(GL_VIEWPORT, vp);
+    glGetIntegerv(GL_BLEND_SRC_RGB, &src);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &unit);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+    expect(vp[0] == 1 && vp[3] == 4 && src == GL_DST_COLOR && unit == GL_TEXTURE3 && bound == (GLint)tex[0] && vao == 0 &&
+           glIsEnabled(GL_SCISSOR_TEST) && glIsEnabled(GL_BLEND) && !glIsEnabled(GL_CULL_FACE), "GL state not restored");
+    expect(glGetError() == GL_NO_ERROR, "GL error");
+    makeup::gl_shutdown();
+}
+
+int main() {
+    std::error_code ec;
+    fs::remove_all(k_root, ec);
+    pms_engine* e = pms_create(nullptr, PMS_SOURCE_DIR, k_root);
+    expect(e != nullptr, "pms_create");
+    test_documents();
+    test_library(e);
+    test_masks();
+    test_renderer();
+    pms_destroy(e);
+    fs::remove_all(k_root, ec);
+    printf("makeup smoke: OK\n");
+    return 0;
+}
