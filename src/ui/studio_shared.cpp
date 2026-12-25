@@ -8,7 +8,7 @@
 #include "history.h"
 #include "project.h"
 #include "fx_shader.h"
-#include "theme.h"
+#include "kit/kit.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <filesystem>
@@ -41,7 +41,6 @@ std::string fmt_time_short(float s) {
     char buf[12]; snprintf(buf, sizeof(buf), "%d:%02d", m, sc);
     return buf;
 }
-
 
 // ── Multi-selection ops ───────────────────────────────────────────────────────
 bool delete_selected_clips(AppState& state) {
@@ -170,7 +169,6 @@ bool duplicate_selected_clips(AppState& state) {
     return true;
 }
 
-
 void seek_to(AppState& state, float t) {
     // Quantize to the timeline frame grid (falls back to 30 fps). A hard-coded
     // 30 fps grid eats sub-frame steps for >30 fps content, which made the
@@ -201,7 +199,6 @@ void toggle_play(AppState& state) {
     }
 }
 
-
 void normalize_timeline_to_grid(AppState& state) {
     float fps = tl_fps(state);
     if (!(fps > 0.f)) return;
@@ -223,7 +220,6 @@ void normalize_timeline_to_grid(AppState& state) {
     if (state.loop_in  >= 0.f) state.loop_in  = q(state.loop_in);
     if (state.loop_out >= 0.f) state.loop_out = q(state.loop_out);
 }
-
 
 bool loop_region(const AppState& state, float& lo, float& hi) {
     bool custom = state.loop_in >= 0.f && state.loop_out > state.loop_in;
@@ -293,154 +289,83 @@ void fx_chain_delete(AppState& state, Clip& brick, int idx) {
     history_push(state, std::string(fx_brick_is_audio_kind(brick) ? "Audio Multi-FX: " : "Multi-FX: ") + "remove effect");
 }
 
-bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, float w,
-               const char* prop, const char* label, float* val_ptr,
-               float vmin, float vmax, const char* fmt,
-               float disp, const char* prop2) {
-    // Keyframes must land ON a frame — snap the playhead to the frame grid before
-    // taking the clip-local time, so you can't drop one between two frames (the
-    // FX-brick sliders read straight off the playhead, which can sit sub-frame).
-    float t_local = snap_to_frame(state.playhead, (int)tl_fps(state)) - clip.start;
-    float kf_tol  = 0.5f / fmaxf(1.f, tl_fps(state));   // half a frame: exact-frame match
-    bool changed = false;
-    auto it_pt = clip.ktracks.find(prop);
-    PropTrack* pt = (it_pt != clip.ktracks.end()) ? &it_pt->second : nullptr;
-    bool has_keys = pt && !pt->empty();
-    bool has_kf   = pt && pt->find_nearest(t_local, kf_tol) >= 0;
+bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* prop, const char* label,
+               float* val_ptr, float vmin, float vmax, const char* fmt, float disp, const char* prop2) {
+    // Keys live on frames: take the clip-local time from the snapped playhead.
+    const float t_local = snap_to_frame(state.playhead, (int)tl_fps(state)) - clip.start;
+    const float kf_tol  = 0.5f / fmaxf(1.f, tl_fps(state));
+    auto it = clip.ktracks.find(prop);
+    PropTrack* pt = it != clip.ktracks.end() && !it->second.empty() ? &it->second : nullptr;
+    const bool on_key = pt && pt->find_nearest(t_local, kf_tol) >= 0;
 
-    auto toggle_key_here = [&]() {
-        if (has_kf) {
-            pt->remove_at(t_local, kf_tol);
-            if (pt->empty()) clip.ktracks.erase(prop);
-            if (prop2) {
-                auto it2 = clip.ktracks.find(prop2);
-                if (it2 != clip.ktracks.end()) {
-                    it2->second.remove_at(t_local, kf_tol);
-                    if (it2->second.empty()) clip.ktracks.erase(it2);
-                }
-            }
-            history_push(state, std::string("Remove KF ") + prop);
-        } else {
-            clip.ktracks[prop].set(t_local, clip.eval_prop(prop, state.playhead));
-            if (prop2) clip.ktracks[prop2].set(t_local, clip.eval_prop(prop2, state.playhead));
-            state.kf_sel_track = sel_ti; state.kf_sel_clip = sel_ci;
-            state.kf_sel_prop  = prop;
-            state.kf_sel_idx   = clip.ktracks[prop].find_nearest(t_local, kf_tol);
-            state.kf_sel_source = -1;
-            history_push(state, std::string("Add KF ") + prop);
-            // Auto-expose: if `clip` is a MultiFX sub-effect (not the selected clip
-            // itself), reveal it on the timeline — open this effect's per-param rows
-            // and the host's coupled-chain lanes.
-            if (sel_ti >= 0 && sel_ti < (int)state.tracks.size() &&
-                sel_ci >= 0 && sel_ci < (int)state.tracks[(size_t)sel_ti].clips.size()) {
-                Clip& owner = state.tracks[(size_t)sel_ti].clips[(size_t)sel_ci];
-                if (&clip != &owner) {
-                    // Record which chain entry this is, so the timeline diamond
-                    // highlights the right key (source-correct selection).
-                    for (int i = 0; i < (int)owner.fx_chain.size(); ++i)
-                        if (&owner.fx_chain[(size_t)i] == &clip) { state.kf_sel_source = i; break; }
-                    clip.params_expanded = true;
-                    int host = fx_coupled_host(state, sel_ti, owner);
-                    if (host >= 0) state.tracks[(size_t)sel_ti].clips[(size_t)host].fx_expanded = true;
-                    else owner.fx_expanded = true;
-                }
-            }
-        }
+    float v = pt ? clip.eval_prop(prop, state.playhead) : *val_ptr;
+    const ImVec2 row0 = ImGui::GetCursorScreenPos();
+    const float row_w = ImGui::GetContentRegionAvail().x;
+    kit::PropEvent ev = kit::prop(label, &v, {.min = vmin, .max = vmax, .def = clip_prop_default(prop, *val_ptr), .fmt = fmt,
+        .scale = disp, .key = on_key ? kit::Key::On : pt ? kit::Key::Animated : kit::Key::Off, .id = prop});
+
+    auto key_at = [&](PropTrack& tr, float raw) {
+        int k = tr.find_nearest(t_local, kf_tol);
+        if (k >= 0) tr.keys[(size_t)k].value = raw; else tr.set(t_local, raw);
     };
-    {
-        ImDrawList* kdl = ImGui::GetWindowDrawList();
-        float rh = ImGui::GetFrameHeight();
-        const ImU32 gold = IM_COL32(255,200,60,255), gold_dim = IM_COL32(190,160,70,220),
-                    faint = IM_COL32(120,120,130,200), off = IM_COL32(70,70,78,150);
-        ImGui::InvisibleButton((std::string("##kfprev_") + prop).c_str(), {12.f, rh});
-        {
-            ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            float cx = (a.x+b.x)*0.5f, cy = (a.y+b.y)*0.5f;
-            ImU32 c = !has_keys ? off : ImGui::IsItemHovered() ? gold : faint;
-            kdl->AddTriangleFilled({cx+3,cy-4},{cx+3,cy+4},{cx-3,cy}, c);
-            if (has_keys && ImGui::IsItemClicked()) {
-                float best = -1.f;
-                for (auto& k : pt->keys) if (k.time < t_local - 1e-4f) best = k.time;
-                if (best >= 0.f) seek_to(state, clip.start + best);
-            }
+    if (ev.changed) {
+        *val_ptr = v;
+        if (pt) {
+            key_at(*pt, v);
+            if (prop2) key_at(clip.ktracks[prop2], v);
         }
-        ImGui::SameLine(0.f, 1.f);
-        ImGui::InvisibleButton((std::string("##kftog_") + prop).c_str(), {16.f, rh});
-        {
-            ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            float cx = (a.x+b.x)*0.5f, cy = (a.y+b.y)*0.5f, r = 5.5f;
-            bool hv = ImGui::IsItemHovered();
-            ImU32 c = has_kf ? gold : has_keys ? gold_dim : (hv ? gold_dim : faint);
-            if (hv) c = gold;
-            ImVec2 top{cx,cy-r}, rt{cx+r,cy}, bot{cx,cy+r}, lf{cx-r,cy};
-            if (has_kf) kdl->AddQuadFilled(top, rt, bot, lf, c);
-            else        kdl->AddQuad(top, rt, bot, lf, c, 1.6f);
-            if (ImGui::IsItemClicked()) toggle_key_here();
-            if (hv) ImGui::SetTooltip(has_kf ? "Remove keyframe here"
-                                   : has_keys ? "Add keyframe here"
-                                              : "Animate this property");
+    }
+    if (ev.committed) history_push(state, std::string(ev.reset ? "Reset " : "Edit ") + label);
+
+    if (pt && (ev.key_prev || ev.key_next)) {
+        float to = -1.f;
+        for (auto& k : pt->keys) {
+            if (ev.key_prev && k.time < t_local - 1e-4f) to = k.time;
+            if (ev.key_next && k.time > t_local + 1e-4f) { to = k.time; break; }
         }
-        ImGui::SameLine(0.f, 1.f);
-        ImGui::InvisibleButton((std::string("##kfnext_") + prop).c_str(), {12.f, rh});
-        {
-            ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-            float cx = (a.x+b.x)*0.5f, cy = (a.y+b.y)*0.5f;
-            ImU32 c = !has_keys ? off : ImGui::IsItemHovered() ? gold : faint;
-            kdl->AddTriangleFilled({cx-3,cy-4},{cx-3,cy+4},{cx+3,cy}, c);
-            if (has_keys && ImGui::IsItemClicked()) {
-                float nxt = -1.f;
-                for (auto& k : pt->keys) if (k.time > t_local + 1e-4f) { nxt = k.time; break; }
-                if (nxt >= 0.f) seek_to(state, clip.start + nxt);
+        if (to >= 0.f) seek_to(state, clip.start + to);
+    }
+    if (ev.key_toggle && on_key) {
+        for (const char* p : {prop, prop2}) {
+            auto k = p ? clip.ktracks.find(p) : clip.ktracks.end();
+            if (k == clip.ktracks.end()) continue;
+            k->second.remove_at(t_local, kf_tol);
+            if (k->second.empty()) clip.ktracks.erase(k);
+        }
+        history_push(state, std::string("Remove keyframe: ") + label);
+    } else if (ev.key_toggle) {
+        clip.ktracks[prop].set(t_local, clip.eval_prop(prop, state.playhead));
+        if (prop2) clip.ktracks[prop2].set(t_local, clip.eval_prop(prop2, state.playhead));
+        state.kf_sel_track = sel_ti; state.kf_sel_clip = sel_ci;
+        state.kf_sel_prop  = prop;
+        state.kf_sel_idx   = clip.ktracks[prop].find_nearest(t_local, kf_tol);
+        state.kf_sel_source = -1;
+        history_push(state, std::string("Add keyframe: ") + label);
+        // A key on an effect inside a chain opens that effect's rows in the
+        // timeline, so the new diamond is visible.
+        if (sel_ti >= 0 && sel_ti < (int)state.tracks.size() &&
+            sel_ci >= 0 && sel_ci < (int)state.tracks[(size_t)sel_ti].clips.size()) {
+            Clip& owner = state.tracks[(size_t)sel_ti].clips[(size_t)sel_ci];
+            if (&clip != &owner) {
+                for (int i = 0; i < (int)owner.fx_chain.size(); ++i)
+                    if (&owner.fx_chain[(size_t)i] == &clip) { state.kf_sel_source = i; break; }
+                clip.params_expanded = true;
+                int host = fx_coupled_host(state, sel_ti, owner);
+                if (host >= 0) state.tracks[(size_t)sel_ti].clips[(size_t)host].fx_expanded = true;
+                else owner.fx_expanded = true;
             }
         }
     }
-    ImGui::SameLine(0.f, 6.f);
-    ImGui::PushStyleColor(ImGuiCol_Text, Col::muted); ImGui::TextUnformatted(label); ImGui::PopStyleColor();
-    ImGui::PushStyleColor(ImGuiCol_SliderGrab, has_keys ? IM_COL32(255,200,60,255) : to_u32(Col::fg));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, Col::bg_soft);
-    ImGui::SetNextItemWidth(w - 16.f);
-    char sid[80]; snprintf(sid, sizeof(sid), "##kfs_%s", prop);
-    float dv = (has_keys ? clip.eval_prop(prop, state.playhead) : *val_ptr) * disp;
-    // Applies a new raw value through the same path an edit takes: static
-    // field always, plus the key at the playhead when the prop is animated.
-    auto apply_value = [&](float raw) {
-        changed  = true;
-        *val_ptr = raw;
-        if (has_keys) {
-            int ki = pt->find_nearest(t_local, kf_tol);
-            if (ki >= 0) pt->keys[ki].value = raw; else pt->set(t_local, raw);
-            if (prop2) {
-                PropTrack& p2 = clip.ktracks[prop2];
-                int k2 = p2.find_nearest(t_local, kf_tol);
-                if (k2 >= 0) p2.keys[k2].value = raw; else p2.set(t_local, raw);
-            }
-        }
-    };
-    if (ImGui::SliderFloat(sid, &dv, vmin, vmax, fmt))
-        apply_value(dv / disp);
-    ImGui::PopStyleColor(2);
-    if (ImGui::IsItemDeactivatedAfterEdit()) history_push(state, std::string("Edit ") + prop);
-    // Homebase: double-click snaps the prop back to its fresh-Clip default
-    // (keyframed props get the default keyed at the playhead, like any edit).
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-        apply_value(clip_prop_default(prop, *val_ptr));
-        ImGui::ClearActiveID();   // release the drag the first click started
-        history_push(state, std::string("Reset ") + prop);
-    }
-    // Navigate-to-param: a timeline keyframe click set focus_prop → scroll this
-    // slider into view + flash it briefly. One-shot, self-clearing.
+    // Clicking a key in the timeline brings its row into view and marks it.
     if (state.focus_prop == prop) {
-        double el = ImGui::GetTime() - state.focus_prop_t;
-        if (el < 0.15) ImGui::SetScrollHereY(0.5f);   // settle the scroll, then release
-        float a = 1.f - (float)(el / 0.6);
-        if (a > 0.f) {
-            ImVec2 mn = ImGui::GetItemRectMin(), mx = ImGui::GetItemRectMax();
-            ImGui::GetWindowDrawList()->AddRect({mn.x-2.f, mn.y-2.f}, {mx.x+2.f, mx.y+2.f},
-                IM_COL32(255,200,60,(int)(200.f*a)), 3.f, 0, 2.f);
-        }
-        if (el > 0.6) { state.focus_prop.clear(); state.focus_prop_t = 0.0; }
+        float el = (float)(ImGui::GetTime() - state.focus_prop_t);
+        if (el < 0.15f) ImGui::SetScrollHereY(0.5f);
+        if (el < 0.6f)
+            ImGui::GetWindowDrawList()->AddRect({row0.x - 4.f, row0.y}, {row0.x + row_w, row0.y + kit::metric::row},
+                                                kit::fade(kit::color::key, 1.f - el / 0.6f), kit::radius::m, 0, 1.5f);
+        else { state.focus_prop.clear(); state.focus_prop_t = 0.0; }
     }
-    return changed;
+    return ev.changed;
 }
 
 void kf_color_diamond(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* prefix) {
@@ -455,22 +380,12 @@ void kf_color_diamond(AppState& state, Clip& clip, int sel_ti, int sel_ci, const
     bool has_keys = pt && !pt->empty();
     bool has_kf   = pt && pt->find_nearest(t_local, kf_tol) >= 0;
 
-    ImDrawList* kdl = ImGui::GetWindowDrawList();
-    float rh = ImGui::GetFrameHeight();
-    const ImU32 gold = IM_COL32(255,200,60,255), gold_dim = IM_COL32(190,160,70,220),
-                faint = IM_COL32(120,120,130,200);
-    ImGui::InvisibleButton((std::string("##kfcol_") + prefix).c_str(), {16.f, rh});
+    ImGui::InvisibleButton((std::string("##kfcol_") + prefix).c_str(), {18.f, kit::metric::row_small});
+    const bool hv = ImGui::IsItemHovered();
     ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    float cx = (a.x+b.x)*0.5f, cy = (a.y+b.y)*0.5f, r = 5.5f;
-    bool hv = ImGui::IsItemHovered();
-    ImU32 c = has_kf ? gold : has_keys ? gold_dim : (hv ? gold_dim : faint);
-    if (hv) c = gold;
-    ImVec2 top{cx,cy-r}, rt{cx+r,cy}, bot{cx,cy+r}, lf{cx-r,cy};
-    if (has_kf) kdl->AddQuadFilled(top, rt, bot, lf, c);
-    else        kdl->AddQuad(top, rt, bot, lf, c, 1.6f);
-    if (hv) ImGui::SetTooltip(has_kf ? "Remove colour keyframe"
-                            : has_keys ? "Add colour keyframe here"
-                                       : "Keyframe this colour");
+    kit::draw_icon(ImGui::GetWindowDrawList(), ico::diamond, {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, 13.f,
+                   hv || has_keys ? kit::color::key : kit::color::text_off, has_kf);
+    kit::tip(has_kf ? "Remove keyframe" : has_keys ? "Add keyframe" : "Animate");
     if (ImGui::IsItemClicked()) {
         const char* props[3] = {pr, pg, pb};
         if (has_kf) {
@@ -481,7 +396,7 @@ void kf_color_diamond(AppState& state, Clip& clip, int sel_ti, int sel_ci, const
                     if (it->second.empty()) clip.ktracks.erase(it);
                 }
             }
-            history_push(state, std::string("Remove KF ") + prefix + " colour");
+            history_push(state, std::string("Remove keyframe: ") + prefix + " color");
         } else {
             for (const char* p : props)
                 clip.ktracks[p].set(t_local, clip.eval_prop(p, state.playhead));
@@ -502,7 +417,7 @@ void kf_color_diamond(AppState& state, Clip& clip, int sel_ti, int sel_ci, const
                     else owner.fx_expanded = true;
                 }
             }
-            history_push(state, std::string("Add KF ") + prefix + " colour");
+            history_push(state, std::string("Add keyframe: ") + prefix + " color");
         }
     }
 }
@@ -522,56 +437,6 @@ void kf_color_edit(AppState& state, Clip& clip, const char* prefix, float r, flo
     }
 }
 
-
-// ── Eyedropper ────────────────────────────────────────────────────────────────
-static struct {
-    std::string owner;      // dropper button id that armed the pick
-    bool  active = false;   // waiting for a canvas click
-    bool  has    = false;   // a sample landed, owner hasn't consumed it yet
-    float rgb[3] = {};
-} g_dropper;
-
-bool ui_dropper_active() { return g_dropper.active; }
-void ui_dropper_cancel() { g_dropper.active = false; g_dropper.has = false; g_dropper.owner.clear(); }
-void ui_dropper_feed(float r, float g, float b) {
-    if (!g_dropper.active) return;
-    g_dropper.rgb[0] = r; g_dropper.rgb[1] = g; g_dropper.rgb[2] = b;
-    g_dropper.active = false;
-    g_dropper.has    = true;
-}
-
-bool ui_dropper_button(const char* id, float rgb_out[3]) {
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    bool armed = g_dropper.active && g_dropper.owner == id;
-    ImGui::InvisibleButton(id, {18.f, 18.f});
-    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    bool hov = ImGui::IsItemHovered();
-    ImU32 bg = armed ? IM_COL32(70, 110, 200, 255)
-             : hov   ? IM_COL32(60, 60, 78, 255) : IM_COL32(40, 40, 52, 255);
-    dl->AddRectFilled(a, b, bg, 4.f);
-    // Pipette glyph: diagonal barrel + tip dot.
-    ImU32 fg = armed ? IM_COL32(255, 255, 255, 255) : IM_COL32(200, 205, 220, 230);
-    float x0 = a.x + 4.5f, y0 = b.y - 4.5f, x1 = b.x - 5.f, y1 = a.y + 5.f;
-    dl->AddLine({x0 + 1.5f, y0 - 1.5f}, {x1, y1}, fg, 2.f);
-    dl->AddCircleFilled({x0, y0}, 1.8f, fg);
-    dl->AddLine({x1 - 1.f, y1 - 2.f}, {x1 + 2.f, y1 + 1.f}, fg, 3.f);
-    if (hov) ImGui::SetTooltip(armed ? "Click the preview to sample (Esc cancels)"
-                                     : "Pick a color from the preview");
-    if (ImGui::IsItemClicked()) {
-        if (armed) { ui_dropper_cancel(); }
-        else { g_dropper.owner = id; g_dropper.active = true; g_dropper.has = false; }
-    }
-    if (g_dropper.has && g_dropper.owner == id) {
-        rgb_out[0] = g_dropper.rgb[0];
-        rgb_out[1] = g_dropper.rgb[1];
-        rgb_out[2] = g_dropper.rgb[2];
-        g_dropper.has = false;
-        g_dropper.owner.clear();
-        return true;
-    }
-    return false;
-}
-
 bool lib_search_match(const std::string& query, const char* hay1, const char* hay2) {
     if (query.empty()) return true;
     auto contains = [](const char* hay, const std::string& needle) {
@@ -585,57 +450,32 @@ bool lib_search_match(const std::string& query, const char* hay1, const char* ha
     return contains(hay1, q) || contains(hay2, q);
 }
 
-bool category_pills(const char* id, const std::vector<const char*>& cats,
-                    std::string& sel, std::string& query) {
+bool category_pills(const char* id, const std::vector<const char*>& cats, std::string& sel, std::string& query) {
     ImGui::PushID(id);
-    // Search row above the pills: field + clear button.
-    char buf[96];
-    strncpy(buf, query.c_str(), sizeof(buf) - 1);
-    buf[sizeof(buf) - 1] = '\0';
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, Col::bg_soft);
-    float cw = ImGui::GetContentRegionAvail().x;
-    ImGui::SetNextItemWidth(query.empty() ? cw : cw - 26.f);
-    if (ImGui::InputTextWithHint("##libsearch", "Search\xe2\x80\xa6", buf, sizeof(buf)))
-        query = buf;
-    ImGui::PopStyleColor();
-    if (!query.empty()) {
-        ImGui::SameLine(0.f, 4.f);
-        if (ui_btn("\xc3\x97", false, true)) query.clear();
-    }
-    ImGui::Dummy({0.f, 2.f});
+    kit::search("search", &query, "Search");
     ImGui::PopID();
-    bool changed = category_pills(id, cats, sel);
-    return changed;
+    return category_pills(id, cats, sel);
 }
 
 bool category_pills(const char* id, const std::vector<const char*>& cats, std::string& sel) {
-    // Drop a stale filter (category no longer present) back to All.
-    if (!sel.empty()) {
-        bool ok = false;
-        for (auto* c : cats) if (sel == c) { ok = true; break; }
-        if (!ok) sel.clear();
-    }
-    bool changed = false;
+    if (cats.size() < 2) return false;
     ImGui::PushID(id);
-    std::vector<const char*> pills{"All"};
-    for (auto* c : cats) pills.push_back(c);
-    // Screen-space right edge so the wrap test matches GetItemRectMax.
-    float x2 = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-    for (size_t i = 0; i < pills.size(); ++i) {
-        bool s = (i == 0) ? sel.empty() : (sel == pills[i]);
-        if (ui_btn(pills[i], s, true)) {
-            sel = (i == 0) ? std::string() : std::string(pills[i]);
-            changed = true;
-        }
-        if (i + 1 < pills.size()) {
-            float lx = ImGui::GetItemRectMax().x;
-            float nw = ImGui::CalcTextSize(pills[i + 1]).x +
-                       ImGui::GetStyle().FramePadding.x * 2.f + 8.f;
-            if (lx + ImGui::GetStyle().ItemSpacing.x + nw < x2) ImGui::SameLine();
-        }
+    const std::string before = sel;
+    const float x0 = ImGui::GetCursorPosX(), avail = ImGui::GetContentRegionAvail().x;
+    float x = 0.f;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(4.f, 4.f));
+    for (int i = -1; i < (int)cats.size(); ++i) {
+        const char* label = i < 0 ? "All" : cats[(size_t)i];
+        const float w = std::ceil(kit::text_width(kit::Text::Label, label) + 20.f);
+        if (x > 0.f && x + w <= avail) ImGui::SameLine(0.f, 4.f);
+        else { x = 0.f; ImGui::SetCursorPosX(x0); }
+        if (kit::chip(label, i < 0 ? sel.empty() : sel == label)) sel = i < 0 ? "" : label;
+        x += w + 4.f;
     }
+    ImGui::PopStyleVar();
     ImGui::PopID();
-    return changed;
+    kit::gap(kit::space::xs);
+    return sel != before;
 }
 
 void marker_jump(AppState& state, int dir) {
@@ -650,7 +490,6 @@ void marker_jump(AppState& state, int dir) {
     }
     if (best >= 0.f) seek_to(state, best);
 }
-
 
 void normalize_track_groups(AppState& state) {
     int nt = (int)state.tracks.size();
@@ -690,11 +529,6 @@ float output_px_height(const AppState& state) {
     }
 }
 
-// ── Splitter capture ──────────────────────────────────────────────────────────
-static bool g_splitter_capture = false;
-void ui_set_splitter_capture(bool on) { g_splitter_capture = on; }
-bool ui_splitter_capture()            { return g_splitter_capture; }
-
 // ── Slider homebase (double-click reset) ──────────────────────────────────────
 bool ui_slider_home(AppState& state, float* v, float defv, const char* hist_label) {
     if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
@@ -718,22 +552,10 @@ float clip_prop_default(const char* prop, float cur) {
     return cur;
 }
 
-
 std::string source_from_key(const std::string& key) {
     auto pos = key.find('\x01');
     return pos == std::string::npos ? key : key.substr(0, pos);
 }
-
-
-
-
-
-
-
-
-
-
-
 
 float project_end(const AppState& state) {
     float end = 0.f;
@@ -835,10 +657,6 @@ bool pv_is_override(PanelView v) {
            v == PanelView::OverrideAudioMultiFX;
 }
 
-
-
-
-
 PanelView pv_derive(const AppState& state) {
     bool hs = state.selected_track >= 0 &&
               state.selected_track < (int)state.tracks.size() &&
@@ -871,54 +689,53 @@ PanelView pv_derive(const AppState& state) {
 }
 
 // ── FX / clip display helpers ─────────────────────────────────────────────────
-ImVec4 clip_type_badge_color(ClipType ct) {
+ImU32 clip_type_color(ClipType ct) {
     switch (ct) {
-        case ClipType::Text:       return {80.f/255,140.f/255,220.f/255,1.f};
-        case ClipType::Lyrics:     return {220.f/255,160.f/255,40.f/255,1.f};
-        case ClipType::Subtitle:   return {40.f/255,190.f/255,190.f/255,1.f};
-        case ClipType::Video:      return {140.f/255,60.f/255,220.f/255,1.f};
-        case ClipType::Audio:      return {50.f/255,180.f/255,100.f/255,1.f};
-        case ClipType::Shape:      return {180.f/255,80.f/255,220.f/255,1.f};
-        case ClipType::Background: return {180.f/255,60.f/255,160.f/255,1.f};
-        case ClipType::BodyFX:     return {255.f/255,80.f/255,160.f/255,1.f};
-        case ClipType::Record:     return {220.f/255,50.f/255,50.f/255,1.f};
-        case ClipType::VideoRecord: return {235.f/255,90.f/255,40.f/255,1.f};
-        case ClipType::Script:      return {230.f/255,140.f/255,40.f/255,1.f};
-        default:                   return {120.f/255,80.f/255,220.f/255,1.f};
+        case ClipType::Text:        return kit::color::clip_text;
+        case ClipType::Lyrics:
+        case ClipType::Subtitle:    return kit::color::clip_lyrics;
+        case ClipType::Video:       return kit::color::clip_video;
+        case ClipType::Audio:       return kit::color::clip_audio;
+        case ClipType::Shape:       return kit::color::clip_shape;
+        case ClipType::Background:  return kit::color::clip_background;
+        case ClipType::Record:
+        case ClipType::VideoRecord: return kit::color::clip_record;
+        default:                    return kit::color::clip_effect;
     }
 }
 
 const char* clip_type_name(ClipType ct) {
     switch (ct) {
-        case ClipType::Text:       return "TEXT";
-        case ClipType::Lyrics:     return "LYRICS";
-        case ClipType::Subtitle:   return "SUBTITLE";
-        case ClipType::Video:      return "VIDEO";
-        case ClipType::Audio:      return "AUDIO";
-        case ClipType::Shape:      return "SHAPE";
-        case ClipType::Background: return "BG";
-        case ClipType::BodyFX:     return "BODY FX";
-        case ClipType::Record:     return "REC";
-        case ClipType::VideoRecord: return "CAM";
-        case ClipType::Script:      return "SCRIPT";
-        default:                   return "ADJUST";
+        case ClipType::Text:        return "Text";
+        case ClipType::Lyrics:      return "Lyrics";
+        case ClipType::Subtitle:    return "Subtitle";
+        case ClipType::Video:       return "Video";
+        case ClipType::Audio:       return "Audio";
+        case ClipType::Shape:       return "Shape";
+        case ClipType::Background:  return "Backdrop";
+        case ClipType::BodyFX:      return "Body effect";
+        case ClipType::Record:      return "Voice";
+        case ClipType::VideoRecord: return "Camera";
+        case ClipType::Script:      return "Script";
+        case ClipType::Bus:         return "Audio bus";
+        default:                    return "Effect";
     }
 }
 
 ImU32 fx_type_accent(FXType ft) {
     switch (ft) {
-        case FXType::Glitch:     return IM_COL32(0,210,220,255);
-        case FXType::ZoomPunch:  return IM_COL32(255,135,40,255);
-        case FXType::LUT:        return IM_COL32(255,205,55,255);
-        case FXType::LightLeak:  return IM_COL32(255,90,160,255);
-        case FXType::VHS:        return IM_COL32(110,195,95,255);
-        case FXType::Datamosh:   return IM_COL32(255,60,100,255);
-        case FXType::ChromaKey:  return IM_COL32(90,200,180,255);   // the clean keyer
-        case FXType::ChromaMelt: return IM_COL32(180,90,230,255);   // trippy melt — keyed feedback smear
-        case FXType::ChromaEcho: return IM_COL32(230,120,90,255);   // keyed feedback echo — stacked frames
-        case FXType::ChromaFrame: return IM_COL32(255,180,60,255);  // keyed multi-tap frame echoes
+        case FXType::Glitch:     return kit::color::accent;
+        case FXType::ZoomPunch:  return kit::color::warn;
+        case FXType::LUT:        return kit::color::warn;
+        case FXType::LightLeak:  return kit::color::danger;
+        case FXType::VHS:        return kit::color::ok;
+        case FXType::Datamosh:   return kit::color::danger;
+        case FXType::ChromaKey:  return kit::color::ok;   // the clean keyer
+        case FXType::ChromaMelt: return kit::color::accent;   // trippy melt — keyed feedback smear
+        case FXType::ChromaEcho: return kit::color::danger;   // keyed feedback echo — stacked frames
+        case FXType::ChromaFrame: return kit::color::warn;  // keyed multi-tap frame echoes
 #include "generated/fx_ui_color.h"
-        default:                return IM_COL32(120,80,220,255);
+        default:                return kit::color::accent;
     }
 }
 
@@ -960,23 +777,24 @@ const char* fx_type_display(FXType ft) {
         case FXType::ChromaMelt: return "Chroma Melt";
         case FXType::ChromaEcho: return "Chroma Echo";
         case FXType::ChromaFrame: return "Chroma Frame";
+        case FXType::Grade:     return "Grade";
+        case FXType::Blur:      return "Blur";
+        case FXType::Vignette:  return "Vignette";
+        case FXType::AudioAutotune:     return "Autotune";
+        case FXType::AudioPitch:        return "Pitch shift";
+        case FXType::AudioFormant:      return "Formant";
+        case FXType::AudioDelay:        return "Delay";
+        case FXType::AudioReverb:       return "Reverb";
+        case FXType::AudioVoiceConvert: return "Voice convert";
 #include "generated/fx_ui_label.h"
         default:                return "FX";
     }
 }
 
-ImU32 clip_badge_color(const Clip& c) {
-    if (c.clip_type == ClipType::Effect)  return fx_type_accent(c.fx_type);
-    if (c.clip_type == ClipType::MultiFX) return IM_COL32(210, 110, 30, 220);
-    return ImGui::ColorConvertFloat4ToU32(clip_type_badge_color(c.clip_type));
-}
-
 const char* clip_display_name(const Clip& c) {
-    if (c.clip_type == ClipType::Effect)  return fx_type_name(c.fx_type);
-    if (c.clip_type == ClipType::MultiFX) return "MULTI";
-    // Capture IMG brick is a camera brick in photo mode — badge it as IMG so it
-    // reads distinctly from the Video Record "CAM" brick.
-    if (c.clip_type == ClipType::VideoRecord && c.rec_photo) return "IMG";
+    if (c.clip_type == ClipType::Effect)  return fx_type_display(c.fx_type);
+    if (c.clip_type == ClipType::MultiFX || c.clip_type == ClipType::AudioMultiFX) return "Effect chain";
+    if (c.clip_type == ClipType::VideoRecord && c.rec_photo) return "Photo";
     return clip_type_name(c.clip_type);
 }
 
@@ -1127,20 +945,9 @@ void add_bus_brick(AppState& state) {
     history_push(state, "Add Bus Brick");
 }
 
-
-FxBrickColors fx_brick_colors(FXType ft, bool sel) {
-    int r, g, b;
-    if (ft == FXType::Grade || ft == FXType::Blur || ft == FXType::Vignette ||
-        fx_type_is_adjustment_style(ft)) { r=100; g=80;  b=200; }
-    else if (fx_type_is_audio_fx(ft))    { r=30;  g=180; b=140; }  // teal — audio
-    else                                 { r=210; g=110; b=30;  }
-    if (sel) {
-        int rb = (int)fminf(r*1.25f,255), gb2 = (int)fminf(g*1.25f,255), bb = (int)fminf(b*1.25f,255);
-        return { IM_COL32(r,g,b,210), IM_COL32(rb,gb2,bb,255), IM_COL32(240,240,255,240) };
-    }
-    return { IM_COL32(r/4,g/4,b/4,130), IM_COL32(r*2/3,g*2/3,b*2/3,200), IM_COL32(r,g,b,220) };
+ImU32 fx_kind_color(FXType ft) {
+    return fx_type_is_audio_fx(ft) ? kit::color::clip_audio : kit::color::clip_effect;
 }
-
 
 // Engine hook (engine_seams.h): lay_typography_script asks the app to surface
 // the Typography tab after a rebuild. Registered from app_init.

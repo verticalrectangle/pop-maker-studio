@@ -17,9 +17,16 @@
 #include "ipc_server.h"
 #include "agent_harness.h"
 #include "globals.h"
-#include "ui/theme.h"
-#include "ui/screens.h"
+#include "ui/commands.h"
+#include "ui/kit/kit.h"
+#include "ui/palette.h"
 #include "ui/panel_terminal.h"
+#include "ui/prefs.h"
+#include "ui/project_actions.h"
+#include "ui/screens.h"
+#include "ui/settings.h"
+#include "ui/shell.h"
+#include "ui/studio_tick.h"
 #include "ui/studio_shared.h"   // last_playable_time
 #include "engine_runtime.h"
 #include <imgui.h>
@@ -30,7 +37,7 @@
 
 void app_init(AppState& state) {
     app_register_engine_hooks();
-    theme_apply();
+    kit::init();
     audio_init();
     render_init_fonts();
     fx_shader_init();
@@ -61,8 +68,7 @@ void app_frame(AppState& state) {
         ImGuiWindowFlags_NoMove     |
         ImGuiWindowFlags_NoBringToFrontOnFocus |
         ImGuiWindowFlags_NoScrollbar |
-        ImGuiWindowFlags_NoScrollWithMouse |
-        ImGuiWindowFlags_MenuBar
+        ImGuiWindowFlags_NoScrollWithMouse
     );
     ImGui::PopStyleVar();  // WindowPadding
 
@@ -147,18 +153,26 @@ void app_frame(AppState& state) {
     // (export pickup / render tick / fx hot-reload run inside engine_tick)
     ipc_server_poll(state);
 
-    if (state.splash_timer > 0.f) {
-        state.splash_timer -= io.DeltaTime;
-        ui_splash(state);
-    } else if (!state.models_ready && !state.models_skipped) {
-        ui_setup(state);
-    } else if (!state.in_studio) {
-        ui_home(state);
-    } else {
-        autosave_tick(state, io.DeltaTime);   // periodic crash-recovery write
-        ui_studio(state);
+    if (!state.models_ready && !state.models_skipped) ui_setup(state);
+    if (state.models_ready || state.models_skipped) {
+        if (!state.in_studio) {
+            ui_home(state);
+        } else {
+            autosave_tick(state, io.DeltaTime);   // periodic crash-recovery write
+            commands_shortcuts(state);
+            studio_tick(state);
+            shell_draw(state);
+            palette_draw(state);
+        }
     }
-
+    if (state.splash_timer > 0.f) {
+        ui_splash(state);
+        state.splash_timer -= fminf(io.DeltaTime, 0.05f);
+    }
+    settings_draw(state);
+    project_guard_draw(state);
+    posters_tick(state);
+    prefs_tick();
     ImGui::End();
 }
 
@@ -175,6 +189,8 @@ void app_shutdown(AppState& state) {
     transcribe_cancel();
     fx_shader_shutdown();
     terminal_panel_shutdown();
+    kit::shutdown();
+    prefs_flush();
     (void)state;
 }
 

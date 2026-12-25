@@ -2,6 +2,7 @@
 #include "panel_terminal.h"
 #include "terminal.h"
 #include "globals.h"
+#include "kit/kit.h"
 #include <imgui.h>
 #include <vterm.h>
 #include <algorithm>
@@ -9,7 +10,6 @@
 #include <cstdio>
 #include <cstdint>
 
-extern ImFont* g_font_mono;
 
 static TerminalState s_term;
 static bool          s_initialized = false;
@@ -107,7 +107,7 @@ bool terminal_is_focused() { return s_focused; }
 void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
     (void)state;
 
-    ImGui::PushFont(g_font_mono);
+    ImGui::PushFont(kit::fonts.mono, 18.f);
     float cell_w = ImGui::CalcTextSize("M").x;
     float cell_h = ImGui::GetTextLineHeight();
     ImGui::PopFont();
@@ -255,7 +255,7 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
     }
 
     // ── Render cell grid ──────────────────────────────────────────────────────
-    ImGui::PushFont(g_font_mono);
+    ImGui::PushFont(kit::fonts.mono, 18.f);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kTermBg);
     ImGui::BeginChild("##term_cells", {panel_w, output_h}, ImGuiChildFlags_None,
         ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
@@ -310,11 +310,11 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
     if (!terminal_alive(s_term)) {
         // Shell exited — show status text
         ImGui::SetCursorScreenPos({origin.x + 8.f, origin.y + 4.f});
-        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(180, 80, 80, 255));
+        ImGui::PushStyleColor(ImGuiCol_Text, kit::color::danger);
         ImGui::TextUnformatted("Terminal closed.");
         ImGui::PopStyleColor();
         ImGui::SameLine(0.f, 12.f);
-        if (ImGui::SmallButton("Restart")) {
+        if (kit::button("Restart", {.height = kit::metric::row_small})) {
             terminal_destroy(s_term);
             s_initialized = false;
             ensure_init(init_cols, init_rows);
@@ -368,7 +368,7 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
                                   (row == cursor_pos.row && col == cursor_pos.col);
                 if (is_cursor && s_focused) {
                     dl->AddRectFilled({cx, cy}, {cx + w, cy + cell_h},
-                                      IM_COL32(200, 200, 255, 200));
+                                      kit::fade(kit::color::accent, 0.78f));
                 } else if (bg != kTermBg) {
                     dl->AddRectFilled({cx, cy}, {cx + w, cy + cell_h}, bg);
                 }
@@ -396,7 +396,7 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
             float t  = (float)ImGui::GetTime();
             int   a  = (int)(140.f + 80.f * sinf(t * 4.f));
             dl->AddRect({cx, cy}, {cx + cell_w, cy + cell_h},
-                        IM_COL32(180, 180, 255, a), 0.f, 0, 1.f);
+                        kit::fade(kit::color::accent, (a) / 255.f), 0.f, 0, 1.f);
         }
 
         // Scrollbar (shown whenever there is scrollback history)
@@ -406,10 +406,10 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
             float thumb_top = output_h * (float)(sb_size - s_term.scroll_offset) / total;
             float sb_x = origin.x + panel_w - 5.f;
             dl->AddRectFilled({sb_x, origin.y}, {sb_x + 4.f, origin.y + output_h},
-                              IM_COL32(40, 40, 60, 120));
+                              kit::fade(kit::color::hover, 0.47f));
             dl->AddRectFilled({sb_x, origin.y + thumb_top},
                               {sb_x + 4.f, origin.y + thumb_top + thumb_h},
-                              IM_COL32(150, 140, 220, in_history ? 220 : 140));
+                              kit::fade(kit::color::accent, (in_history ? 220 : 140) / 255.f));
         }
     }
 
@@ -418,7 +418,7 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
         ImVec2 wpos = ImGui::GetWindowPos();
         ImVec2 wsz  = ImGui::GetWindowSize();
         dl->AddRect(wpos, {wpos.x + wsz.x, wpos.y + wsz.y},
-                    IM_COL32(120, 80, 255, 120), 0.f, 0, 1.f);
+                    kit::fade(kit::color::accent, 0.47f), 0.f, 0, 1.f);
     }
 
     ImGui::EndChild();

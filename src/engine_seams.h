@@ -34,6 +34,7 @@ enum class MediaKind { Video, Image, Audio };
 struct RecentMedia { std::vector<std::string> videos, images, audio; };
 RecentMedia& recent_media();
 void recent_media_push(const std::string& path, MediaKind kind);
+void recent_media_remove(const std::string& path);
 MediaKind kind_for_path(const std::string& path);
 bool bin_contains(const AppState& state, const std::string& path);
 float tl_fps(const AppState& state);
@@ -78,7 +79,9 @@ int  group_head_of(const AppState& state, int ti);
 // ── Project open/save chokepoint (impl: ui/studio_shared.cpp) ────────────────
 bool open_project_path(AppState& state, const std::string& path);
 void recent_projects_push(const std::string& path);
-std::vector<std::string> recent_projects_list();
+void recent_projects_remove(const std::string& path);
+std::vector<std::string> recent_projects_list();   // newest first, existing files only
+std::vector<std::string> recent_projects_all();    // also the ones whose file is gone
 std::string recovery_pms_path();
 std::string recovery_meta_path();
 void mark_project_clean(AppState& state);

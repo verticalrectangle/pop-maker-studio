@@ -1,6 +1,8 @@
 #pragma once
 #include "app.h"
+#include <cstdint>
 #include <string>
+#include <vector>
 
 // Extract the embedded Inter Black font to /tmp for use by ffmpeg drawtext.
 // Call once from app_init().
@@ -8,6 +10,9 @@ void render_init_fonts();
 const std::string& render_font_path();
 
 void render_cancel();
+// One composited frame at time `t`, decoded from the original media, top-down
+// RGBA. Empty areas stay transparent. Needs the GL context and an ImGui frame.
+bool render_still_rgba(AppState& state, float t, int w, int h, std::vector<uint8_t>& rgba);
 void render_snapshot_gl(AppState& state, float snap_t, bool open_folder = false); // GL path — matches preview exactly
 bool render_export_srt(const AppState& state, const std::string& out_path);
 

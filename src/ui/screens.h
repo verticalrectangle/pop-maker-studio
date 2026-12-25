@@ -4,8 +4,10 @@
 struct AppState;
 void ui_splash(AppState& state);
 void ui_setup(AppState& state);
-void ui_model_download_modal(AppState& state);
-void ui_studio(AppState& state);
+
+// Model files some features need, and whether they are in the models folder.
+struct ModelStatus { const char* feature; const char* file; bool installed; };
+const std::vector<ModelStatus>& optional_models();
 
 // ── Home / launcher ───────────────────────────────────────────────────────────
 void ui_home(AppState& state);                         // recent-projects front page

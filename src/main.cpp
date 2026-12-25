@@ -26,6 +26,9 @@
 #include "stb_image_write.h"
 #include "portrait_preview.h"
 #include "ui/canvas.h"
+#include "ui/kit/kit.h"
+#include "ui/prefs.h"
+#include "ui/project_actions.h"
 #include "ui/panel_media.h"  // bin_add for drain_bin_pending()
 #include "proxy.h"           // proxy_is_generating / proxy_ready_epoch
 #include "transcribe.h"      // transcribe_running
@@ -33,6 +36,14 @@
 #include "video_recorder.h"  // vrecorder_active / vrecorder_monitor_get
 #include "audio.h"           // audio_loading
 #include <cmath>             // fabsf (animated-BG check)
+#ifdef __linux__
+#include <dlfcn.h>
+#define GLFW_EXPOSE_NATIVE_X11
+#define GLFW_EXPOSE_NATIVE_WAYLAND
+#include <GLFW/glfw3native.h>
+#undef None      // X11 macros that collide with our enums
+#undef Always
+#endif
 namespace fs = std::filesystem;
 
 // Definitions of globals declared in globals.h
@@ -97,6 +108,72 @@ static void glfw_error_callback(int err, const char* desc) {
 bool models_detect() {
     fs::path mp = fs::path(app_models_dir()) / "ggml-large-v3-turbo-q5_0.bin";
     return fs::exists(mp);
+}
+
+// ── Interface scale ──────────────────────────────────────────────────────────
+// The whole UI is laid out in its own units: framebuffer pixels divided by the
+// display scale and the user's interface size. Wayland and macOS already report
+// window sizes in scaled units; X11 reports pixels, so its scale is applied here.
+static float s_cli_scale = 0.f;           // --ui-scale, this run only
+static float s_units = 1.f;               // window coordinates per UI unit
+static double s_last_input = 0.0;
+
+static double wall_now() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+static void update_scale(GLFWwindow* window) {
+    float display = 1.f;
+#ifdef __linux__
+    if (glfwGetPlatform() == GLFW_PLATFORM_X11) glfwGetWindowContentScale(window, &display, nullptr);
+#endif
+    s_units = display * (s_cli_scale > 0.f ? s_cli_scale : prefs().ui_scale);
+}
+
+static void apply_scale(GLFWwindow* window) {
+    int ww, wh, fw, fh;
+    glfwGetWindowSize(window, &ww, &wh);
+    glfwGetFramebufferSize(window, &fw, &fh);
+    if (ww <= 0 || wh <= 0) return;
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = {(float)ww / s_units, (float)wh / s_units};
+    io.DisplayFramebufferScale = {(float)fw / io.DisplaySize.x, (float)fh / io.DisplaySize.y};
+}
+
+static void install_input_callbacks(GLFWwindow* window) {
+    glfwSetWindowFocusCallback(window, [](GLFWwindow* w, int f) { s_last_input = wall_now(); ImGui_ImplGlfw_WindowFocusCallback(w, f); });
+    glfwSetCursorEnterCallback(window, [](GLFWwindow* w, int e) { s_last_input = wall_now(); ImGui_ImplGlfw_CursorEnterCallback(w, e); });
+    glfwSetCursorPosCallback(window, [](GLFWwindow* w, double x, double y) {
+        s_last_input = wall_now();
+        ImGui_ImplGlfw_CursorPosCallback(w, x / s_units, y / s_units);
+    });
+    glfwSetMouseButtonCallback(window, [](GLFWwindow* w, int b, int a, int m) { s_last_input = wall_now(); ImGui_ImplGlfw_MouseButtonCallback(w, b, a, m); });
+    glfwSetScrollCallback(window, [](GLFWwindow* w, double x, double y) { s_last_input = wall_now(); ImGui_ImplGlfw_ScrollCallback(w, x, y); });
+    glfwSetKeyCallback(window, [](GLFWwindow* w, int k, int sc, int a, int m) { s_last_input = wall_now(); ImGui_ImplGlfw_KeyCallback(w, k, sc, a, m); });
+    glfwSetCharCallback(window, [](GLFWwindow* w, unsigned c) { s_last_input = wall_now(); ImGui_ImplGlfw_CharCallback(w, c); });
+    glfwSetWindowRefreshCallback(window, [](GLFWwindow*) { s_last_input = wall_now(); });
+    glfwSetWindowSizeCallback(window, [](GLFWwindow*, int, int) { s_last_input = wall_now(); });
+    glfwSetMonitorCallback(ImGui_ImplGlfw_MonitorCallback);
+}
+
+// File descriptor of the window system connection: polled while idle so input
+// is handled at once instead of on the next timeout. -1 when unknown.
+static int display_connection() {
+#ifdef __linux__
+    static int fd = [] {
+        if (glfwGetPlatform() == GLFW_PLATFORM_WAYLAND) {
+            void* lib = dlopen("libwayland-client.so.0", RTLD_LAZY);
+            auto get = lib ? (int (*)(void*))dlsym(lib, "wl_display_get_fd") : nullptr;
+            return get ? get(glfwGetWaylandDisplay()) : -1;
+        }
+        void* lib = dlopen("libX11.so.6", RTLD_LAZY);
+        auto get = lib ? (int (*)(void*))dlsym(lib, "XConnectionNumber") : nullptr;
+        return get ? get(glfwGetX11Display()) : -1;
+    }();
+    return fd;
+#else
+    return -1;
+#endif
 }
 
 // Dump FX preview PNGs for every registered effect and exit.
@@ -232,10 +309,20 @@ int main(int argc, char** argv) {
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
     glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 
-    GLFWwindow* window = glfwCreateWindow(1280, 800, "Pop Maker Studio", nullptr, nullptr);
+    bool gallery = false;
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--gallery") gallery = true;
+        if (std::string(argv[i]) == "--ui-scale" && i + 1 < argc) s_cli_scale = fminf(3.f, fmaxf(0.5f, (float)atof(argv[i + 1])));
+    }
+    const bool sized = prefs().window_w > 0 && prefs().window_h > 0;
+    glfwWindowHint(GLFW_MAXIMIZED, prefs().window_maximized ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, sized ? GLFW_FALSE : GLFW_TRUE);
+    glfwWindowHintString(GLFW_WAYLAND_APP_ID, "pop-maker-studio");
+    glfwWindowHintString(GLFW_X11_CLASS_NAME, "pop-maker-studio");
+    GLFWwindow* window = glfwCreateWindow(sized ? prefs().window_w : 1440, sized ? prefs().window_h : 900, "Pop Maker Studio", nullptr, nullptr);
     if (!window) { glfwTerminate(); return 1; }
 
-    glfwSetWindowSizeLimits(window, 1000, 640, GLFW_DONT_CARE, GLFW_DONT_CARE);
+    glfwSetWindowSizeLimits(window, 960, 600, GLFW_DONT_CARE, GLFW_DONT_CARE);
     glfwMakeContextCurrent(window);
     glfwSwapInterval(1);
 
@@ -255,9 +342,12 @@ int main(int argc, char** argv) {
     // widget the nav cursor drifts onto (typically a slider), which then eats
     // the arrows we want for playhead seeking.
     io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableKeyboard;
+    io.IniFilename = nullptr;   // layout is remembered by prefs.cpp
 
-    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    // Input goes through our own callbacks, which convert to UI units first.
+    ImGui_ImplGlfw_InitForOpenGL(window, false);
     ImGui_ImplOpenGL3_Init("#version 330");
+    install_input_callbacks(window);
 
     AppState state;
     app_init(state);
@@ -304,13 +394,10 @@ int main(int argc, char** argv) {
         }
         if (state.quit_confirmed) break;
 
-        // th/perf-finish: idle throttle — block on events with a timeout
-        // instead of redrawing at 60 Hz when nothing on screen can change.
-        // Wakes immediately on any OS input; IPC arrivals and background-job
-        // completions are picked up on the timeout (250 ms bound). Animated
-        // previews (playing/scrubbing/exporting, live camera, animated BG,
-        // in-flight decodes/proxies/jobs) and any playhead motion keep the
-        // loop free-running.
+        glfwPollEvents();
+        // Redraw only while something can change on screen. Otherwise sleep until
+        // input or an IPC request arrives; background jobs without a flag below
+        // show up on the 250 ms timeout.
         bool busy = state.playing || state.bench_running || state.scrub_active ||
             state.pending_seek >= 0.f || state.render.running ||
             state.export_request || !state.slot_open_queue.empty() ||
@@ -321,8 +408,9 @@ int main(int argc, char** argv) {
             state.setup_running || state.model_dl_running ||
             state.snapshot_request || !state.thumb_request.empty() ||
             state.pipeline.stage != PipelineStage::Idle ||
-            state.splash_timer > 0.f || state.quit_prompt ||
-            !state.in_studio ||
+            state.splash_timer > 0.f || state.quit_prompt || gallery ||
+            kit::animating() || kit::thumbs_busy() || posters_busy() ||
+            wall_now() - s_last_input < 0.7 ||   // hover delays, fades, scrolling
             recorder_active() || vrecorder_active() ||
             vrecorder_monitor_get() || proxy_is_generating() ||
             transcribe_running() || audio_loading() ||
@@ -334,8 +422,7 @@ int main(int argc, char** argv) {
         // window so async decodes can land after each seek.
         static float s_last_playhead = 0.f;
         static double s_last_change = -10.0;
-        double now_wall = std::chrono::duration<double>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
+        double now_wall = wall_now();
         if (state.playhead != s_last_playhead) {
             s_last_playhead = state.playhead;
             s_last_change = now_wall;
@@ -372,13 +459,10 @@ int main(int argc, char** argv) {
                 if (busy) break;
             }
         }
-        // NOTE: glfwWaitEventsTimeout() does NOT work here — something posts
-        // X events continuously (Xvfb wakeups), so the wait returns instantly
-        // and the loop still spins at 60 Hz. Instead: drain events, then block
-        // in poll() on the IPC socket (+ all client fds) with a 250 ms cap, so
-        // an IPC arrival wakes us immediately while background-job completion
-        glfwPollEvents();
-        if (!busy) ipc_wait_for_request(250);
+        if (!busy) {
+            ipc_wait_for_request(250, display_connection());
+            glfwPollEvents();
+        }
         // PMS_FRAME_DEBUG=1: log frames that stall the UI (>100 ms) — used to
         // hunt the "project open freezes for a bit" reports.
         static const bool s_fdbg = getenv("PMS_FRAME_DEBUG") != nullptr;
@@ -407,10 +491,7 @@ int main(int argc, char** argv) {
         {
             std::string want = "Pop Maker Studio";
             if (state.in_studio) {
-                std::string name = state.project_path.empty()
-                    ? "Untitled"
-                    : std::filesystem::path(state.project_path).stem().string();
-                want = name + (project_dirty(state) ? " •" : "") + " — Pop Maker Studio";
+                want = project_name(state) + (project_dirty(state) ? " •" : "") + " — Pop Maker Studio";
             }
             if (want != cur_title) {
                 cur_title = want;
@@ -418,12 +499,17 @@ int main(int argc, char** argv) {
             }
         }
 
+        update_scale(window);
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
+        apply_scale(window);
         ipc_debug_input_tick();  // synthetic mouse steps land after the backend's
         ImGui::NewFrame();
 
-        app_frame(state);
+        kit::begin_frame();
+        if (gallery) kit::gallery();
+        else         app_frame(state);
+        kit::end_frame();
         // One-frame lifetime: whoever wanted this drop (agent chat staging) has
         // had its chance during app_frame; default placement/binning ran above.
         g_drop_batch.clear();
@@ -454,6 +540,8 @@ int main(int argc, char** argv) {
         s_prev_present = t1swap;
     }
 
+    prefs().window_maximized = glfwGetWindowAttrib(window, GLFW_MAXIMIZED) == GLFW_TRUE;
+    if (!prefs().window_maximized) glfwGetWindowSize(window, &prefs().window_w, &prefs().window_h);
     app_shutdown(state);
 
     ImGui_ImplOpenGL3_Shutdown();

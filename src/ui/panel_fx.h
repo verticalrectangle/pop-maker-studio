@@ -1,11 +1,9 @@
 #pragma once
-// panel_fx.h — FX library + clip FX inspector + adjustment + background panels
+// panel_fx.h — inspectors for effect, filter, backdrop and audio-effect clips
 
 #include "studio_types.h"
 #include "app.h"
 
-void panel_fx_creative(AppState& state, float w);
-void panel_fx_audio(AppState& state, float w);
 void panel_fx_clip(AppState& state, float w);
 void panel_multifx(AppState& state, float w);
 // Explicit-target variant — used by the host clip's FX tab to inspect the
@@ -15,10 +13,14 @@ void panel_audio_multifx(AppState& state, float w);
 void panel_audio_multifx_for(AppState& state, float w, int b_ti, int b_ci);
 void audio_chain_entry_params_ui(AppState& state, Clip& se, float sw);
 void panel_audio_fx_clip(AppState& state, float w);
-void panel_adjustment_library(AppState& state, float w);
 void panel_adjustment(AppState& state, float w);
-void panel_body_fx_library(AppState& state, float w);
-void panel_background(AppState& state, float w, bool clip_only = false);
+void panel_background(AppState& state, float w);
+
+// Picture the effect previews run on: the selected clip's frame, else the
+// composited canvas, else 0 for the built-in portrait. `flip` = bottom-up.
+uintptr_t fx_preview_source_tex(AppState& state, bool* flip, int* w, int* h);
+// Preview size for a source size, longest side capped.
+void fx_render_dims(int sw, int sh, int* w, int* h);
 
 // Layout section for glass FX bricks (Effect/MultiFX/BodyFX): edits the HOST
 // clip's rotation — the brick has no transform of its own. No-op for

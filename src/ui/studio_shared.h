@@ -58,17 +58,14 @@ void marker_jump(AppState& state, int dir);
 int decouple_fx_to_new_track(AppState& state, int ti, int ci);
 
 // ── Keyframable slider control ─────────────────────────────────────────────────
-// Renders a "‹ ◆ › Label  [slider]" row: the diamond toggles a keyframe at the
-// playhead (filled on a key, hollow gold when animated off-key, faint when no
-// keys), the arrows jump prev/next key, and editing the slider auto-keys the
-// value at the playhead when keys exist. Keyframes are stored on `clip` under
-// `prop` (clip == the brick for FX bricks, == the content clip for transform).
-// `w` is the available panel width; `disp` scales the field for display (100 →
-// percent); `prop2` mirrors keys onto a second track (the unified Size slider).
+// kit::prop() wired to a clip field: scrubbing edits the static value, plus the
+// key at the playhead once the field is animated; history, key toggling and
+// prev/next jumps are handled. Keys live on `clip` under `prop` (the brick for
+// effects, the content clip for transforms). `disp` scales the shown value (100
+// for percent); `prop2` mirrors keys onto a second track (the single Size row).
 // Returns true when the value changed this frame.
-bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, float w,
-               const char* prop, const char* label, float* val_ptr,
-               float vmin, float vmax, const char* fmt,
+bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* prop, const char* label,
+               float* val_ptr, float vmin, float vmax, const char* fmt,
                float disp = 1.f, const char* prop2 = nullptr);
 
 // Keyframe an RGB colour stored as three Clip float fields named <prefix>_r/_g/_b.
@@ -155,13 +152,6 @@ void mark_project_clean(AppState& state);
 // True when edits exist past the last save/load point (undo back = clean).
 bool project_dirty(const AppState& state);
 
-// ── Splitter capture ─────────────────────────────────────────────────────────
-// The studio's panel-resize handles are raw geometry hit-tests (not ImGui
-// items). While one is hot or mid-drag this is true, and mouse consumers that
-// do their own raw hit-testing (canvas picking) must stand down.
-void ui_set_splitter_capture(bool on);
-bool ui_splitter_capture();
-
 // Double-click "homebase" reset for the LAST submitted slider item: when it is
 // hovered and double-clicked, *v snaps back to defv (and the drag ImGui began
 // on the first click is cancelled). Returns true on reset.
@@ -197,13 +187,12 @@ bool      pv_is_override(PanelView v);
 PanelView pv_derive(const AppState& state);
 
 // ── FX / clip display helpers (shared across panel_clip and panel_fx) ─────────
-ImVec4 clip_type_badge_color(ClipType ct);
+ImU32 clip_type_color(ClipType ct);          // token from kit/tokens.h
 const char* clip_type_name(ClipType ct);
 ImU32 fx_type_accent(FXType ft);
 const char* fx_type_name(FXType ft);
 const char* fx_type_display(FXType ft);
 const char* clip_display_name(const Clip& cl);
-ImU32 clip_badge_color(const Clip& cl);
 bool fx_type_is_adjustment_style(FXType ft);
 bool fx_type_is_audio_fx(FXType ft);
 // Windowed audio FX for one clip: a segment per overlapping audio FX brick
@@ -218,8 +207,7 @@ std::vector<AudioFXSegment> collect_audio_fx_segments(const AppState& state,
                                                       int track_idx,
                                                       const Clip& audio_clip);
 
-struct FxBrickColors { ImU32 fill, border, label; };
-FxBrickColors fx_brick_colors(FXType ft, bool sel);
+ImU32 fx_kind_color(FXType ft);      // clip tint of an effect: audio or picture
 
 // ── Shared source-duration cache ──────────────────────────────────────────────
 // Defined in studio_shared.cpp; used by panel_media, timeline, etc.
@@ -248,21 +236,8 @@ bool category_pills(const char* id, const std::vector<const char*>& cats,
 bool lib_search_match(const std::string& query, const char* hay1,
                       const char* hay2 = nullptr);
 
-// ── Eyedropper ────────────────────────────────────────────────────────────────
-// A small pipette button to place beside any color picker. Clicking arms the
-// dropper; the next click on the preview canvas samples the rendered pixel
-// (canvas feeds it via ui_dropper_feed) and the SAME call site returns true
-// once with the picked color — no dangling pointers, keyframe-aware at the
-// caller (route the result through kf_color_edit where applicable).
-bool ui_dropper_button(const char* id, float rgb_out[3]);
-bool ui_dropper_active();
-void ui_dropper_feed(float r, float g, float b);
-void ui_dropper_cancel();
-
-
-
 // ── Panel-view write access ───────────────────────────────────────────────────
-// Defined in screen_studio.cpp; some helpers (add_clip_to_track, panel_media)
+// Defined in shell.cpp; some helpers (add_clip_to_track, panel_media)
 // need to switch the panel on selection changes.
 extern PanelView s_panel_view;
 void app_register_engine_hooks();   // wire app callbacks into engine hook points

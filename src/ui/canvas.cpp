@@ -13,7 +13,8 @@
 #include "fx_shader.h"
 #include "../skin_mask_cache.h"
 #include "bg_presets.h"
-#include "theme.h"
+#include "kit/kit.h"
+#include "project_actions.h"
 #include "../ipc_server.h"
 #include "render.h"
 #include "waveform.h"
@@ -41,7 +42,6 @@
 #include <vector>
 
 namespace fs = std::filesystem;
-extern ImFont* g_font_bold;
 extern ImFont* g_font_black;
 
 // s_scrub_until is declared extern in canvas.h, defined here
@@ -158,10 +158,10 @@ static bool s_rot_snapped = false;   // rotate drag is currently angle-snapped
 // ActiveId catches a drag already in progress (it persists across frames).
 static bool ui_widget_claims_mouse() {
     ImGuiContext& g = *GImGui;
-    // ui_splitter_capture(): the panel-resize handles are raw hit-tests, not
+    // kit::splitter_active(): the panel-resize handles are raw hit-tests, not
     // ImGui items — while one is hot or dragging, the press belongs to it.
-    return g.HoveredIdPreviousFrame != 0 || g.ActiveId != 0 || ui_splitter_capture() ||
-           ui_dropper_active();
+    return g.HoveredIdPreviousFrame != 0 || g.ActiveId != 0 || kit::splitter_active() ||
+           kit::dropper_active();
 }
 
 bool camera_live_native_dims(int& cw, int& ch);   // defined below
@@ -296,19 +296,19 @@ static void draw_crop_mode(AppState& state, ImDrawList* dl, ImVec2 p, float w, f
                                           ImGuiPopupFlags_AnyPopupLevel);
 
     // ── Dimmed surround + window border ───────────────────────────────────────
-    const ImU32 DIM = IM_COL32(0, 0, 0, 150);
+    const ImU32 DIM = kit::hex(0x000000, 0.59f);
     dl->AddRectFilled({fx0, fy0}, {fx1, cy0}, DIM);                  // top band
     dl->AddRectFilled({fx0, cy1}, {fx1, fy1}, DIM);                  // bottom band
     dl->AddRectFilled({fx0, cy0}, {cx0, cy1}, DIM);                  // left band
     dl->AddRectFilled({cx1, cy0}, {fx1, cy1}, DIM);                  // right band
-    dl->AddRect({fx0, fy0}, {fx1, fy1}, IM_COL32(255,255,255,50));   // full frame
-    dl->AddRect({cx0, cy0}, {cx1, cy1}, IM_COL32(255,255,255,230), 0.f, 0, 1.5f);
+    dl->AddRect({fx0, fy0}, {fx1, fy1}, kit::hex(0xFFFFFF, 0.20f));   // full frame
+    dl->AddRect({cx0, cy0}, {cx1, cy1}, kit::hex(0xFFFFFF, 0.90f), 0.f, 0, 1.5f);
     // Thirds grid
     for (int i = 1; i <= 2; ++i) {
         float gx = cx0 + (cx1 - cx0) * (i / 3.f);
         float gy = cy0 + (cy1 - cy0) * (i / 3.f);
-        dl->AddLine({gx, cy0}, {gx, cy1}, IM_COL32(255,255,255,40));
-        dl->AddLine({cx0, gy}, {cx1, gy}, IM_COL32(255,255,255,40));
+        dl->AddLine({gx, cy0}, {gx, cy1}, kit::hex(0xFFFFFF, 0.16f));
+        dl->AddLine({cx0, gy}, {cx1, gy}, kit::hex(0xFFFFFF, 0.16f));
     }
     // Pixel readout under the window
     if (src_w > 0) {
@@ -316,7 +316,7 @@ static void draw_crop_mode(AppState& state, ImDrawList* dl, ImVec2 p, float w, f
         snprintf(dim_lbl, sizeof(dim_lbl), "%d x %d",
                  (int)roundf(src_w * (1.f - cl.crop_l - cl.crop_r)),
                  (int)roundf(src_h * (1.f - cl.crop_t - cl.crop_b)));
-        dl->AddText({cx0 + 4.f, cy1 + 4.f}, IM_COL32(220,220,220,200), dim_lbl);
+        dl->AddText({cx0 + 4.f, cy1 + 4.f}, kit::fade(kit::color::text, 0.78f), dim_lbl);
     }
 
     // ── Handles ───────────────────────────────────────────────────────────────
@@ -329,10 +329,10 @@ static void draw_crop_mode(AppState& state, ImDrawList* dl, ImVec2 p, float w, f
 
     auto draw_handle = [&](float hx, float hy, int id) {
         bool hov = fabsf(mpos.x - hx) <= HIT && fabsf(mpos.y - hy) <= HIT;
-        ImU32 c = (hov || s_crop.drag == id) ? IM_COL32(100,180,255,255)
-                                             : IM_COL32(255,255,255,230);
+        ImU32 c = (hov || s_crop.drag == id) ? kit::color::accent
+                                             : kit::hex(0xFFFFFF, 0.90f);
         dl->AddRectFilled({hx-CR, hy-CR}, {hx+CR, hy+CR}, c, 2.f);
-        dl->AddRect      ({hx-CR, hy-CR}, {hx+CR, hy+CR}, IM_COL32(0,0,0,180), 2.f, 0, 0.8f);
+        dl->AddRect      ({hx-CR, hy-CR}, {hx+CR, hy+CR}, kit::hex(0x000000, 0.71f), 2.f, 0, 0.8f);
         if (hov && lclick && s_crop.drag == 0) {
             s_crop.drag = id;
             s_crop.ref_l = cl.crop_l; s_crop.ref_t = cl.crop_t;
@@ -419,9 +419,9 @@ static void draw_crop_mode(AppState& state, ImDrawList* dl, ImVec2 p, float w, f
     total_w += pad * 2.f - gap;
     float bx = p.x + (w - total_w) * 0.5f, by = p.y + 12.f;
     dl->AddRectFilled({bx, by}, {bx + total_w, by + bh + pad},
-                      IM_COL32(18,18,22,215), 14.f);
+                      kit::fade(kit::color::floor, 0.84f), 14.f);
     dl->AddRect({bx, by}, {bx + total_w, by + bh + pad},
-                IM_COL32(255,255,255,25), 14.f);
+                kit::hex(0xFFFFFF, 0.10f), 14.f);
     float cur_x = bx + pad;
     for (auto& pb : btns) {
         float bw2 = ImGui::CalcTextSize(pb.lbl).x + 16.f;
@@ -429,12 +429,12 @@ static void draw_crop_mode(AppState& state, ImDrawList* dl, ImVec2 p, float w, f
         ImGui::InvisibleButton(pb.lbl, {bw2, bh});
         bool hov = ImGui::IsItemHovered();
         bool sel = (pb.preset >= 0 && s_crop.aspect == pb.preset);
-        ImU32 bg = sel ? IM_COL32(130,100,255,220)
-                 : hov ? IM_COL32(62,62,82,230)
-                 : pb.preset == -3 ? IM_COL32(46,46,66,230) : IM_COL32(34,34,44,200);
+        ImU32 bg = sel ? kit::fade(kit::color::accent, 0.86f)
+                 : hov ? kit::fade(kit::color::hover, 0.90f)
+                 : pb.preset == -3 ? kit::fade(kit::color::hover, 0.90f) : kit::fade(kit::color::raised, 0.78f);
         dl->AddRectFilled({cur_x, by + pad*0.5f}, {cur_x + bw2, by + pad*0.5f + bh}, bg, 12.f);
         dl->AddText({cur_x + 8.f, by + pad*0.5f + (bh - ImGui::GetFontSize()) * 0.5f},
-                    IM_COL32(232,232,238,255), pb.lbl);
+                    kit::color::text, pb.lbl);
         if (ImGui::IsItemClicked()) {
             if      (pb.preset >= 0)  apply_preset(pb.preset);
             else if (pb.preset == -1) { cl.crop_l=cl.crop_t=cl.crop_r=cl.crop_b=0.f; s_crop.aspect=0; }
@@ -551,9 +551,9 @@ static void draw_pen_mode(AppState& state, ImDrawList* dl, ImVec2 p, float w, fl
                                           ImGuiPopupFlags_AnyPopupLevel);
 
     // Draw the existing polyline + points in the clip's transform.
-    ImU32 seg_col = IM_COL32(100, 220, 255, 200);
-    ImU32 dot_col = IM_COL32(255, 255, 255, 230);
-    ImU32 dot_bdr = IM_COL32(0, 0, 0, 180);
+    ImU32 seg_col = kit::fade(kit::color::accent, 0.78f);
+    ImU32 dot_col = kit::hex(0xFFFFFF, 0.90f);
+    ImU32 dot_bdr = kit::hex(0x000000, 0.71f);
     int n = cl.shape_path.size();
     for (int i = 0; i < n; ++i) {
         ImVec2 a = pen_local_to_canvas(cl, state.playhead, p, w, h,
@@ -583,7 +583,7 @@ static void draw_pen_mode(AppState& state, ImDrawList* dl, ImVec2 p, float w, fl
         ImVec2 a = pen_local_to_canvas(cl, state.playhead, p, w, h,
                                        cl.shape_path.pts[n-1].x,
                                        cl.shape_path.pts[n-1].y);
-        dl->AddLine(a, mpos, IM_COL32(100, 220, 255, 110), 1.5f);
+        dl->AddLine(a, mpos, kit::fade(kit::color::accent, 0.43f), 1.5f);
     }
 
     // Left-click adds a point (live mutation; history is batched on exit).
@@ -606,8 +606,8 @@ static void draw_pen_mode(AppState& state, ImDrawList* dl, ImVec2 p, float w, fl
         float pad = 6.f;
         ImVec2 pp = { p.x + 8.f, p.y + 8.f };
         dl->AddRectFilled(pp, { pp.x + tsz.x + pad * 2.f, pp.y + tsz.y + pad * 2.f },
-                          IM_COL32(0, 0, 0, 170), 4.f);
-        dl->AddText({ pp.x + pad, pp.y + pad }, IM_COL32(255, 255, 255, 230), msg);
+                          kit::hex(0x000000, 0.67f), 4.f);
+        dl->AddText({ pp.x + pad, pp.y + pad }, kit::hex(0xFFFFFF, 0.90f), msg);
     }
 
     // Right-click or Esc exits (commit). Right-click is a finish, not a cancel
@@ -769,11 +769,11 @@ void draw_canvas_handles(AppState& state, ImDrawList* dl, ImVec2 p, float w, flo
 
     if (!in_preview && !drag_active) return;
 
-    ImU32 box_col  = IM_COL32(255, 255, 255, 180);
-    ImU32 hdl_col  = IM_COL32(255, 255, 255, 230);
-    ImU32 hdl_bdr  = IM_COL32(0,   0,   0,   180);
-    ImU32 hdl_hov  = IM_COL32(100, 180, 255, 255);
-    ImU32 snap_col = IM_COL32(100, 180, 255, 160);
+    ImU32 box_col  = kit::hex(0xFFFFFF, 0.71f);
+    ImU32 hdl_col  = kit::hex(0xFFFFFF, 0.90f);
+    ImU32 hdl_bdr  = kit::hex(0x000000, 0.71f);
+    ImU32 hdl_hov  = kit::color::accent;
+    ImU32 snap_col = kit::fade(kit::color::accent, 0.63f);
 
     // ── Draw helpers (return true if clicked) ─────────────────────────────────
     auto draw_corner_h = [&](float cx, float cy, CanvasHandle ht) -> bool {
@@ -856,8 +856,8 @@ void draw_canvas_handles(AppState& state, ImDrawList* dl, ImVec2 p, float w, flo
         bool rot_act  = (s_ctx.handle == CanvasHandle::Rotate);
         bool rot_snap = rot_act && s_rot_snapped;
         ImU32 knob_col = rot_snap ? snap_col : (rot_act ? hdl_hov : hdl_col);
-        dl->AddLine(etop, knob, rot_snap ? snap_col : IM_COL32(255,255,255,80));
-        dl->AddCircleFilled(knob, CR+1.5f, IM_COL32(0,0,0,120));
+        dl->AddLine(etop, knob, rot_snap ? snap_col : kit::hex(0xFFFFFF, 0.31f));
+        dl->AddCircleFilled(knob, CR+1.5f, kit::hex(0x000000, 0.47f));
         dl->AddCircle(knob, CR+1.5f, knob_col);
         float rdist = sqrtf((mpos.x-knob.x)*(mpos.x-knob.x) + (mpos.y-knob.y)*(mpos.y-knob.y));
         if (rdist <= CR+5.f && lclick && s_ctx.handle == CanvasHandle::None) {
@@ -1074,8 +1074,8 @@ void draw_canvas_handles(AppState& state, ImDrawList* dl, ImVec2 p, float w, flo
         bool trot_act  = (s_ctx.handle == CanvasHandle::Rotate);
         bool trot_snap = trot_act && s_rot_snapped;
         ImU32 tkc = trot_snap ? snap_col : (trot_act ? hdl_hov : hdl_col);
-        dl->AddLine(eTm, tknob, trot_snap ? snap_col : IM_COL32(255,255,255,80));
-        dl->AddCircleFilled(tknob, CR+1.5f, IM_COL32(0,0,0,120));
+        dl->AddLine(eTm, tknob, trot_snap ? snap_col : kit::hex(0xFFFFFF, 0.31f));
+        dl->AddCircleFilled(tknob, CR+1.5f, kit::hex(0x000000, 0.47f));
         dl->AddCircle(tknob, CR+1.5f, tkc);
         if (sqrtf((mpos.x-tknob.x)*(mpos.x-tknob.x)+(mpos.y-tknob.y)*(mpos.y-tknob.y)) <= CR+5.f &&
             lclick && s_ctx.handle == CanvasHandle::None) {
@@ -1251,14 +1251,6 @@ static struct {
     float  w = 0.f, h = 0.f;
 } g_canvas_cap;
 
-// Save-thumbnail capture: same lifecycle as g_canvas_cap but writes a small
-// PNG to a fixed path and never touches the IPC snapshot_done fields.
-static struct {
-    int    frames_left = -1;
-    ImVec2 p{};
-    float  w = 0.f, h = 0.f;
-    std::string path;
-} g_thumb_cap;
 
 
 // ── Live camera preview ───────────────────────────────────────────────────────
@@ -1476,6 +1468,18 @@ static uintptr_t camera_live_tex(AppState& st, const Clip*& out_brick,
     return draw_tex;
 }
 
+void canvas_banner(ImDrawList* dl, ImVec2 p, float w, float h, const char* title, float progress) {
+    using namespace kit;
+    const bool failed = progress <= -2.f;
+    const float bw = fminf(text_width(Text::Label, title) + 46.f, w - 16.f), bh = progress >= 0.f ? 40.f : 32.f;
+    const ImVec2 a{snap(p.x + (w - bw) * 0.5f), snap(p.y + h - bh - 14.f)}, b{a.x + bw, a.y + bh};
+    dl->AddRectFilled(a, b, hex(0x1C1C21, 0.94f), radius::l);
+    if (failed) draw_icon(dl, ico::warning_circle, {a.x + 18.f, a.y + 16.f}, 16.f, color::danger, true);
+    else        spinner(dl, {a.x + 18.f, a.y + 16.f}, 6.f, color::accent);
+    draw_text(dl, Text::Label, {a.x + 32.f, a.y}, {b.x - 10.f, a.y + 32.f}, color::text, title);
+    if (progress >= 0.f) kit::progress(dl, {a.x + 12.f, a.y + 31.f}, bw - 24.f, progress, color::accent, 3.f);
+}
+
 AppState* g_state_for_mirror = nullptr;
 
 void draw_preview(AppState& state, ImVec2 p, float w, float h) {
@@ -1497,40 +1501,12 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
         g_canvas_cap.p = p; g_canvas_cap.w = w; g_canvas_cap.h = h;
         --g_canvas_cap.frames_left;  // 0 → canvas_capture_after_render fires
     }
-    // Save-thumbnail request (project save): capture the preview rect next
-    // frame and write a small PNG for the home screen's recent-project card.
-    // Separate from g_canvas_cap so it can't disturb an in-flight IPC snapshot.
-    if (!state.thumb_request.empty() && g_thumb_cap.frames_left < 0) {
-        g_thumb_cap.path        = state.thumb_request;
-        g_thumb_cap.frames_left = 2;
-        state.thumb_request.clear();
-    }
-    if (g_thumb_cap.frames_left > 0) {
-        g_thumb_cap.p = p; g_thumb_cap.w = w; g_thumb_cap.h = h;
-        --g_thumb_cap.frames_left;   // 0 → canvas_capture_after_render writes it
-    }
-
     // The playhead is clamped to the last playable frame upstream (app.cpp), so
     // it never parks at the exclusive project end — no render-time nudge needed.
     ImDrawList* dl = ImGui::GetWindowDrawList();
 
-    // Stage background: fine transparency checker so chroma-keyed holes look intentional.
-    // Two very dark grays at 10px tile size — subtle enough to not distract, clear enough
-    // to distinguish from actual black content.
-    {
-        const float CSZ = 10.f;
-        const ImU32 CA  = IM_COL32(22, 22, 22, 255);
-        const ImU32 CB  = IM_COL32(32, 32, 32, 255);
-        dl->AddRectFilled(p, {p.x+w, p.y+h}, CA, 2.f);
-        dl->PushClipRect(p, {p.x+w, p.y+h}, true);
-        int nx = (int)(w / CSZ) + 2, ny = (int)(h / CSZ) + 2;
-        for (int iy = 0; iy < ny; ++iy)
-            for (int ix = 0; ix < nx; ++ix)
-                if ((ix + iy) % 2 == 0)
-                    dl->AddRectFilled({p.x + ix*CSZ, p.y + iy*CSZ},
-                                     {p.x + ix*CSZ + CSZ, p.y + iy*CSZ + CSZ}, CB);
-        dl->PopClipRect();
-    }
+    // Uncovered canvas is black, as in the exported video.
+    dl->AddRectFilled(p, {p.x + w, p.y + h}, IM_COL32_BLACK);
 
     // Clip everything to the video frame — text/effects never bleed into surrounding UI.
     dl->PushClipRect(p, {p.x+w, p.y+h}, true);
@@ -1550,89 +1526,23 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
             s_agent_start = 0.0;
         }
 
+        const ImVec2 c{p.x + w * 0.5f, p.y + h * 0.5f};
+        const float tw = fminf(w - 24.f, 260.f);
         if (state.agent_active) {
-            double t = ImGui::GetTime();
-
-            static const char* k_msgs[] = {
-                "finding the vibe...",
-                "building your world...",
-                "assembling the timeline...",
-                "the beats are loading...",
-                "it's giving...",
-                "setting the scene...",
-                "cooking something up...",
-            };
-            constexpr int k_msg_count = (int)(sizeof(k_msgs) / sizeof(k_msgs[0]));
-            const char* status_msg = k_msgs[(int)(t / 2.5) % k_msg_count];
-
-            float card_w = std::min(w * 0.65f, 220.f);
-            float card_h = 110.f;
-            float cx = p.x + w * 0.5f;
-            float cy = p.y + h * 0.5f;
-            ImVec2 tl2 = {cx - card_w * 0.5f, cy - card_h * 0.5f};
-            ImVec2 br2 = {cx + card_w * 0.5f, cy + card_h * 0.5f};
-
-            dl->AddRectFilled(tl2, br2, IM_COL32(22, 22, 28, 220), 10.f);
-            dl->AddRect(tl2, br2, IM_COL32(80, 60, 120, 160), 10.f);
-
-            // Spinning plumbob (diamond)
-            float spin = (float)(t * 1.8);
-            float cs = cosf(spin), sn = sinf(spin);
-            float pr = 13.f;
-            ImVec2 pc = {cx, tl2.y + 26.f};
-            auto rot = [&](float dx, float dy) -> ImVec2 {
-                return {pc.x + dx * cs - dy * sn, pc.y + dx * sn + dy * cs};
-            };
-            ImVec2 ptop   = rot(0,    -pr);
-            ImVec2 pright = rot(pr * 0.7f, 0);
-            ImVec2 pbot   = rot(0,     pr);
-            ImVec2 pleft  = rot(-pr * 0.7f, 0);
-            dl->AddTriangleFilled(ptop, pright, pbot, IM_COL32(160, 80, 255, 220));
-            dl->AddTriangleFilled(ptop, pleft,  pbot, IM_COL32(120, 50, 200, 220));
-            dl->AddTriangle(ptop, pright, pbot, IM_COL32(200, 140, 255, 180));
-            dl->AddTriangle(ptop, pleft,  pbot, IM_COL32(200, 140, 255, 180));
-
-            float tsz = ImGui::GetFontSize();
-            ImVec2 smid_sz = ImGui::GetFont()->CalcTextSizeA(tsz, FLT_MAX, -1.f, status_msg);
-            dl->AddText({cx - smid_sz.x * 0.5f, pc.y + pr + 8.f},
-                IM_COL32(200, 180, 230, 230), status_msg);
-
-            if (!state.agent_msg.empty()) {
-                float lsz = tsz * 0.78f;
-                ImVec2 lsz_v = ImGui::GetFont()->CalcTextSizeA(lsz, FLT_MAX, -1.f, state.agent_msg.c_str());
-                dl->AddText(ImGui::GetFont(), lsz,
-                    {cx - lsz_v.x * 0.5f, pc.y + pr + 8.f + smid_sz.y + 3.f},
-                    IM_COL32(120, 100, 150, 180), state.agent_msg.c_str());
-            }
-
-            // Fugazi progress bar — breathes between 20 % and 80 %
-            float bar_fill = 0.5f + 0.3f * sinf((float)t * 0.7f);
-            float bar_y    = br2.y - 22.f;
-            float bar_x0   = tl2.x + 16.f;
-            float bar_x1   = br2.x - 16.f;
-            float bar_h_px = 5.f;
-            dl->AddRectFilled({bar_x0, bar_y}, {bar_x1, bar_y + bar_h_px},
-                IM_COL32(50, 40, 70, 200), 3.f);
-            dl->AddRectFilled({bar_x0, bar_y},
-                {bar_x0 + (bar_x1 - bar_x0) * bar_fill, bar_y + bar_h_px},
-                IM_COL32(160, 80, 255, 220), 3.f);
+            kit::spinner(dl, {c.x, c.y - 26.f}, 11.f, kit::color::accent);
+            kit::draw_text(dl, kit::Text::Label, {c.x - tw * 0.5f, c.y}, {c.x + tw * 0.5f, c.y + 22.f}, kit::color::text,
+                           state.agent_msg.empty() ? "The agent is working" : state.agent_msg, kit::Align::Center);
         } else {
-            ImGui::PushFont(g_font_bold);
-            float hint_sz = ImGui::GetFontSize() * 1.3f;
-            const char* hint = "Drop a file to start";
-            ImVec2 hsz = ImGui::GetFont()->CalcTextSizeA(hint_sz, FLT_MAX, -1.f, hint);
-            dl->AddText(ImGui::GetFont(), hint_sz,
-                {p.x + (w - hsz.x) * 0.5f, p.y + h * 0.5f - hsz.y},
-                to_u32(Col::muted), hint);
-            ImGui::PopFont();
-
-            const char* sub = "or  File \xe2\x86\x92 Import Audio";
-            ImVec2 ssz = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, -1.f, sub);
-            dl->AddText({p.x + (w - ssz.x) * 0.5f, p.y + h * 0.5f + 8.f},
-                to_u32(Col::dim), sub);
+            kit::draw_icon(dl, ico::film_strip, {c.x, c.y - 52.f}, 30.f, kit::color::text_3);
+            kit::draw_text(dl, kit::Text::Strong, {c.x - tw * 0.5f, c.y - 28.f}, {c.x + tw * 0.5f, c.y - 6.f}, kit::color::text,
+                           "Drop a video or a song", kit::Align::Center);
+            kit::draw_text(dl, kit::Text::Caption, {c.x - tw * 0.5f, c.y - 6.f}, {c.x + tw * 0.5f, c.y + 12.f}, kit::color::text_3,
+                           "or start from the library on the left", kit::Align::Center);
+            ImGui::SetCursorScreenPos({kit::snap(c.x - 66.f), c.y + 28.f});
+            if (kit::button("Import media", {.icon = ico::plus, .width = 132.f, .shortcut = "Ctrl+O"})) project_import_media(state);
         }
-
-        dl->AddRect(p, {p.x+w, p.y+h}, to_u32(Col::line), 2.f);
+        dl->PopClipRect();
+        dl->AddRect(p, {p.x+w, p.y+h}, kit::color::line, 2.f);
         return;
     }
 
@@ -2498,12 +2408,12 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
         // Armed by ui_dropper_button next to any color picker. Reads ONE pixel
         // from the scene texture via a scratch FBO (the pick click is swallowed
         // by ui_widget_claims_mouse's dropper gate, so nothing gets selected).
-        if (ui_dropper_active()) {
+        if (kit::dropper_active()) {
             ImVec2 mp = ImGui::GetIO().MousePos;
             bool over = mp.x >= p.x && mp.x < p.x + w && mp.y >= p.y && mp.y < p.y + h;
             if (over) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsMouseClicked(1)) {
-                ui_dropper_cancel();
+                kit::dropper_cancel();
             } else if (over && ImGui::IsMouseClicked(0)) {
                 GLint tw = 0, th = 0;
                 glBindTexture(GL_TEXTURE_2D, (GLuint)scene_tex);
@@ -2527,7 +2437,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                     uint8_t px4[4] = {};
                     glReadPixels(sx, sy, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px4);
                     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
-                    ui_dropper_feed(px4[0] / 255.f, px4[1] / 255.f, px4[2] / 255.f);
+                    kit::dropper_feed(px4[0] / 255.f, px4[1] / 255.f, px4[2] / 255.f);
                 }
             }
         }
@@ -2812,8 +2722,8 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                                    gy1 > p.y && gy0 < p.y + h;
             if (overlaps_canvas) continue;
             bool gsel = (gti == state.selected_track && gci == state.selected_clip);
-            ImU32 gc = gsel ? IM_COL32(255, 255, 255, 150)
-                            : IM_COL32(255, 255, 255, 60);
+            ImU32 gc = gsel ? kit::hex(0xFFFFFF, 0.59f)
+                            : kit::hex(0xFFFFFF, 0.24f);
             dl->AddRect({gx0, gy0}, {gx1, gy1}, gc, 3.f, 0, 1.5f);
             std::string gname = gcl.text.empty() ? "clip"
                               : fs::path(gcl.text).filename().string();
@@ -2835,14 +2745,14 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
         float by = p.y + (1.f - SOCIAL_CAP_B) * h;
         // Faint wash over the four keep-out bands — tiled as canvas-minus-safebox
         // so the corners aren't double-darkened.
-        ImU32 wash = IM_COL32(0, 0, 0, 64);
+        ImU32 wash = kit::hex(0x000000, 0.25f);
         dl->AddRectFilled({p.x, p.y}, {p.x + w, ty},     wash);  // top tabs
         dl->AddRectFilled({p.x, by},  {p.x + w, p.y + h}, wash);  // bottom caption
         dl->AddRectFilled({p.x, ty},  {lx,      by},      wash);  // left gutter
         dl->AddRectFilled({rx,  ty},  {p.x + w, by},      wash);  // right action rail
         // Safe box outline + corner ticks (same readable style as the lyrics guide).
-        dl->AddRect({lx, ty}, {rx, by}, IM_COL32(255, 255, 255, 40), 0.f, 0, 1.f);
-        float tk = 8.f; ImU32 tc = IM_COL32(255, 255, 255, 70);
+        dl->AddRect({lx, ty}, {rx, by}, kit::hex(0xFFFFFF, 0.16f), 0.f, 0, 1.f);
+        float tk = 8.f; ImU32 tc = kit::hex(0xFFFFFF, 0.27f);
         dl->AddLine({lx, ty}, {lx + tk, ty}, tc); dl->AddLine({lx, ty}, {lx, ty + tk}, tc);
         dl->AddLine({rx, ty}, {rx - tk, ty}, tc); dl->AddLine({rx, ty}, {rx, ty + tk}, tc);
         dl->AddLine({lx, by}, {lx + tk, by}, tc); dl->AddLine({lx, by}, {lx, by - tk}, tc);
@@ -2850,7 +2760,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
         // Social centre mark — where the move-snap pulls to (shifted up/left).
         float ccx, ccy; canvas_center_target(state, ccx, ccy);
         float mx = p.x + ccx * w, my = p.y + ccy * h;
-        ImU32 mkc = IM_COL32(120, 200, 255, 150);
+        ImU32 mkc = kit::fade(kit::color::accent, 0.59f);
         dl->AddLine({mx - 7.f, my}, {mx + 7.f, my}, mkc);
         dl->AddLine({mx, my - 7.f}, {mx, my + 7.f}, mkc);
     }
@@ -2865,10 +2775,10 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
         if (has_lyrics && !state.show_social_safe) {
             float sx0 = p.x + SAFE_SIDE * w,  sy0 = p.y + SAFE_TOP * h;
             float sx1 = p.x + (1.f - SAFE_SIDE) * w, sy1 = p.y + (1.f - SAFE_BOT) * h;
-            dl->AddRect({sx0, sy0}, {sx1, sy1}, IM_COL32(255, 255, 255, 22), 0.f, 0, 1.f);
+            dl->AddRect({sx0, sy0}, {sx1, sy1}, kit::hex(0xFFFFFF, 0.09f), 0.f, 0, 1.f);
             // Corner ticks to make the guide readable without being distracting
             float tk = 8.f;
-            ImU32 tc = IM_COL32(255, 255, 255, 55);
+            ImU32 tc = kit::hex(0xFFFFFF, 0.22f);
             dl->AddLine({sx0, sy0}, {sx0 + tk, sy0}, tc);  dl->AddLine({sx0, sy0}, {sx0, sy0 + tk}, tc);
             dl->AddLine({sx1, sy0}, {sx1 - tk, sy0}, tc);  dl->AddLine({sx1, sy0}, {sx1, sy0 + tk}, tc);
             dl->AddLine({sx0, sy1}, {sx0 + tk, sy1}, tc);  dl->AddLine({sx0, sy1}, {sx0, sy1 - tk}, tc);
@@ -2893,7 +2803,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
             if (prog < 0.f) snprintf(msg, sizeof(msg), "Downloading AI model…");
             else snprintf(msg, sizeof(msg), "Removing background…  %d%%",
                           (int)(fmaxf(0.f, fminf(1.f, prog)) * 100.f));
-            ui_canvas_progress_banner(dl, p, w, h, msg, prog);
+            canvas_banner(dl, p, w, h, msg, prog);
         }
 
         // Voice conversion on an audio clip — same banner so it reads consistently.
@@ -2908,7 +2818,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
             char msg[48];
             snprintf(msg, sizeof(msg), "Converting voice…  %d%%",
                      (int)(fmaxf(0.f, fminf(1.f, vcp->vc_progress)) * 100.f));
-            ui_canvas_progress_banner(dl, p, w, h, msg, vcp->vc_progress);
+            canvas_banner(dl, p, w, h, msg, vcp->vc_progress);
         }
 
         // Scene analysis (describe_video) — the agent's vision pass. Show what
@@ -2926,7 +2836,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                 float per_vid = (ft > 0) ? (float)fi / (float)ft : 0.f;
                 float prog = (vt > 0) ? ((float)(vi - 1) + per_vid) / (float)vt
                                       : (ft > 0 ? per_vid : -1.f);
-                ui_canvas_progress_banner(dl, p, w, h, msg, prog);
+                canvas_banner(dl, p, w, h, msg, prog);
             }
         }
     }
@@ -2934,107 +2844,13 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
     // Transform box overlay — drawn above content, below border chrome
     draw_canvas_handles(state, dl, p, w, h);
 
-    // Border and chrome drawn last so they sit on top of all content
-    dl->AddRect(p, {p.x+w, p.y+h}, to_u32(Col::line), 2.f);
-    {
-        const char* fmt_lbl = state.format == OutputFormat::Vertical   ? "9:16" :
-                              state.format == OutputFormat::Horizontal  ? "16:9" : "1:1";
-        dl->AddText({p.x+6.f, p.y+6.f}, to_u32(Col::dim), fmt_lbl);
-    }
-    float cm = 10.f; ImU32 cc = to_u32(Col::muted);
-    dl->AddLine(p,             {p.x+cm, p.y},       cc);
-    dl->AddLine(p,             {p.x, p.y+cm},       cc);
-    dl->AddLine({p.x+w, p.y}, {p.x+w-cm, p.y},     cc);
-    dl->AddLine({p.x+w, p.y}, {p.x+w, p.y+cm},     cc);
-    dl->AddLine({p.x, p.y+h}, {p.x+cm, p.y+h},     cc);
-    dl->AddLine({p.x, p.y+h}, {p.x, p.y+h-cm},     cc);
-    dl->AddLine({p.x+w,p.y+h},{p.x+w-cm,p.y+h},    cc);
-    dl->AddLine({p.x+w,p.y+h},{p.x+w,p.y+h-cm},    cc);
-
-    // Snapshot button — top-right corner. Enabled for ANY visible content at the
-    // playhead (not just video), so people making stills — text / backgrounds /
-    // images / FX with no video clip — can export the frame as a full-res image.
-    {
-        bool has_content_at_play = false;
-        for (auto& tr : state.tracks) {
-            if (!tr.visible) continue;
-            for (auto& cl : tr.clips) {
-                if (cl.start > state.playhead || cl.end <= state.playhead) continue;
-                ClipType t = cl.clip_type;
-                if (clip_is_videolike_type(t) || t == ClipType::Background ||
-                    t == ClipType::Shape   || t == ClipType::Text ||
-                    t == ClipType::Lyrics  || t == ClipType::Subtitle)
-                    { has_content_at_play = true; break; }
-            }
-            if (has_content_at_play) break;
-        }
-
-        const char* snap_lbl = state.snapshot_running ? "..." : "[o]";
-        ImVec2 slsz = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, -1.f, snap_lbl);
-        float  btn_pad = 4.f;
-        float  btn_w = slsz.x + btn_pad * 2.f;
-        float  btn_h = slsz.y + btn_pad * 2.f;
-        ImVec2 btn_tl = {p.x + w - btn_w - 6.f, p.y + 6.f};
-        ImVec2 btn_br = {btn_tl.x + btn_w, btn_tl.y + btn_h};
-
-        bool snap_hov = mpos.x >= btn_tl.x && mpos.x <= btn_br.x &&
-                        mpos.y >= btn_tl.y && mpos.y <= btn_br.y;
-        bool snap_ena = has_content_at_play && !state.snapshot_running;
-
-        ImU32 btn_bg  = snap_hov && snap_ena ? IM_COL32(70, 70, 70, 200) : IM_COL32(30, 30, 30, 180);
-        ImU32 lbl_col = snap_ena ? to_u32(Col::fg) : to_u32(Col::dim);
-
-        dl->AddRectFilled(btn_tl, btn_br, btn_bg, 3.f);
-        dl->AddRect(btn_tl, btn_br, to_u32(Col::line), 3.f);
-        dl->AddText({btn_tl.x + btn_pad, btn_tl.y + btn_pad}, lbl_col, snap_lbl);
-
-        if (snap_hov && snap_ena && lclick)
-            render_snapshot_gl(state, state.playhead, true);
-    }
-
-    // Stamp time when render thread signals a new snapshot message
+    dl->AddRect(p, {p.x + w, p.y + h}, kit::color::line);
     if (state.snapshot_msg_new) {
-        state.snapshot_msg_t   = ImGui::GetTime();
         state.snapshot_msg_new = false;
-    }
-
-    // Snapshot flash message — bottom-center, fades after 3 s
-    // Agent-active pill badge — top-right corner, shown when agent is working on a live project
-    if (state.agent_active && !state.tracks.empty()) {
-        double t2 = ImGui::GetTime();
-        float pulse = 0.6f + 0.4f * sinf((float)t2 * 3.f);  // pulsing dot
-        const char* badge = "  agent working";
-        float bsz = ImGui::GetFontSize() * 0.78f;
-        ImVec2 bext = ImGui::GetFont()->CalcTextSizeA(bsz, FLT_MAX, -1.f, badge);
-        float pad2  = 5.f;
-        float dot_r = 3.5f;
-        float bx    = p.x + w - bext.x - pad2 * 2.f - dot_r * 2.f - 8.f;
-        float by    = p.y + 8.f;
-        ImVec2 btl  = {bx - pad2, by - pad2 * 0.5f};
-        ImVec2 bbr  = {bx + bext.x + dot_r * 2.f + 6.f + pad2, by + bext.y + pad2 * 0.5f};
-        dl->AddRectFilled(btl, bbr, IM_COL32(22, 22, 28, 200), 8.f);
-        dl->AddCircleFilled({bx + dot_r, by + bext.y * 0.5f}, dot_r,
-            IM_COL32(160, 80, 255, (int)(pulse * 230.f)));
-        dl->AddText(ImGui::GetFont(), bsz, {bx + dot_r * 2.f + 4.f, by},
-            IM_COL32(180, 150, 220, 200), badge);
-    }
-
-    if (!state.snapshot_msg.empty()) {
-        double elapsed = ImGui::GetTime() - state.snapshot_msg_t;
-        float  alpha   = elapsed < 2.0 ? 1.f : (float)(1.0 - (elapsed - 2.0) / 1.0);
-        if (alpha <= 0.f) {
-            state.snapshot_msg.clear();
-        } else {
-            alpha = std::min(alpha, 1.f);
-            const char* msg = state.snapshot_msg.c_str();
-            ImVec2 msz = ImGui::GetFont()->CalcTextSizeA(ImGui::GetFontSize(), FLT_MAX, -1.f, msg);
-            float  pad = 5.f;
-            ImVec2 mtl = {p.x + (w - msz.x) * 0.5f - pad, p.y + h - msz.y - 14.f};
-            ImVec2 mbr = {mtl.x + msz.x + pad * 2.f, mtl.y + msz.y + pad};
-            dl->AddRectFilled(mtl, mbr, IM_COL32(20, 20, 20, (int)(alpha * 200.f)), 3.f);
-            dl->AddText({mtl.x + pad, mtl.y + pad * 0.5f},
-                        IM_COL32(220, 220, 220, (int)(alpha * 255.f)), msg);
-        }
+        const std::string path = state.snapshot_done_err.empty() ? state.snapshot_done_path : "";
+        if (path.empty()) kit::toast(kit::Note::Error, state.snapshot_msg);
+        else kit::toast(kit::Note::Ok, state.snapshot_msg, "Show", [path] { reveal_in_files(path); });
+        state.snapshot_msg.clear();
     }
 
     g_state_for_mirror = &state;
@@ -3045,8 +2861,8 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
     // REC-orange border; otherwise a faint guide. The selection handles
     // (draw_canvas_handles, when the brick is selected) sit on top.
     if (s_cam_box.active) {
-        ImU32 col = s_cam_box.recording ? IM_COL32(235, 90, 40, 255)
-                                        : IM_COL32(160, 160, 180, 150);
+        ImU32 col = s_cam_box.recording ? kit::color::warn
+                                        : kit::fade(kit::color::text_2, 0.59f);
         dl->AddQuad(s_cam_box.c[0], s_cam_box.c[1], s_cam_box.c[2], s_cam_box.c[3],
                     col, s_cam_box.recording ? 3.f : 1.5f);
         const char* tag = s_cam_box.recording ? "\xe2\x97\x8f REC"
@@ -3090,7 +2906,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                     for (float s = 0.f; s < len; s += 14.f) {
                         float e = fminf(s + 8.f, len);
                         dl->AddLine({a.x+dx*s, a.y+dy*s}, {a.x+dx*e, a.y+dy*e},
-                                    IM_COL32(150, 160, 190, 130), 1.5f);
+                                    kit::fade(kit::color::accent, 0.51f), 1.5f);
                     }
                 };
                 dashed(q[0], q[1]); dashed(q[1], q[2]);
@@ -3110,21 +2926,21 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                            ImGui::GetIO().MousePos.y >= p0.y &&
                            ImGui::GetIO().MousePos.y <= p0.y + pill_h;
                 dl->AddRectFilled(p0, {p0.x+pill_w, p0.y+pill_h},
-                                  hov ? IM_COL32(60, 70, 96, 245)
-                                      : IM_COL32(30, 34, 46, 230), pill_h*0.5f);
+                                  hov ? kit::fade(kit::color::accent, 0.96f)
+                                      : kit::fade(kit::color::raised, 0.90f), pill_h*0.5f);
                 dl->AddRect(p0, {p0.x+pill_w, p0.y+pill_h},
-                            IM_COL32(120, 150, 230, hov ? 220 : 140), pill_h*0.5f, 0, 1.5f);
+                            kit::fade(kit::color::accent, (hov ? 220 : 140) / 255.f), pill_h*0.5f, 0, 1.5f);
                 // Mini camera icon: body + lens.
                 float ix = p0.x + padx, iy = pc.y;
                 float bw = icon_w, bh = icon_w * 0.72f;
                 dl->AddRectFilled({ix, iy - bh*0.5f}, {ix + bw, iy + bh*0.5f},
-                                  IM_COL32(225, 232, 245, 255), 2.5f);
+                                  kit::color::text, 2.5f);
                 dl->AddRectFilled({ix + bw*0.18f, iy - bh*0.5f - bh*0.22f},
                                   {ix + bw*0.5f, iy - bh*0.5f + 1.f},
-                                  IM_COL32(225, 232, 245, 255), 1.5f);  // viewfinder bump
-                dl->AddCircleFilled({ix + bw*0.5f, iy}, bh*0.27f, IM_COL32(40, 44, 58, 255));
+                                  kit::color::text, 1.5f);  // viewfinder bump
+                dl->AddCircleFilled({ix + bw*0.5f, iy}, bh*0.27f, kit::color::hover);
                 dl->AddText({ix + icon_w + gap, pc.y - fs*0.5f},
-                            IM_COL32(232, 238, 248, 255), label);
+                            kit::color::text, label);
                 // Hit area (claims the mouse so handles/layer-pick stand down).
                 ImGui::SetCursorScreenPos(p0);
                 ImGui::InvisibleButton("##cam_preview_cta", {pill_w, pill_h});
@@ -3153,45 +2969,6 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
 #include "stb_image_write.h"
 
 void canvas_capture_after_render(AppState& state) {
-    // Pending save-thumbnail: read the preview rect and write a ~448px-wide
-    // PNG (box-sampled) for the home screen card. Independent of the IPC
-    // snapshot flow below.
-    if (g_thumb_cap.frames_left == 0) {
-        g_thumb_cap.frames_left = -1;
-        ImGuiIO& tio = ImGui::GetIO();
-        float tsx = tio.DisplayFramebufferScale.x, tsy = tio.DisplayFramebufferScale.y;
-        int tfb_h = (int)(tio.DisplaySize.y * tsy);
-        int trx = (int)(g_thumb_cap.p.x * tsx);
-        int trw = (int)(g_thumb_cap.w   * tsx);
-        int trh = (int)(g_thumb_cap.h   * tsy);
-        int try_ = tfb_h - (int)((g_thumb_cap.p.y + g_thumb_cap.h) * tsy);
-        if (trw > 0 && trh > 0 && !g_thumb_cap.path.empty()) {
-            std::vector<uint8_t> raw((size_t)trw * trh * 4);
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            glPixelStorei(GL_PACK_ALIGNMENT, 1);
-            glReadPixels(trx, try_, trw, trh, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());
-            int ow = 448;
-            if (trw < ow) ow = trw;
-            int oh = (int)((long long)trh * ow / trw);
-            if (oh < 1) oh = 1;
-            std::vector<uint8_t> img((size_t)ow * oh * 4);
-            for (int y = 0; y < oh; ++y) {
-                int sy0 = (int)((long long)y * trh / oh);
-                // GL rows are bottom-up — flip while sampling.
-                const uint8_t* srow = raw.data() + (size_t)(trh - 1 - sy0) * trw * 4;
-                uint8_t* drow = img.data() + (size_t)y * ow * 4;
-                for (int x = 0; x < ow; ++x) {
-                    int sx0 = (int)((long long)x * trw / ow);
-                    const uint8_t* sp = srow + (size_t)sx0 * 4;
-                    uint8_t* dp = drow + (size_t)x * 4;
-                    dp[0]=sp[0]; dp[1]=sp[1]; dp[2]=sp[2]; dp[3]=255;
-                }
-            }
-            stbi_write_png(g_thumb_cap.path.c_str(), ow, oh, 4, img.data(), ow * 4);
-        }
-        g_thumb_cap.path.clear();
-    }
-
     if (g_canvas_cap.frames_left != 0) return;
     g_canvas_cap.frames_left = -1;
 

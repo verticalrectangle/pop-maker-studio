@@ -18,6 +18,9 @@ void draw_canvas_handles(AppState& state, ImDrawList* dl, ImVec2 p, float w, flo
 // Request pen-draw mode for the currently-selected Shape clip (entered on the
 // next draw_canvas_handles frame). Also entered by pressing 'P' with a Shape
 // clip selected. No-op if the selection isn't a Shape clip.
+// Status pill at the bottom of the picture. progress 0..1 adds a bar, -1 is
+// open-ended, -2 is a failure.
+void canvas_banner(ImDrawList* dl, ImVec2 p, float w, float h, const char* title, float progress);
 void canvas_request_shape_pen();
 // True while the canvas pen-draw mode is active (so the inspector can badge
 // its "Edit Path" button).

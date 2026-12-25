@@ -4,7 +4,7 @@
 #include "../agent_harness.h"
 #include "../globals.h"
 #include "panel_media.h"
-#include "theme.h"
+#include "kit/kit.h"
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -13,7 +13,6 @@
 #include <vector>
 #include <filesystem>
 
-extern ImFont* g_font_mono;
 
 static char s_input[4096] = {};
 static int  s_detail_row  = -1;   // row index with expanded detail, -1 = none
@@ -222,7 +221,7 @@ static void draw_row_wrapped(int row, const std::string& d, ImU32 col) {
 void draw_agent_log(AppState& state, float panel_w, float panel_h) {
     (void)state;
 
-    ImGui::PushFont(g_font_mono);
+    ImGui::PushFont(kit::fonts.mono, 18.f);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0x16, 0x16, 0x20, 255));
     // Padding must be pushed before BeginChild to apply to this child.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16.f, 8.f});
@@ -237,7 +236,7 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
     bool mouse_in_detail = false;
 
     if (rows.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(110, 110, 140, 255));
+        ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_3);
         ImGui::TextUnformatted("");
         ImGui::TextWrapped("  Agent ready. It edits this project with the same "
                            "tools external agents use. Add your API key in "
@@ -251,7 +250,7 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
         std::string d;
         switch (r.role) {
             case AgentRole::User:
-                col = IM_COL32(200, 160, 255, 255);
+                col = kit::color::accent;
                 d = "> " + r.text;
                 break;
             case AgentRole::Assistant:
@@ -260,19 +259,19 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
                 if (r.streaming) d += "\xe2\x96\x8d";  // ▍ caret
                 break;
             case AgentRole::Tool:
-                col = IM_COL32(100, 116, 160, 255);
+                col = kit::color::accent;
                 d = r.text;
                 break;
             case AgentRole::Error:
-                col = IM_COL32(247, 118, 142, 255);
+                col = kit::color::danger;
                 d = r.text;
                 break;
             case AgentRole::Info:
-                col = IM_COL32(110, 110, 140, 255);
+                col = kit::color::text_3;
                 d = r.text;
                 break;
             case AgentRole::Image:
-                col = IM_COL32(125, 207, 255, 255);
+                col = kit::color::accent;
                 d = "\xf0\x9f\x96\xbc " + r.text;
                 break;
         }
@@ -284,7 +283,7 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
             ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0x1e, 0x1e, 0x2c, 255));
             ImGui::BeginChild("##detail", {panel_w - 24.f, 140.f},
                               ImGuiChildFlags_Borders);
-            ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 160, 190, 255));
+            ImGui::PushStyleColor(ImGuiCol_Text, kit::color::accent);
             ImGui::TextWrapped("%s", r.detail.c_str());
             ImGui::PopStyleColor();
             ImGui::EndChild();
@@ -292,14 +291,14 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
             if (ImGui::IsItemHovered()) mouse_in_detail = true;
         }
         ImGui::PopID();
-        ImGui::Dummy({0.f, 2.f});
+        kit::gap(2.f);
     }
 
     // "thinking" shimmer while waiting for the first token of a turn
     if (agent_running() && (rows.empty() || !rows.back().streaming)) {
         float t = (float)ImGui::GetTime();
         int a = (int)(120.f + 80.f * sinf(t * 5.f));
-        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(150, 130, 220, a));
+        ImGui::PushStyleColor(ImGuiCol_Text, kit::fade(kit::color::accent, (a) / 255.f));
         ImGui::TextUnformatted("  \xc2\xb7\xc2\xb7 thinking");
         ImGui::PopStyleColor();
     }
@@ -418,7 +417,7 @@ void draw_agent_input(AppState& state, float panel_w) {
     (void)panel_w;
     bool running = agent_running();
     float send_w = 64.f, clear_w = 60.f;
-    ImGui::PushFont(g_font_mono);
+    ImGui::PushFont(kit::fonts.mono, 18.f);
 
     // ── Claim OS file drops while the input is focused ────────────────────────
     // Stage them into the Bin + the chip tray. The studio/terminal drop handlers
@@ -436,7 +435,7 @@ void draw_agent_input(AppState& state, float panel_w) {
     // Chips wrap to new lines and the tray scrolls vertically, so a folder drop
     // of dozens of files never runs off the edge with no way to reach them.
     if (!s_staged.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, 0);
         ImGui::BeginChild("##stage_tray", ImVec2(0.f, kStageTrayH), false);
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(7, 2));
         const float spacing = 4.f;
@@ -449,20 +448,13 @@ void draw_agent_input(AppState& state, float panel_w) {
             std::string name = fs::path(s.path).filename().string();
             if (name.size() > 18) name = name.substr(0, 17) + "…";
             std::string label = s.is_dir
-                ? "[dir] " + name + " (" + std::to_string(s.dir_count) + ")"
-                : s.kind + "  " + name;
-            float cw = ImGui::CalcTextSize(label.c_str()).x + pad2;
+                ? name + " (" + std::to_string(s.dir_count) + ")" : name;
+            float cw = kit::text_width(kit::Text::Label, label) + pad2 + 22.f;   // icon
             if (x > 0.f && x + spacing + cw > avail) x = 0.f;      // wrap to next line
             if (x > 0.f) { ImGui::SameLine(0.f, spacing); x += spacing; }
-            ImU32 col = s.is_dir            ? IM_COL32(96, 72, 150, 255)
-                      : s.kind == "video"   ? IM_COL32(40, 80, 150, 255)
-                      : s.kind == "image"   ? IM_COL32(40, 120, 80, 255)
-                      : s.kind == "audio"   ? IM_COL32(150, 95, 40, 255)
-                                            : IM_COL32(70, 70, 84, 255);
             ImGui::PushID(i);
-            ImGui::PushStyleColor(ImGuiCol_Button, col);
-            bool remove = ImGui::SmallButton(label.c_str());
-            ImGui::PopStyleColor();
+            bool remove = kit::button(label.c_str(), {.icon = s.is_dir ? ico::folder : s.kind == "video" ? ico::film_strip : s.kind == "image" ? ico::image : s.kind == "audio" ? ico::music_note : ico::file,
+                                                       .height = kit::metric::row_small});
             if (ImGui::IsItemHovered())
                 ImGui::SetTooltip("%s\n(in Bin — click to unstage)", s.path.c_str());
             ImGui::PopID();
@@ -475,7 +467,6 @@ void draw_agent_input(AppState& state, float panel_w) {
         ImGui::PopStyleColor();
     }
 
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(0x1e, 0x1e, 0x2c, 255));
     // Width leaves room for the Send/Clear buttons (two 6 px SameLine gaps).
     float input_w = ImGui::GetContentRegionAvail().x - send_w - clear_w - 12.f;
     // Size the box EXPLICITLY from the wrapped row count, NOT by filling the
@@ -513,7 +504,6 @@ void draw_agent_input(AppState& state, float panel_w) {
         ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_EnterReturnsTrue |
         ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_CallbackHistory,
         input_history_cb);
-    ImGui::PopStyleColor();
     // The text widget's ID is GetID(label) in this (parent) scope — GetItemID()
     // after a multiline returns the wrapping group, so query it directly.
     const ImGuiID input_id = ImGui::GetID("##agent_in");
@@ -585,12 +575,12 @@ void draw_agent_input(AppState& state, float panel_w) {
 
     ImGui::SameLine(0.f, 6.f);
     if (running) {
-        if (ImGui::Button("Stop", {send_w, 0.f})) agent_stop();
+        if (kit::button("Stop", {.width = send_w})) agent_stop();
     } else {
-        if (ImGui::Button("Send", {send_w, 0.f})) submit = true;
+        if (kit::button("Send", {.width = send_w})) submit = true;
     }
     ImGui::SameLine(0.f, 6.f);
-    if (!running && ImGui::Button("Clear", {clear_w, 0.f})) {
+    if (!running && kit::button("Clear", {.width = clear_w})) {
         agent_clear();
         s_detail_row = -1;
         s_last_rows  = 0;

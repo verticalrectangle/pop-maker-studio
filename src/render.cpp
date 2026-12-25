@@ -53,6 +53,10 @@ static const PlatformPreset& platform_preset(const RenderSettings& rs) {
     if (i < 0 || i > 5) i = 0;
     return kPlatformPresets[i];
 }
+// The platform's target, or the chosen quality when exporting for anywhere.
+static int quality_crf(const RenderSettings& rs) {
+    return rs.platform == RenderPlatform::Custom ? rs.crf : platform_preset(rs).crf;
+}
 const char* render_platform_id(RenderPlatform p) {
     int i = (int)p;
     if (i < 0 || i > 5) i = 0;
@@ -585,43 +589,8 @@ static std::string draw_script_clips(ImDrawList& dl, const AppState& state, int 
     return fail;
 }
 
-void render_snapshot_gl(AppState& state, float snap_t, bool open_folder) {
-    if (state.snapshot_running) return;
-
-    // Output: the requested path (render_still), else
-    // <project dir | ~/Pictures/Pop Maker Studio>/<name>_frame_<MM>m<SS>s<mmm>ms.png —
-    // never next to the source media (derived files stay out of the user's
-    // media folders).
-    std::string out = std::move(state.snapshot_out_path);
-    state.snapshot_out_path.clear();
-    std::string dir;
-    if (out.empty()) {
-        std::string stem = "snapshot";
-        if (!state.project_path.empty()) {
-            dir = fs::path(state.project_path).parent_path().string();
-            stem = fs::path(state.project_path).stem().string();
-        } else {
-            const char* home = std::getenv("HOME");
-            dir = std::string(home ? home : ".") + "/Pictures/Pop Maker Studio";
-            std::error_code ec;
-            fs::create_directories(dir, ec);
-            for (auto& tr : state.tracks)
-                for (auto& cl : tr.clips)
-                    if (stem == "snapshot" && clip_is_videolike_type(cl.clip_type) && !cl.text.empty())
-                        stem = fs::path(cl.text).stem().string();
-        }
-        int total_ms = (int)(snap_t * 1000.f);
-        int ms = total_ms % 1000, ss = (total_ms / 1000) % 60, mm = total_ms / 60000;
-        char ts[32]; snprintf(ts, sizeof(ts), "%02dm%02ds%03dms", mm, ss, ms);
-        out = dir + "/" + stem + "_frame_" + ts + ".png";
-    } else {
-        dir = fs::path(out).parent_path().string();
-    }
-
-    int out_w = 1080, out_h = 1920;
-    output_format_px(state.format, out_w, out_h);
+bool render_still_rgba(AppState& state, float t, int out_w, int out_h, std::vector<uint8_t>& rgba) {
     float W = (float)out_w, H = (float)out_h;
-    float t = snap_t;
 
     // ── Create temporary FBO ──────────────────────────────────────────────────
     GLuint fbo = 0, col_tex = 0;
@@ -639,9 +608,7 @@ void render_snapshot_gl(AppState& state, float snap_t, bool open_folder) {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &col_tex);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        state.snapshot_msg     = "Snapshot failed — FBO error";
-        state.snapshot_msg_new = true;
-        return;
+        return false;
     }
 
 
@@ -909,12 +876,13 @@ void render_snapshot_gl(AppState& state, float snap_t, bool open_folder) {
     // brick processes the tracks below it — so there's no whole-frame FX pass.)
 
     // ── Read back + vertical flip ─────────────────────────────────────────────
-    std::vector<uint8_t> raw((size_t)out_w * out_h * 4);
+    const size_t row = (size_t)out_w * 4;
+    std::vector<uint8_t> raw(row * (size_t)out_h);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
     glReadPixels(0, 0, out_w, out_h, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());
-    std::vector<uint8_t> flipped((size_t)out_w * out_h * 4);
-    int rb = out_w * 4;
+    rgba.resize(raw.size());
     for (int y = 0; y < out_h; ++y)
-        memcpy(flipped.data() + (size_t)y*rb, raw.data() + (size_t)(out_h-1-y)*rb, rb);
+        memcpy(rgba.data() + (size_t)y * row, raw.data() + (size_t)(out_h - 1 - y) * row, row);
 
     // ── Restore GL state ──────────────────────────────────────────────────────
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prev_fbo);
@@ -922,10 +890,54 @@ void render_snapshot_gl(AppState& state, float snap_t, bool open_folder) {
     glDeleteFramebuffers(1, &fbo);
     glDeleteTextures(1, &col_tex);
     glDeleteTextures(MAX_VIDEO_TRACKS * 2, vid_texs);
+    return true;
+}
+
+void render_snapshot_gl(AppState& state, float snap_t, bool open_folder) {
+    if (state.snapshot_running) return;
+
+    // Output: the requested path (render_still), else
+    // <project dir | ~/Pictures/Pop Maker Studio>/<name>_frame_<MM>m<SS>s<mmm>ms.png —
+    // never next to the source media (derived files stay out of the user's
+    // media folders).
+    std::string out = std::move(state.snapshot_out_path);
+    state.snapshot_out_path.clear();
+    std::string dir;
+    if (out.empty()) {
+        std::string stem = "snapshot";
+        if (!state.project_path.empty()) {
+            dir = fs::path(state.project_path).parent_path().string();
+            stem = fs::path(state.project_path).stem().string();
+        } else {
+            const char* home = std::getenv("HOME");
+            dir = std::string(home ? home : ".") + "/Pictures/Pop Maker Studio";
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            for (auto& tr : state.tracks)
+                for (auto& cl : tr.clips)
+                    if (stem == "snapshot" && clip_is_videolike_type(cl.clip_type) && !cl.text.empty())
+                        stem = fs::path(cl.text).stem().string();
+        }
+        int total_ms = (int)(snap_t * 1000.f);
+        int ms = total_ms % 1000, ss = (total_ms / 1000) % 60, mm = total_ms / 60000;
+        char ts[32]; snprintf(ts, sizeof(ts), "%02dm%02ds%03dms", mm, ss, ms);
+        out = dir + "/" + stem + "_frame_" + ts + ".png";
+    } else {
+        dir = fs::path(out).parent_path().string();
+    }
+
+    int out_w = 1080, out_h = 1920;
+    output_format_px(state.format, out_w, out_h);
+    std::vector<uint8_t> rgba;
+    if (!render_still_rgba(state, snap_t, out_w, out_h, rgba)) {
+        state.snapshot_msg     = "Snapshot failed — FBO error";
+        state.snapshot_msg_new = true;
+        return;
+    }
 
     // ── Save PNG (synchronous, small file — fine on main thread) ─────────────
     state.snapshot_running = true;
-    bool ok = stbi_write_png(out.c_str(), out_w, out_h, 4, flipped.data(), rb) != 0;
+    bool ok = stbi_write_png(out.c_str(), out_w, out_h, 4, rgba.data(), out_w * 4) != 0;
     state.snapshot_running = false;
     if (ok) {
         state.snapshot_msg       = "Saved " + fs::path(out).filename().string();
@@ -1908,7 +1920,7 @@ void render_start_gl(AppState& state) {
             args.push_back("-profile:v"); args.push_back("high");
             // Never pin a level the resolution x fps violates (1080p60 needs
             // 4.2): leave it to the encoder, which picks the lowest valid one.
-            args.push_back("-global_quality"); args.push_back(std::to_string(platform_preset(state.render_settings).crf));
+            args.push_back("-global_quality"); args.push_back(std::to_string(quality_crf(state.render_settings)));
             args.push_back("-colorspace"); args.push_back("bt709");
             args.push_back("-color_primaries"); args.push_back("bt709");
             args.push_back("-color_trc"); args.push_back("bt709");
@@ -1921,7 +1933,7 @@ void render_start_gl(AppState& state) {
             args.push_back("-vf");    args.push_back("vflip,scale=in_range=full:out_color_matrix=bt709:out_range=tv,format=yuv420p");
             args.push_back("-c:v");     args.push_back("libx264");
             args.push_back("-pix_fmt"); args.push_back("yuv420p");
-            args.push_back("-crf");     args.push_back(std::to_string(platform_preset(state.render_settings).crf));
+            args.push_back("-crf");     args.push_back(std::to_string(quality_crf(state.render_settings)));
             args.push_back("-preset");  args.push_back(state.render_settings.preset);
             args.push_back("-profile:v"); args.push_back("high");
             args.push_back("-colorspace"); args.push_back("bt709");

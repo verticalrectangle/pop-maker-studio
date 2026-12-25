@@ -19,7 +19,7 @@
 #include "../video.h"
 #include "bg_presets.h"
 #include "text_styles.h"
-#include "theme.h"
+#include "kit/kit.h"
 #include "body_fx.h"
 #include "bg_remove.h"
 #include "runtime_fx.h"
@@ -61,8 +61,6 @@ static void expand_selection_groups(AppState& state) {
 }
 
 namespace fs = std::filesystem;
-extern ImFont* g_font_bold;
-extern ImFont* g_font_black;
 
 // g_tl — timeline drag/select state (declared extern in studio_types.h)
 TlState g_tl;
@@ -174,7 +172,7 @@ static void draw_fx_merge_flash(ImDrawList* dl, int ti, int ci,
         float gx = 5.f + g * 7.f + ease * 9.f;
         int   ga = (int)(80.f * fade * bump / (g + 1));
         dl->AddRectFilled({x0 - gx, y0 - gx}, {x1 + gx, y1 + gx},
-                          IM_COL32(150, 220, 255, ga), 9.f + g * 3.f);
+                          kit::fade(kit::color::accent, (ga) / 255.f), 9.f + g * 3.f);
     }
 
     // Two expanding rings (staggered) for the snap "pop".
@@ -184,7 +182,7 @@ static void draw_fx_merge_flash(ImDrawList* dl, int ti, int ci,
         float re = 1.f - (1.f - rk) * (1.f - rk);
         float ex = 5.f + re * 18.f;
         dl->AddRect({x0 - ex, y0 - ex}, {x1 + ex, y1 + ex},
-                    IM_COL32(185, 238, 255, (int)(210.f * (1.f - rk))),
+                    kit::fade(kit::color::accent, (210.f * (1.f - rk)) / 255.f),
                     4.f + ex * 0.2f, 0, 2.f);
     }
 
@@ -198,8 +196,8 @@ static void draw_fx_merge_flash(ImDrawList* dl, int ti, int ci,
         float sy  = cy + sinf(ang) * dist;
         float sz  = 1.5f + 1.9f * bump;
         int   a   = (int)(255.f * fade);
-        ImU32 col = (s % 2) ? IM_COL32(255, 240, 170, a)    // warm gold
-                            : IM_COL32(215, 246, 255, a);   // icy white
+        ImU32 col = (s % 2) ? kit::fade(kit::color::warn, (a) / 255.f)    // warm gold
+                            : kit::fade(kit::color::accent, (a) / 255.f);   // icy white
         float tw  = 0.6f + 0.4f * sinf(now * 18.f + s);     // little twinkle
         dl->AddLine({sx - sz * tw, sy}, {sx + sz * tw, sy}, col, 1.4f);
         dl->AddLine({sx, sy - sz * tw}, {sx, sy + sz * tw}, col, 1.4f);
@@ -404,7 +402,7 @@ static FxLaneRect fx_lane_rect(const Clip& clip, int i, int shown, float spread,
 // the panel. x_at_origin = screen-x of the owning clip's .start; kx = +time*zoom.
 static void draw_one_diamond(ImDrawList* dl, float cx, float cy, float r, ImU32 fill) {
     dl->AddQuadFilled({cx, cy-r}, {cx+r, cy}, {cx, cy+r}, {cx-r, cy}, fill);
-    dl->AddQuad({cx, cy-r}, {cx+r, cy}, {cx, cy+r}, {cx-r, cy}, IM_COL32(0,0,0,200), 1.f);
+    dl->AddQuad({cx, cy-r}, {cx+r, cy}, {cx, cy+r}, {cx-r, cy}, kit::color::floor, 1.f);
 }
 // Time-bucket keys into {time, count} (0.02s = PropTrack::set tolerance) so
 // simultaneous keys merge into one super-diamond. Accumulates — call once per
@@ -421,8 +419,8 @@ static void kf_accumulate_groups(const std::unordered_map<std::string, PropTrack
 }
 // Diamonds with hover + selection states. The interactive Pass-3 lanes pass
 // hover_time / sel_time (the time of the group under the cursor / the selected key);
-// L1/L2 leave them -1 for the plain read-only look. super = blue + echo, single =
-// white; hover brightens + adds a halo that fades in, selection is steady gold.
+// L1/L2 leave them -1 for the plain read-only look. super = echo behind it;
+// hover adds a halo that fades in, selection turns the diamond white.
 static struct { float kx = -1e9f, ky = -1e9f; double t0 = 0.0; } s_kf_glow;
 static void draw_kf_groups(ImDrawList* dl, const std::vector<std::pair<float,int>>& groups,
                            float x_at_origin, float zoom,
@@ -442,13 +440,10 @@ static void draw_kf_groups(ImDrawList* dl, const std::vector<std::pair<float,int
                 s_kf_glow.kx = kx; s_kf_glow.ky = mid_y; s_kf_glow.t0 = ImGui::GetTime();
             }
             float ga = fminf(1.f, (float)((ImGui::GetTime() - s_kf_glow.t0) / 0.10));
-            dl->AddCircleFilled({kx, mid_y}, d + 4.5f, IM_COL32(255, 232, 150, (int)(64.f * ga)));
-            dl->AddCircleFilled({kx, mid_y}, d + 2.f,  IM_COL32(255, 244, 190, (int)(48.f * ga)));
+            dl->AddCircleFilled({kx, mid_y}, d + 4.f, kit::fade(kit::color::key, 0.28f * ga));
         }
-        if (super) draw_one_diamond(dl, kx + 3.f, mid_y, d - 1.f, IM_COL32(55,110,185,255));
-        ImU32 c = selected ? IM_COL32(255, 200, 60, 255)
-                : hovered  ? (super ? IM_COL32(205, 232, 255, 255) : IM_COL32(255, 255, 255, 255))
-                           : (super ? IM_COL32(110, 190, 255, 255) : IM_COL32(235, 235, 235, 255));
+        if (super) draw_one_diamond(dl, kx + 3.f, mid_y, d - 1.f, kit::mix(kit::color::key, kit::color::floor, 0.45f));
+        ImU32 c = selected ? kit::hex(0xFFFFFF) : kit::color::key;
         draw_one_diamond(dl, kx, mid_y, d, c);
     }
 }
@@ -477,8 +472,7 @@ static void draw_fx_stack(ImDrawList* dl, const Clip& clip, float cx0,
                           float zoom, bool sel) {
     int N = (int)clip.fx_chain.size();
     if (N <= 0) {
-        dl->AddText({vis_x0 + 5.f, cy0 + (cy1-cy0-13.f)*0.5f},
-                    IM_COL32(200,240,255,255), "FX");
+        kit::draw_text(dl, kit::Text::Caption, {vis_x0 + 7.f, cy0}, {vis_x1 - 4.f, cy1}, kit::color::text, "Effects");
         return;
     }
     const float brick_h = cy1 - cy0;
@@ -488,33 +482,28 @@ static void draw_fx_stack(ImDrawList* dl, const Clip& clip, float cx0,
         const Clip& se = clip.fx_chain[(size_t)i];
         // A Body FX sub-effect names itself by its body_fx_type — its plain
         // fx_type is 0 (Grade), which is why every Body FX used to read "Grade".
-        const char* se_name = fx_type_name(se.fx_type);
+        const char* se_name = fx_type_display(se.fx_type);
         if (se.clip_type == ClipType::BodyFX) {
             const BodyFXInfo* bi = body_fx_find_info(se.body_fx_type);
             if (bi) se_name = bi->name;
         }
-        FxBrickColors c = fx_brick_colors(se.fx_type, sel);
-        ImU32 tint = IM_COL32((int)((c.fill>>IM_COL32_R_SHIFT)&0xFF),
-                              (int)((c.fill>>IM_COL32_G_SHIFT)&0xFF),
-                              (int)((c.fill>>IM_COL32_B_SHIFT)&0xFF),
-                              sel ? 235 : 200);
+        ImU32 tint = kit::mix(fx_kind_color(se.fx_type), kit::color::floor, sel ? 0.12f : 0.38f);
         FxLaneRect r = fx_lane_rect(clip, i, shown, spread, cx0,
                                     vis_x0, vis_x1, cy0, cy1, zoom);
-        dl->AddRectFilled({r.x0,r.y0}, {r.x1,r.y1}, tint, 2.f);
-        dl->AddRect({r.x0,r.y0}, {r.x1,r.y1}, IM_COL32(255,255,255, sel?170:90), 2.f, 0, 1.f);
+        dl->AddRectFilled({r.x0,r.y0}, {r.x1,r.y1}, tint, 3.f);
+        dl->AddRect({r.x0,r.y0}, {r.x1,r.y1}, sel ? kit::color::accent_line : kit::color::floor, 3.f, 0, 1.f);
         // Effect name once the lane has room.
         if (spread > 0.45f && (r.x1-r.x0) > 34.f)
-            dl->AddText({r.x0+3.f, (r.y0+r.y1)*0.5f - 6.5f},
-                        IM_COL32(255,255,255,235), se_name);
+            kit::draw_text(dl, kit::Text::Caption, {r.x0 + 5.f, r.y0}, {r.x1 - 3.f, r.y1}, kit::color::text, se_name);
     }
     // Count badge in deck mode (and an overflow tail when capped).
     if (spread < 0.5f) {
-        char b[12]; snprintf(b, sizeof(b), "\xc3\x97%d", N);
-        dl->AddText({vis_x0 + 5.f + shown*3.f + 21.f, cy0 + brick_h*0.5f - 6.5f},
-                    IM_COL32(220,240,255,255), b);
+        char b[16]; snprintf(b, sizeof(b), "\xc3\x97%d", N);
+        kit::draw_text(dl, kit::Text::NumSmall, {vis_x0 + 5.f + shown*3.f + 21.f, cy0}, {vis_x1, cy0 + brick_h},
+                       kit::color::text, b);
     } else if (N > shown) {
         char b[12]; snprintf(b, sizeof(b), "+%d", N - shown);
-        dl->AddText({vis_x1 - 22.f, cy1 - 14.f}, IM_COL32(220,240,255,220), b);
+        kit::draw_text(dl, kit::Text::NumSmall, {vis_x1 - 26.f, cy1 - 16.f}, {vis_x1 - 4.f, cy1}, kit::color::text_2, b, kit::Align::Right);
     }
 
     // L2: aggregate keyframe band — the WHOLE chain's keys (not just the shown
@@ -525,7 +514,7 @@ static void draw_fx_stack(ImDrawList* dl, const Clip& clip, float cx0,
         for (auto& se : clip.fx_chain) kf_accumulate_groups(se.ktracks, kg);
         if (!kg.empty()) {
             float lane_b = cy1 - 2.f, lane_t = fmaxf(cy0 + 2.f, cy1 - 13.f);
-            dl->AddRectFilled({vis_x0, lane_t}, {vis_x1, lane_b}, IM_COL32(8,8,12,170), 3.f);
+            dl->AddRectFilled({vis_x0, lane_t}, {vis_x1, lane_b}, kit::fade(kit::color::floor, 0.67f), 3.f);
             draw_kf_groups(dl, kg, cx0, zoom, vis_x0, vis_x1, (lane_t + lane_b) * 0.5f);
         }
     }
@@ -630,6 +619,29 @@ static void couple_pending_tick(AppState& state) {
 
 // Timeline-geometry storage hoisted to the engine (src/ui_geom.cpp).
 #define s_tl_geom g_tl_geom
+
+// The body of a clip: tinted by kind, one label, an accent ring when selected.
+// `x0` may be left of the visible area; the label stays in view.
+static void paint_clip(ImDrawList* dl, float x0, float x1, float y0, float y1, ImU32 tint, bool sel, const char* label,
+                       kit::Icon icon = 0, bool label_top = false) {
+    using namespace kit;
+    const float r = fminf(5.f, (x1 - x0) * 0.5f);
+    dl->AddRectFilled({x0, y0}, {x1, y1}, mix(tint, color::floor, sel ? 0.12f : 0.38f), r);
+    if (label && *label && x1 - x0 > 18.f) {
+        const float h = label_top ? 17.f : y1 - y0;
+        float x = x0 + 7.f;
+        if (icon && x1 - x0 > 30.f) { draw_icon(dl, icon, {x + 6.f, y0 + h * 0.5f}, 13.f, fade(color::text, 0.8f)); x += 17.f; }
+        draw_text(dl, Text::Caption, {x, y0}, {x1 - 5.f, y0 + h}, color::text, label);
+    }
+}
+// Lock, mute and eye in the label column. Quiet until hovered or switched on.
+static void track_icon(ImDrawList* dl, kit::Icon icon, ImVec2 c, bool hov, bool on, ImU32 on_col, const char* tip) {
+    kit::draw_icon(dl, icon, c, 15.f, on ? on_col : hov ? kit::color::text : kit::color::text_3, on);
+    if (hov && !ImGui::IsMouseDown(0)) ImGui::SetTooltip("%s", tip);
+}
+static void paint_clip_ring(ImDrawList* dl, float x0, float x1, float y0, float y1, bool sel) {
+    if (sel) dl->AddRect({x0, y0}, {x1, y1}, kit::color::accent, fminf(5.f, (x1 - x0) * 0.5f), 0, 2.f);
+}
 
 void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h) {
     s_tl_geom.clips.clear();
@@ -754,8 +766,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
     }
 
     // Background
-    dl->AddRectFilled(origin, {origin.x+total_w, origin.y+total_h}, to_u32(Col::bg));
-    dl->AddRect(origin, {origin.x+total_w, origin.y+total_h}, to_u32(Col::line));
+    dl->AddRectFilled(origin, {origin.x+total_w, origin.y+total_h}, kit::color::floor);
+    dl->AddRect(origin, {origin.x+total_w, origin.y+total_h}, kit::color::line);
 
     // ── Fps + frame snap helper ───────────────────────────────────────────────
     // Frame-grid invariant: snap every clip edge / in_point / keyframe / marker /
@@ -866,32 +878,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
     // the mouse / pixels.
     const float LOOP_STRIP_H = 12.f;
     dl->AddRectFilled({origin.x, ruler_y},
-        {origin.x+total_w, ruler_y+TL_RULER_H}, to_u32(Col::bg_soft));
+        {origin.x+total_w, ruler_y+TL_RULER_H}, kit::color::raised);
     dl->AddLine({origin.x, ruler_y+TL_RULER_H},
-        {origin.x+total_w, ruler_y+TL_RULER_H}, to_u32(Col::line));
-
-    // Snap toggle button in label column of ruler
-    {
-        const char* lbl = s_snap_enabled ? "⊿ Snap" : "  Snap";
-        ImVec2 btn_min = {origin.x + 4.f, ruler_y + 2.f};
-        ImVec2 btn_max = {origin.x + TL_LABEL_W - 4.f, ruler_y + TL_RULER_H - 2.f};
-        bool hov = mouse.x >= btn_min.x && mouse.x <= btn_max.x &&
-                   mouse.y >= btn_min.y && mouse.y <= btn_max.y;
-        ImU32 btn_col = s_snap_enabled
-            ? IM_COL32(120, 200, 255, hov ? 180 : 120)
-            : to_u32(hov ? Col::line_hover : Col::line);
-        dl->AddRectFilled(btn_min, btn_max, IM_COL32(0,0,0,0));
-        dl->AddRect(btn_min, btn_max, btn_col, 3.f);
-        ImU32 txt_col = s_snap_enabled
-            ? IM_COL32(120, 200, 255, 255)
-            : to_u32(Col::muted);
-        float tw = ImGui::CalcTextSize(lbl).x;
-        float th = ImGui::CalcTextSize(lbl).y;
-        dl->AddText({btn_min.x + ((btn_max.x-btn_min.x)-tw)*0.5f,
-                     btn_min.y + ((btn_max.y-btn_min.y)-th)*0.5f}, txt_col, lbl);
-        if (hov && (!tl_any_popup && ImGui::IsMouseClicked(0)))
-            s_snap_enabled = !s_snap_enabled;
-    }
+        {origin.x+total_w, ruler_y+TL_RULER_H}, kit::color::line);
 
     // Tick ladder derived from the project frame grid: every tick at every
     // zoom sits on a frame boundary, and majors are always labeled as time —
@@ -961,26 +950,26 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         float tk = ruler_y + LOOP_STRIP_H;
         if (is_major) {
             dl->AddLine({px, tk + 1.f}, {px, ruler_y + TL_RULER_H},
-                        to_u32(Col::muted));
+                        kit::color::line_strong);
             char tbuf[16];
             snprintf(tbuf, sizeof(tbuf), "%s", fmt_time_short(t).c_str());
-            float tw = ImGui::CalcTextSize(tbuf).x;
+            float tw = kit::text_width(kit::Text::NumSmall, tbuf);
             float lx = px - tw * 0.5f;
             if (lx >= origin.x + TL_LABEL_W + 2.f && lx + tw <= origin.x + total_w - 2.f)
-                dl->AddText({lx, tk}, to_u32(Col::muted), tbuf);
+                kit::draw_text(dl, kit::Text::NumSmall, {lx, tk}, {lx + tw + 1.f, tk + 13.f}, kit::color::text_3, tbuf);
         } else {
             // Frame ticks: emphasize every 5th frame so groups read at a
             // glance; label frames as +offsets under their second when wide.
             bool emph = frame_grid && frame_step == 1 && (sub % 5 == 0);
             dl->AddLine({px, tk + (emph ? 3.f : 6.f)}, {px, ruler_y + TL_RULER_H},
-                        to_u32(emph ? Col::muted : Col::dim));
+                        emph ? kit::color::line_strong : kit::color::line);
             if (label_frames) {
                 char fbuf[12];
                 snprintf(fbuf, sizeof(fbuf), "+%d", sub * frame_step);
-                float tw = ImGui::CalcTextSize(fbuf).x;
+                float tw = kit::text_width(kit::Text::NumSmall, fbuf);
                 float lx = px - tw * 0.5f;
                 if (lx >= origin.x + TL_LABEL_W + 2.f && lx + tw <= origin.x + total_w - 2.f)
-                    dl->AddText({lx, tk}, to_u32(Col::dim), fbuf);
+                    kit::draw_text(dl, kit::Text::NumSmall, {lx, tk}, {lx + tw + 1.f, tk + 13.f}, kit::color::text_off, fbuf);
             }
         }
     }
@@ -1064,17 +1053,17 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         // Persistent loop-lane background so the grab strip is discoverable as a
         // distinct bar even when no region is set (lighter when hovered).
         dl->AddRectFilled({clip_l, ruler_y}, {clip_r, ruler_y + LOOP_STRIP_H},
-                          IM_COL32(255, 255, 255, in_strip ? 16 : 9));
+                          kit::fade(kit::hex(0xFFFFFF), (in_strip ? 16 : 9) / 255.f));
         dl->AddLine({clip_l, ruler_y + LOOP_STRIP_H}, {clip_r, ruler_y + LOOP_STRIP_H},
-                    IM_COL32(255, 255, 255, 16));
+                    kit::hex(0xFFFFFF, 0.06f));
 
         // Draw region tint + brace (recompute from current state).
         float lo, hi; bool region = loop_region(state, lo, hi);
         if (region || s_loop_drag != 0) {
             float bx0 = fmaxf(t_to_x(lo), clip_l), bx1 = fminf(t_to_x(hi), clip_r);
-            ImU32 tint = state.loop_play ? IM_COL32(90,210,150,28) : IM_COL32(150,150,170,16);
+            ImU32 tint = state.loop_play ? kit::fade(kit::color::accent, 0.07f) : kit::fade(kit::color::text_2, 0.04f);
             if (bx1 > bx0) dl->AddRectFilled({bx0, ruler_y + LOOP_STRIP_H}, {bx1, origin.y + total_h}, tint);
-            ImU32 bc = state.loop_play ? IM_COL32(90,220,150,255) : IM_COL32(180,180,200,220);
+            ImU32 bc = state.loop_play ? kit::color::accent_line : kit::color::text_off;
             if (bx1 > bx0) dl->AddRectFilled({bx0, ruler_y + 1.f}, {bx1, ruler_y + LOOP_STRIP_H - 1.f}, bc);
             float exin = t_to_x(lo), exout = t_to_x(hi);
             if (exin  >= clip_l && exin  <= clip_r) dl->AddRectFilled({exin, ruler_y},     {exin+2.f, ruler_y + TL_RULER_H}, bc);
@@ -1112,7 +1101,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
 
             // Flag tab + downward notch at the exact time.
             const char* lbl = m.label.empty() ? "\xe2\x80\xa2" : m.label.c_str();
-            float tw  = ImGui::CalcTextSize(lbl).x;
+            float tw  = kit::text_width(kit::Text::Caption, lbl);
             float tabw = tw + 8.f;
             ImVec2 a = {px, band_y0}, b = {px + tabw, band_y1 - 1.f};
             bool over = mouse.x >= px - 4.f && mouse.x <= b.x &&
@@ -1123,7 +1112,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             dl->AddTriangleFilled({px, band_y1}, {px + 5.f, band_y1 - 5.f},
                                   {px + 5.f, band_y1}, fill);
             if (g_tl.marker_rename != mi)
-                dl->AddText({px + 4.f, band_y0 + 1.f}, IM_COL32(18,18,22,255), lbl);
+                kit::draw_text(dl, kit::Text::Caption, {px + 4.f, band_y0}, {px + tabw, band_y1 - 1.f}, kit::color::floor, lbl);
         }
 
         // Interaction (uses the topmost hovered flag).
@@ -1178,19 +1167,14 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {4.f, 2.f});
             ImGui::SetCursorScreenPos({bx, band_y0 + 1.f});
             ImGui::SetNextItemWidth(bw);
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, Col::bg_soft);
-            ImGui::PushStyleColor(ImGuiCol_Border,  Col::fg);
             if (g_tl.marker_rename_focus) { ImGui::SetKeyboardFocusHere(); g_tl.marker_rename_focus = false; }
-            bool done = ImGui::InputText("##mk_rename", g_tl.marker_rename_buf,
-                                         sizeof(g_tl.marker_rename_buf),
-                                         ImGuiInputTextFlags_EnterReturnsTrue);
+            bool done = kit::input_text("##mk_rename", g_tl.marker_rename_buf, sizeof(g_tl.marker_rename_buf), ImGuiInputTextFlags_EnterReturnsTrue);
             if (done || (ImGui::IsItemDeactivated() && !ImGui::IsKeyPressed(ImGuiKey_Escape))) {
                 m.label = g_tl.marker_rename_buf;
                 history_push(state, "Rename marker");
                 g_tl.marker_rename = -1;
             }
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) g_tl.marker_rename = -1;
-            ImGui::PopStyleColor(2);
             ImGui::PopStyleVar();
         }
 
@@ -1445,9 +1429,16 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         float el = (float)(ImGui::GetTime() - c.glow_start);
         if (el >= NEW_GLOW_DUR) return;
         float a = 1.f - el / NEW_GLOW_DUR; a *= a;                 // ease-out
-        dl->AddRectFilled({gx0, gy0}, {gx1, gy1}, IM_COL32(150, 220, 255, (int)(55.f * a)), 2.f);
+        dl->AddRectFilled({gx0, gy0}, {gx1, gy1}, kit::fade(kit::color::accent, (55.f * a) / 255.f), 2.f);
         dl->AddRect({gx0 - 1.f, gy0 - 1.f}, {gx1 + 1.f, gy1 + 1.f},
-                    IM_COL32(175, 228, 255, (int)(210.f * a)), 3.f, 0, 2.f);
+                    kit::fade(kit::color::accent, (210.f * a) / 255.f), 3.f, 0, 2.f);
+    };
+
+    // Clips selected from outside the timeline (agent, inspector) set only the
+    // single selection.
+    auto is_selected = [&](int ti, int ci) {
+        return state.clip_selection.empty() ? state.selected_track == ti && state.selected_clip == ci
+                                            : state.clip_selection.count({ti, ci}) > 0;
     };
 
     for (int ti = 0; ti < (int)state.tracks.size(); ++ti) {
@@ -1463,9 +1454,11 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                        mouse.y < fminf(row_br.y, track_area_bot);
         if (row_hov) s_tl_hover_track = ti;
 
-        dl->AddRectFilled(row_tl, row_br,
-            to_u32(row_hov ? Col::bg_soft_hov : Col::bg_soft));
-        dl->AddLine({origin.x, row_br.y}, {origin.x+total_w, row_br.y}, to_u32(Col::line));
+        // Lanes are strips of tone with a 2 px gap; no rules between them.
+        dl->AddRectFilled({origin.x + TL_LABEL_W, row_tl.y + 1.f}, {row_br.x, row_br.y - 1.f},
+                          kit::fade(kit::color::raised, row_hov ? 0.9f : 0.6f));
+        dl->AddRectFilled({origin.x, row_tl.y + 1.f}, {origin.x + TL_LABEL_W - 2.f, row_br.y - 1.f},
+                          state.selected_track == ti ? kit::color::hover : kit::fade(kit::color::raised, row_hov ? 0.9f : 0.6f));
 
         // FX preset drag-drop target on the clip area of this row.
         // Clamp to track_area_bot so the button doesn't overlap (and swallow
@@ -1567,7 +1560,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     state.selected_track = ti;
                     s_drop_flash_track = ti;
                     s_drop_flash_t     = 0.6f;
-                    history_push(state, std::string("Drop FX: ") + fx_type_name(ft));
+                    history_push(state, std::string("Drop FX: ") + fx_type_display(ft));
                 }
                 // Audio FX card → Effect clip carrying the audio_fx flag, welded
                 // to the audio (or video) host under the drop via couple_fx_now.
@@ -1589,7 +1582,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     state.selected_clip  = couple_fx_now(state, ti, (int)state.tracks[ti].clips.size() - 1, drop_t);
                     state.selected_track = ti;
                     s_drop_flash_track = ti; s_drop_flash_t = 0.6f;
-                    history_push(state, std::string("Drop audio FX: ") + fx_type_name(ft));
+                    history_push(state, std::string("Drop audio FX: ") + fx_type_display(ft));
                 }
                 // Custom (runtime) FX card → a per-clip property, so it applies to
                 // the clip under the drop point rather than spawning a brick.
@@ -1694,8 +1687,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 }
                 }   // end exclusive-lyrics-track else
                 // Highlight the row while dragging over it
-                dl->AddRectFilled(drop_tl, drop_br, IM_COL32(180,130,255,40));
-                dl->AddRect(drop_tl, drop_br, IM_COL32(180,130,255,180), 2.f);
+                dl->AddRectFilled(drop_tl, drop_br, kit::fade(kit::color::accent, 0.16f));
+                dl->AddRect(drop_tl, drop_br, kit::fade(kit::color::accent, 0.71f), 2.f);
                 ImGui::EndDragDropTarget();
             }
             }
@@ -1706,9 +1699,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             float alpha = s_drop_flash_t / 0.6f;  // 1→0 linear fade
             // Pulse: quick bright flash then fade
             float pulse = alpha > 0.7f ? (1.f - alpha) / 0.3f : 1.f;
-            ImU32 flash_col = IM_COL32(120, 200, 255, (int)(pulse * alpha * 120));
+            ImU32 flash_col = kit::fade(kit::color::accent, (pulse * alpha * 120) / 255.f);
             dl->AddRectFilled(row_tl, row_br, flash_col, 2.f);
-            dl->AddRect(row_tl, row_br, IM_COL32(120, 200, 255, (int)(alpha * 200)), 2.f);
+            dl->AddRect(row_tl, row_br, kit::fade(kit::color::accent, (alpha * 200) / 255.f), 2.f);
         }
 
         // Cross-track drag ghost — show target landing zone
@@ -1721,26 +1714,23 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             float gx1 = fminf(origin.x+total_w,     origin.x+TL_LABEL_W+gc.end*zoom-scroll);
             float gy0 = track_y+3.f, gy1 = track_y+TL_TRACK_H-3.f;
             if (gx1 > gx0) {
-                dl->AddRectFilled({gx0,gy0},{gx1,gy1}, IM_COL32(255,255,255,35), 2.f);
-                dl->AddRect({gx0,gy0},{gx1,gy1}, IM_COL32(255,255,255,160), 2.f, 0, 1.5f);
+                dl->AddRectFilled({gx0,gy0},{gx1,gy1}, kit::hex(0xFFFFFF, 0.14f), 2.f);
+                dl->AddRect({gx0,gy0},{gx1,gy1}, kit::hex(0xFFFFFF, 0.63f), 2.f, 0, 1.5f);
             }
         }
 
         // Track label — single click selects, double-click renames
         bool track_sel = state.selected_track == ti;
         bool in_label = mouse_in_track_band &&
-                        mouse.x >= origin.x+2.f && mouse.x < origin.x+TL_LABEL_W-54.f &&
+                        mouse.x >= origin.x+2.f && mouse.x < origin.x+TL_LABEL_W-72.f &&
                         mouse.y >= track_y && mouse.y < track_y+TL_TRACK_H;
 
         if (s_rename_track == ti) {
             // Inline rename field
             ImGui::SetCursorScreenPos({origin.x+4.f, track_y+(TL_TRACK_H-18.f)*0.5f});
             ImGui::SetNextItemWidth(TL_LABEL_W - 26.f);
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, Col::bg_soft);
-            ImGui::PushStyleColor(ImGuiCol_Border,  Col::fg);
             if (s_rename_focus) { ImGui::SetKeyboardFocusHere(); s_rename_focus = false; }
-            bool committed = ImGui::InputText("##rename", s_rename_buf, sizeof(s_rename_buf),
-                ImGuiInputTextFlags_EnterReturnsTrue);
+            bool committed = kit::input_text("##rename", s_rename_buf, sizeof(s_rename_buf), ImGuiInputTextFlags_EnterReturnsTrue);
             if (committed || (ImGui::IsItemDeactivated() && !ImGui::IsKeyPressed(ImGuiKey_Escape))) {
                 std::string newname(s_rename_buf);
                 if (!newname.empty() && newname != track.name) {
@@ -1750,7 +1740,6 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 s_rename_track = -1;
             }
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) s_rename_track = -1;
-            ImGui::PopStyleColor(2);
         } else {
             // Group hue: stable per head name — the folder row and its members
             // share the tint so the family reads at a glance.
@@ -1761,7 +1750,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                                 110 + ((h >> 14) & 0x7F), 255);
             };
             int   head_of = is_head ? -1 : group_head_of(state, ti);
-            float name_x  = origin.x + 8.f;
+            float name_x  = origin.x + 12.f;
             if (is_head) {
                 ImU32 gc = group_hue(track.name);
                 // Folder row wash + accent stripe.
@@ -1770,14 +1759,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                                   (gc & 0x00FFFFFFu) | ((ImU32)34 << IM_COL32_A_SHIFT));
                 dl->AddRectFilled({origin.x, track_y+2.f},
                                   {origin.x+3.f, track_y+TL_TRACK_H-2.f}, gc);
-                // Chevron: ▼ expanded / ▶ collapsed — click toggles.
-                float cxx = origin.x + 12.f, cyy = track_y + TL_TRACK_H * 0.5f;
-                ImU32 cc = to_u32(Col::fg);
-                if (track.group_collapsed) {
-                    dl->AddTriangleFilled({cxx-3.f,cyy-5.f},{cxx-3.f,cyy+5.f},{cxx+4.f,cyy}, cc);
-                } else {
-                    dl->AddTriangleFilled({cxx-5.f,cyy-3.f},{cxx+5.f,cyy-3.f},{cxx,cyy+4.f}, cc);
-                }
+                float cxx = origin.x + 13.f, cyy = track_y + TL_TRACK_H * 0.5f;
+                kit::draw_icon(dl, track.group_collapsed ? ico::caret_right : ico::caret_down, {cxx, cyy}, 14.f, kit::color::text_2);
                 bool chev_hov = mouse_in_track_band &&
                                 fabsf(mouse.x - cxx) < 9.f && fabsf(mouse.y - cyy) < 9.f;
                 if (chev_hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -1798,27 +1781,11 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 // survives reload — managed isn't serialized).
                 dl->AddRectFilled({origin.x, track_y+2.f},
                                   {origin.x+3.f, track_y+TL_TRACK_H-2.f},
-                                  to_u32(Col::clip_lyrics));
+                                  kit::color::clip_lyrics);
             }
-            // Truncate with ellipsis if the name would overflow into the
-            // icon buttons (lock at TL_LABEL_W-45, then mute, eye).
-            float max_w = TL_LABEL_W - (name_x - origin.x) - 54.f;
-            std::string label = track.name;
-            if (ImGui::CalcTextSize(label.c_str()).x > max_w) {
-                const char* ell = "\xE2\x80\xA6";  // U+2026
-                float ell_w = ImGui::CalcTextSize(ell).x;
-                while (!label.empty() &&
-                       ImGui::CalcTextSize(label.c_str()).x + ell_w > max_w) {
-                    // pop one UTF-8 code point off the end
-                    size_t n = label.size();
-                    while (n > 0 && (label[n-1] & 0xC0) == 0x80) --n;
-                    if (n > 0) --n;
-                    label.resize(n);
-                }
-                label += ell;
-            }
-            dl->AddText({name_x, track_y+(TL_TRACK_H-13.f)*0.5f},
-                to_u32(track_sel ? Col::fg : Col::muted), label.c_str());
+            // Stops short of the icon buttons (lock at TL_LABEL_W-60, then mute, eye).
+            kit::draw_text(dl, kit::Text::Label, {name_x, track_y}, {origin.x + TL_LABEL_W - 72.f, track_y + TL_TRACK_H},
+                           track_sel ? kit::color::text : kit::color::text_2, track.name);
             // Folder rows: the chevron zone owns its clicks, and the row is not
             // label-draggable (dragging the head alone would strand its members
             // — reorder groups by moving the member tracks for now).
@@ -1845,16 +1812,11 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         // Track icon buttons — lock · mute · eye — right side of label
         float btn_y  = track_y + TL_TRACK_H * 0.5f;
         // Eye button
-        ImVec2 eye_c = {origin.x + TL_LABEL_W - 13.f, btn_y};
+        ImVec2 eye_c = {origin.x + TL_LABEL_W - 16.f, btn_y};
         {
             bool hov = mouse_in_track_band && fabsf(mouse.x-eye_c.x)<8.f && fabsf(mouse.y-eye_c.y)<8.f;
-            ImU32 ecol = to_u32(track.visible ? Col::fg : Col::dim);
-            dl->AddCircle(eye_c, 4.5f, ecol, 12, 1.2f);
-            dl->AddCircleFilled(eye_c, 1.8f, ecol);
-            if (!track.visible) {  // strike-through when hidden
-                dl->AddLine({eye_c.x-5.f, eye_c.y-4.f}, {eye_c.x+5.f, eye_c.y+4.f},
-                            to_u32(Col::dim), 1.5f);
-            }
+            track_icon(dl, track.visible ? ico::eye : ico::eye_slash, eye_c, hov, !track.visible, kit::color::warn,
+                       track.visible ? "Hide track" : "Show track");
             if (hov && (!tl_any_popup && ImGui::IsMouseClicked(0))) {
                 track.visible = !track.visible;
                 if (is_head)   // folder: fan out to every member
@@ -1865,18 +1827,11 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             }
         }
         // Lock button (padlock icon)
-        ImVec2 lock_c = {origin.x + TL_LABEL_W - 45.f, btn_y};
+        ImVec2 lock_c = {origin.x + TL_LABEL_W - 60.f, btn_y};
         {
             bool hov  = mouse_in_track_band && fabsf(mouse.x-lock_c.x)<8.f && fabsf(mouse.y-lock_c.y)<8.f;
-            ImU32 lc  = track.locked ? IM_COL32(255,200,60,240) : to_u32(Col::dim);
-            // Shackle arc
-            dl->AddRect({lock_c.x-3.f, lock_c.y-1.f}, {lock_c.x+3.f, lock_c.y+4.f}, lc, 1.f, 0, 1.2f);
-            if (track.locked)  // closed shackle
-                dl->AddRect({lock_c.x-3.f, lock_c.y-4.f}, {lock_c.x+3.f, lock_c.y}, lc, 2.f,
-                    ImDrawFlags_RoundCornersTop, 1.2f);
-            else               // open shackle — right side lifted
-                dl->AddBezierQuadratic({lock_c.x-3.f, lock_c.y-1.f},
-                    {lock_c.x-3.f, lock_c.y-5.f}, {lock_c.x+3.f, lock_c.y-5.f}, lc, 1.2f);
+            track_icon(dl, track.locked ? ico::lock_simple : ico::lock_simple_open, lock_c, hov, track.locked, kit::color::warn,
+                       track.locked ? "Unlock track" : "Lock track");
             if (hov && (!tl_any_popup && ImGui::IsMouseClicked(0))) {
                 track.locked = !track.locked;
                 if (is_head)
@@ -1887,21 +1842,11 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             }
         }
         // Mute button (speaker icon)
-        ImVec2 mut_c = {origin.x + TL_LABEL_W - 29.f, btn_y};
+        ImVec2 mut_c = {origin.x + TL_LABEL_W - 38.f, btn_y};
         {
             bool hov = mouse_in_track_band && fabsf(mouse.x-mut_c.x)<8.f && fabsf(mouse.y-mut_c.y)<8.f;
-            ImU32 mcol = track.muted ? IM_COL32(255,80,80,230) : to_u32(Col::dim);
-            // Simple speaker: small filled rect + triangle
-            dl->AddRectFilled({mut_c.x-4.f, mut_c.y-2.5f}, {mut_c.x-1.f, mut_c.y+2.5f}, mcol);
-            dl->AddTriangleFilled({mut_c.x-1.f, mut_c.y-4.f},
-                                  {mut_c.x-1.f, mut_c.y+4.f},
-                                  {mut_c.x+4.f, mut_c.y}, mcol);
-            if (track.muted) {  // X lines when muted
-                dl->AddLine({mut_c.x+2.f, mut_c.y-3.f}, {mut_c.x+6.f, mut_c.y+3.f},
-                            IM_COL32(255,80,80,230), 1.5f);
-                dl->AddLine({mut_c.x+6.f, mut_c.y-3.f}, {mut_c.x+2.f, mut_c.y+3.f},
-                            IM_COL32(255,80,80,230), 1.5f);
-            }
+            track_icon(dl, track.muted ? ico::speaker_slash : ico::speaker_high, mut_c, hov, track.muted, kit::color::danger,
+                       track.muted ? "Unmute track" : "Mute track");
             if (hov && (!tl_any_popup && ImGui::IsMouseClicked(0))) {
                 track.muted = !track.muted;
                 if (is_head)
@@ -1912,8 +1857,6 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             }
         }
 
-        dl->AddLine({origin.x+TL_LABEL_W, track_y},
-                    {origin.x+TL_LABEL_W, track_y+TL_TRACK_H}, to_u32(Col::line));
 
         // Right-click track label
         if ((!tl_any_popup && ImGui::IsMouseClicked(1)) && mouse_in_track_band &&
@@ -1941,9 +1884,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         mx0 = fmaxf(mx0, origin.x + TL_LABEL_W);
                         mx1 = fminf(mx1, origin.x + total_w);
                         if (mx1 <= mx0) continue;
-                        ImVec4 bc = clip_type_badge_color(mc.clip_type);
-                        dl->AddRectFilled({mx0, by0}, {mx1, by1},
-                            IM_COL32((int)(bc.x*255), (int)(bc.y*255), (int)(bc.z*255), 210), 1.f);
+                        dl->AddRectFilled({mx0, by0}, {mx1, by1}, clip_type_color(mc.clip_type), 1.f);
                     }
                 }
             }
@@ -1976,9 +1917,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 float tx0 = origin.x + TL_LABEL_W + clip.start * zoom - scroll;
                 float tx1 = origin.x + TL_LABEL_W + clip.end   * zoom - scroll;
                 if (fabsf(tx0 - vis_x0) < 0.5f)
-                    dl->AddRectFilled({vis_x0,cy0},{vis_x0+ew,cy1},to_u32(Col::muted),1.f);
+                    dl->AddRectFilled({vis_x0,cy0},{vis_x0+ew,cy1},kit::color::text_2,1.f);
                 if (fabsf(tx1 - vis_x1) < 0.5f)
-                    dl->AddRectFilled({vis_x1-ew,cy0},{vis_x1,cy1},to_u32(Col::muted),1.f);
+                    dl->AddRectFilled({vis_x1-ew,cy0},{vis_x1,cy1},kit::color::text_2,1.f);
             }
             // Resize cursor
             {
@@ -2002,7 +1943,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 // (4px grey floating mid-clip was invisible on busy video).
                 float lane_b = cy1 - 2.f, lane_t = fmaxf(cy0 + 2.f, cy1 - 13.f);
                 dl->AddRectFilled({vis_x0, lane_t}, {vis_x1, lane_b},
-                                  IM_COL32(8, 8, 12, 170), 3.f);
+                                  kit::fade(kit::color::floor, 0.67f), 3.f);
                 float kf_mid_y = (lane_t + lane_b) * 0.5f;
 
                 // Group by actual timestamp (the PropTrack::set tolerance),
@@ -2047,22 +1988,22 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                                    fabsf(mouse.y - kf_mid_y) < d + 3.f;
                     // Singles stay white; super diamonds are blue so a merged
                     // pose reads at a glance. Selection gold wins over both.
-                    ImU32 kc = (kf_sel || dragging_this) ? IM_COL32(255,200,60,255)
-                             : hovered ? (super ? IM_COL32(170,220,255,255)
-                                               : IM_COL32(255,235,160,230))
-                                       : (super ? IM_COL32(110,190,255,255)
-                                               : IM_COL32(235,235,235,255));
+                    ImU32 kc = (kf_sel || dragging_this) ? kit::color::warn
+                             : hovered ? (super ? kit::color::accent
+                                               : kit::fade(kit::color::warn, 0.90f))
+                                       : (super ? kit::color::accent
+                                               : kit::color::text);
                     auto diamond = [&](float cx, float cy, float r, ImU32 fill) {
                         dl->AddQuadFilled({cx, cy-r}, {cx+r, cy},
                                           {cx, cy+r}, {cx-r, cy}, fill);
                         dl->AddQuad({cx, cy-r}, {cx+r, cy},
                                     {cx, cy+r}, {cx-r, cy},
-                                    IM_COL32(0, 0, 0, 200), 1.f);
+                                    kit::hex(0x000000, 0.78f), 1.f);
                     };
                     // Super diamonds get a dimmer echo peeking out behind —
                     // same stacked-layers language as the MultiFX brick.
                     if (super) diamond(kx + 3.f, kf_mid_y, d - 1.f,
-                                       IM_COL32(55, 110, 185, 255));
+                                       kit::color::accent);
                     diamond(kx, kf_mid_y, d, kc);
 
                     if (hovered) {
@@ -2192,7 +2133,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                                 float pr = 9.f * (1.f + 0.1f * sinf((float)now * 9.f));
                                 dl->PathArcTo({tx, kf_mid_y}, pr, -IM_PI * 0.5f,
                                               -IM_PI * 0.5f + prog * 2.f * IM_PI, 24);
-                                dl->PathStroke(IM_COL32(110,190,255,230), 0, 2.f);
+                                dl->PathStroke(kit::fade(kit::color::accent, 0.90f), 0, 2.f);
                             }
                         } else {
                             s_kf_drag.weld_target = -1.f;
@@ -2265,7 +2206,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         float fr = 7.f + el * 34.f;
                         int   fa = (int)(220.f * (1.f - el / 0.45f));
                         dl->AddCircle({fx, kf_mid_y}, fr,
-                                      IM_COL32(140, 200, 255, fa), 20, 2.f);
+                                      kit::fade(kit::color::accent, (fa) / 255.f), 20, 2.f);
                     }
                 }
             }
@@ -2432,154 +2373,53 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             float vis_x0 = fmaxf(cx0, origin.x+TL_LABEL_W);
             float vis_x1 = fminf(cx1, origin.x+total_w);
             float cy0 = track_y+3.f, cy1 = track_y+TL_TRACK_H-3.f;
-            bool sel = state.clip_selection.count({ti, ci}) > 0;
+            bool sel = is_selected(ti, ci);
 
             if (clip.clip_type == ClipType::Video) {
                 // Ensure proxy is queued for any video clip visible on the timeline,
                 // including ones added programmatically via IPC (not just drag-dropped).
                 if (!clip.text.empty()) proxy_start(clip.text);
-                // Film strip: dark body normally; inverted bright-purple when selected
-                ImU32 film_bg  = sel ? IM_COL32(160,  80, 255, 255) : IM_COL32(28, 28, 38, 255);
-                ImU32 film_bdr = sel ? IM_COL32(200, 140, 255, 255) : IM_COL32(60, 60, 80, 255);
-                ImU32 perf_col = sel ? IM_COL32( 90,  30, 160, 255) : IM_COL32(55, 55, 70, 255);
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, film_bg, 2.f);
-                // Perforation strip top + bottom (always shown, color varies)
-                dl->PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                float ph = 4.f, pw = 3.f, pgap = 8.f;
-                for (float px2 = vis_x0+4.f; px2+pw < vis_x1; px2 += pgap) {
-                    dl->AddRectFilled({px2,cy0+2.f},{px2+pw,cy0+2.f+ph}, perf_col, 1.f);
-                    dl->AddRectFilled({px2,cy1-2.f-ph},{px2+pw,cy1-2.f}, perf_col, 1.f);
-                }
-                dl->PopClipRect();
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, film_bdr, 2.f);
-                ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                std::string fname_s = clip.text.empty() ? "Video"
-                    : fs::path(clip.text).filename().string();
-                const char* fname = fname_s.c_str();
-                ImU32 ftcol = sel ? IM_COL32(20, 8, 40, 255) : IM_COL32(200, 200, 220, 255);
-                dl->AddText({vis_x0+4.f, cy0+(cy1-cy0-13.f)*0.5f}, ftcol, fname);
-                ImGui::PopClipRect();
+                std::string fname_s = clip.text.empty() ? "Video" : fs::path(clip.text).filename().string();
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, is_image_path(clip.text) ? kit::color::clip_image : kit::color::clip_video,
+                           sel, fname_s.c_str(), is_image_path(clip.text) ? ico::image : ico::film_strip);
                 // Proxy progress bar — shown while transcoding, absent once ready.
                 // Shared bar style (blue accent flags it as a background transcode,
                 // distinct from the orange AI jobs); Queued shows an idle sweep.
                 if (!clip.text.empty()) {
                     auto pst = proxy_job_status(clip.text);
                     const float bar_h = 3.f;
-                    const ImU32 pacc = IM_COL32(100, 210, 255, 255);
                     if (pst.state == ProxyJobStatus::State::Generating)
-                        ui_progress_bar(dl, vis_x0, cy1-bar_h, vis_x1-vis_x0, pst.progress, pacc, bar_h);
+                        kit::progress(dl, {vis_x0, cy1-bar_h}, vis_x1-vis_x0, pst.progress, kit::color::accent, bar_h);
                     else if (pst.state == ProxyJobStatus::State::Queued)
-                        ui_progress_bar(dl, vis_x0, cy1-bar_h, vis_x1-vis_x0, -1.f, pacc, bar_h);
+                        kit::progress(dl, {vis_x0, cy1-bar_h}, vis_x1-vis_x0, -1.f, kit::color::accent, bar_h);
                 }
             } else if (clip.clip_type == ClipType::Background) {
-                // Background brick: deep purple gradient with shimmer lines
-                ImU32 bg_fill   = sel ? IM_COL32(210,90,200,255) : IM_COL32(80,20,90,255);
-                ImU32 bg_border = sel ? IM_COL32(255,160,255,255) : IM_COL32(180,60,160,200);
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, bg_fill, 2.f);
-                // Shimmer diagonal lines for "animated" feel
-                dl->PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                float bh = cy1-cy0;
-                for (float ox = vis_x0-bh; ox < vis_x1+bh; ox += 12.f)
-                    dl->AddLine({ox,cy0},{ox+bh,cy1}, IM_COL32(255,120,255, sel?60:30), 1.f);
-                dl->PopClipRect();
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, bg_border, 2.f, 0, 1.5f);
-                // Label: preset id or "BG"
-                ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                const char* lbl = clip.text.empty() ? "BG" : clip.text.c_str();
-                dl->AddText({vis_x0+4.f, cy0+(cy1-cy0-13.f)*0.5f},
-                    sel ? IM_COL32(40,0,40,255) : IM_COL32(220,150,220,255), lbl);
-                ImGui::PopClipRect();
+                const BgPreset* pr = bg_preset_by_id(clip.text.c_str());
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, kit::color::clip_background, sel, pr ? pr->label : "Backdrop", ico::gradient);
             } else if (clip.clip_type == ClipType::Shape) {
-                // Shape brick: magenta with a \xe2\x97\x86 icon + preset/freehand
-                // label + duration. Distinct from the Background purple so the
-                // two content layers read apart at a glance.
-                ImU32 sh_fill   = sel ? IM_COL32(200,110,235,255) : IM_COL32( 70, 25, 90,255);
-                ImU32 sh_border = sel ? IM_COL32(235,170,255,255) : IM_COL32(170, 80,210,200);
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, sh_fill, 2.f);
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, sh_border, 2.f, 0, 1.5f);
-                ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                {
-                    const char* icon = "\xe2\x97\x86";  // \xe2\x97\x86 U+25C6
-                    const char* name = clip.text.empty() ? "Freehand" : clip.text.c_str();
-                    char lbl[80];
-                    float dur = clip.end - clip.start;
-                    snprintf(lbl, sizeof(lbl), "%s %s  %.1fs", icon, name, dur);
-                    ImU32 ltcol = sel ? IM_COL32(30,0,40,255) : IM_COL32(225,180,235,255);
-                    dl->AddText({vis_x0+4.f, cy0+(cy1-cy0-13.f)*0.5f}, ltcol, lbl);
-                }
-                ImGui::PopClipRect();
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, kit::color::clip_shape, sel,
+                           clip.text.empty() ? "Drawing" : clip.text.c_str(), ico::shapes);
             } else if (clip.clip_type == ClipType::Script) {
-                // Script brick: copper-orange with a JS filename + duration label.
-                ImU32 sc_fill   = sel ? IM_COL32(230,140, 40,255) : IM_COL32( 90, 50, 15,255);
-                ImU32 sc_border = sel ? IM_COL32(255,200,130,255) : IM_COL32(220,140, 60,200);
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, sc_fill, 2.f);
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, sc_border, 2.f, 0, 1.5f);
-                ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                {
-                    std::string sc_fname = clip.script_path.empty() ? "Script"
-                        : fs::path(clip.script_path).filename().string();
-                    char lbl[256];
-                    float dur = clip.end - clip.start;
-                    snprintf(lbl, sizeof(lbl), "JS %s  %.1fs", sc_fname.c_str(), dur);
-                    ImU32 ltcol = sel ? IM_COL32(40,20,0,255) : IM_COL32(255,210,150,255);
-                    dl->AddText({vis_x0+4.f, cy0+(cy1-cy0-13.f)*0.5f}, ltcol, lbl);
-                }
-                ImGui::PopClipRect();
+                std::string sname = clip.script_path.empty() ? "Script" : fs::path(clip.script_path).stem().string();
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, kit::color::clip_lyrics, sel, sname.c_str(), ico::code);
             } else if (clip.clip_type == ClipType::BodyFX) {
-                // Solid BodyFX brick: teal/cyan accent
-                ImU32 bfx_fill   = sel ? IM_COL32( 20,180,160,255) : IM_COL32(10, 80, 75, 255);
-                ImU32 bfx_border = sel ? IM_COL32( 80,255,220,255) : IM_COL32(30,160,130,200);
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, bfx_fill, 2.f);
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, bfx_border, 2.f, 0, 1.5f);
-                // Label: "BodyFX — EffectName"
-                ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                {
-                    const BodyFXInfo* info = body_fx_find_info(clip.body_fx_type);
-                    char lbl[64];
-                    snprintf(lbl, sizeof(lbl), "Body FX%s%s",
-                             info ? " \xe2\x80\x94 " : "", info ? info->name : "");
-                    ImU32 ltcol = sel ? IM_COL32(0,30,25,255) : IM_COL32(160,240,220,255);
-                    dl->AddText({vis_x0+4.f, cy0+(cy1-cy0-13.f)*0.5f}, ltcol, lbl);
-                }
-                ImGui::PopClipRect();
+                const BodyFXInfo* info = body_fx_find_info(clip.body_fx_type);
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, kit::color::clip_effect, sel, info ? info->name : "Body effect", ico::person_arms_spread);
             } else if (clip.clip_type == ClipType::VideoRecord) {
                 // Camera brick: slate at rest with an orange dot; pulses
                 // orange while recording. Shows the selected take number.
                 bool rec_live = vrecorder_is_target(ti, ci);
                 bool has_take = clip.rec_take_sel >= 0 &&
                                 clip.rec_take_sel < (int)clip.rec_takes.size();
-                ImU32 fill = rec_live ? IM_COL32(150, 60, 18, 255)
-                           : sel      ? IM_COL32(150, 130, 115, 255)
-                           : has_take ? IM_COL32( 50,  42,  38, 255)
-                                      : IM_COL32( 40,  34,  30, 255);
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, fill, 2.f);
-                ImU32 border;
-                if (rec_live) {
-                    float t  = (float)ImGui::GetTime();
-                    int   a  = (int)(170.f + 85.f * sinf(t * 6.f));
-                    border = IM_COL32(255, 140, 60, a);
-                } else {
-                    border = sel ? IM_COL32(235, 215, 205, 255)
-                                 : IM_COL32(110,  90,  75, 200);
-                }
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, border, 2.f, 0, rec_live ? 2.f : 1.f);
+                char lbl[48];
+                if (rec_live)      snprintf(lbl, sizeof(lbl), "Recording %d", vrecorder_take_count());
+                else if (has_take) snprintf(lbl, sizeof(lbl), "%s %d", clip.rec_photo ? "Photo" : "Take", clip.rec_take_sel + 1);
+                else               snprintf(lbl, sizeof(lbl), "%s", clip.rec_photo ? "Photo" : "Camera");
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, kit::color::clip_record, sel || rec_live, lbl,
+                           clip.rec_photo ? ico::camera : ico::video_camera);
                 ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
                 {
-                    float mid = (cy0 + cy1) * 0.5f;
-                    dl->AddCircleFilled({vis_x0 + 10.f, mid}, 3.5f,
-                        rec_live ? IM_COL32(255,160,80,255) : IM_COL32(235,90,40,220));
-                    // Photo-mode camera brick badges as IMG; video as CAM.
-                    const char* cam_tag = clip.rec_photo ? "IMG" : "CAM";
-                    char lbl[48];
-                    if (rec_live)
-                        snprintf(lbl, sizeof(lbl), "REC \xc2\xb7 %d", vrecorder_take_count());
-                    else if (has_take)
-                        snprintf(lbl, sizeof(lbl), "%s \xc2\xb7 take %d", cam_tag, clip.rec_take_sel + 1);
-                    else
-                        snprintf(lbl, sizeof(lbl), "%s", cam_tag);
-                    ImU32 tc = sel ? IM_COL32(30,22,18,255) : IM_COL32(235,210,195,230);
-                    dl->AddText({vis_x0 + 20.f, mid - 7.f}, tc, lbl);
-
+                    const float mid = (cy0 + cy1) * 0.5f;
                     // Face-filter landmark pass running on the selected take:
                     // show progress so the unfiltered playback in the
                     // meantime doesn't read as a broken filter.
@@ -2591,7 +2431,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                             snprintf(fb, sizeof(fb), "face \xc2\xb7 %d%%",
                                      (int)(fp * 100.f));
                             dl->AddText({vis_x0 + 20.f, mid + 8.f},
-                                        IM_COL32(255, 190, 120, 230), fb);
+                                        kit::color::text_2, fb);
                         }
                     }
 
@@ -2605,9 +2445,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                             float tx = cx0 + td * zoom;
                             if (tx > vis_x0 && tx < vis_x1) {
                                 dl->AddRectFilled({tx, cy0}, {vis_x1, cy1},
-                                                  IM_COL32(0, 0, 0, 110));
+                                                  kit::fade(kit::color::floor, 0.55f));
                                 dl->AddLine({tx, cy0}, {tx, cy1},
-                                            IM_COL32(235, 150, 80, 230), 2.f);
+                                            kit::color::text_2, 1.5f);
                             }
                         }
                     }
@@ -2619,22 +2459,12 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 bool rec_live = recorder_is_target(ti, ci);
                 bool has_take = clip.rec_take_sel >= 0 &&
                                 clip.rec_take_sel < (int)clip.rec_takes.size();
-                ImU32 fill = rec_live ? IM_COL32(140, 22, 26, 255)
-                           : sel      ? IM_COL32(135, 135, 175, 255)
-                           : has_take ? IM_COL32( 42,  42,  56, 255)
-                                      : IM_COL32( 33,  33,  45, 255);
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, fill, 2.f);
-                ImU32 border;
-                if (rec_live) {
-                    float t  = (float)ImGui::GetTime();
-                    int   a  = (int)(170.f + 85.f * sinf(t * 6.f));
-                    border = IM_COL32(255, 70, 70, a);
-                } else {
-                    border = sel ? IM_COL32(205, 205, 240, 255)
-                                 : IM_COL32( 80,  80, 105, 200);
-                }
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, border, 2.f, 0, rec_live ? 2.f : 1.f);
-
+                char lbl[48];
+                if (rec_live)                     snprintf(lbl, sizeof(lbl), "Recording take %d", recorder_take_count() + 1);
+                else if (has_take)                snprintf(lbl, sizeof(lbl), "Take %d", clip.rec_take_sel + 1);
+                else if (!clip.rec_takes.empty()) snprintf(lbl, sizeof(lbl), "No take selected");
+                else                              snprintf(lbl, sizeof(lbl), "Ready to record");
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, kit::color::clip_record, sel || rec_live, lbl, ico::microphone, true);
                 ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
                 float mid  = (cy0 + cy1) * 0.5f;
                 float half = (cy1 - cy0) * 0.44f;
@@ -2644,7 +2474,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     static std::vector<float> peaks;
                     peaks.resize((size_t)n);
                     if (recorder_live_peaks(n, peaks.data())) {
-                        ImU32 wcol = IM_COL32(255, 130, 130, 230);
+                        ImU32 wcol = kit::hex(0xFFFFFF, 0.6f);
                         for (float px2 = vis_x0; px2 < vis_x1; px2 += 1.f) {
                             int b = (int)((px2 - cx0) / (cx1 - cx0) * (float)n);
                             if (b < 0 || b >= n) continue;
@@ -2660,8 +2490,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     // a plain Audio clip, not a slide of the whole take.
                     const WaveformData* wd = waveform_get(clip.rec_takes[clip.rec_take_sel]);
                     if (wd && !wd->samples.empty()) {
-                        ImU32 wcol = sel ? IM_COL32(25, 25, 45, 190)
-                                         : IM_COL32(190, 190, 220, 130);
+                        ImU32 wcol = kit::hex(0xFFFFFF, 0.42f);
                         for (float px2 = vis_x0; px2 < vis_x1; px2 += 1.f) {
                             float t_src = clip.in_point + (px2 - cx0) / zoom;
                             int   fi    = (int)(t_src * WAVEFORM_FPS);
@@ -2672,49 +2501,23 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         }
                     }
                 }
-                // Red dot, top-left — the record-brick type marker. Brighter
-                // (and the brick itself red) while recording.
-                dl->AddCircleFilled({vis_x0 + 8.f, cy0 + 8.f}, 3.f,
-                    rec_live ? IM_COL32(255, 90, 90, 255) : IM_COL32(225, 55, 55, 255));
-                // Label badge, right of the dot.
-                char lbl[48];
-                if (rec_live)
-                    snprintf(lbl, sizeof(lbl), "Take %d", recorder_take_count() + 1);
-                else if (has_take)
-                    snprintf(lbl, sizeof(lbl), "Take %d", clip.rec_take_sel + 1);
-                else if (!clip.rec_takes.empty())
-                    snprintf(lbl, sizeof(lbl), "No take selected");
-                else
-                    snprintf(lbl, sizeof(lbl), "Empty audio record brick");
-                ImU32 lcol = rec_live ? IM_COL32(255, 220, 220, 255)
-                           : sel      ? IM_COL32( 25,  25,  45, 255)
-                                      : IM_COL32(195, 195, 220, 220);
-                dl->AddText({vis_x0 + 15.f, cy0 + 3.f}, lcol, lbl);
                 ImGui::PopClipRect();
             } else {
-                ImVec4 clip_fill = (clip.clip_type==ClipType::Lyrics)   ? Col::clip_lyrics
-                                 : (clip.clip_type==ClipType::Subtitle) ? Col::clip_subtitle
-                                 : (clip.clip_type==ClipType::Text)     ? Col::clip_sub
-                                                                        : Col::clip_audio;
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1},
-                    to_u32(sel ? Col::fg : clip_fill), 2.f);
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1},
-                    to_u32(sel ? Col::fg : Col::line), 2.f);
-
-                if ((clip.clip_type==ClipType::Text || clip.clip_type==ClipType::Lyrics ||
-                     clip.clip_type==ClipType::Subtitle) && !clip.text.empty()) {
-                    ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                    dl->AddText({vis_x0+4.f, cy0+(cy1-cy0-13.f)*0.5f},
-                        to_u32(sel ? Col::bg : Col::fg), clip.text.c_str());
-                    ImGui::PopClipRect();
-                } else if (clip.clip_type==ClipType::Audio) {
+                const bool audio = clip.clip_type == ClipType::Audio;
+                std::string label = clip.text;
+                if (audio) label = fs::path(clip.text).stem().string();
+                else if (clip.clip_type == ClipType::Bus) label = "Audio bus";
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, clip.clip_type == ClipType::Bus ? kit::color::clip_audio : clip_type_color(clip.clip_type),
+                           sel, label.c_str(), audio ? ico::music_note : clip.clip_type == ClipType::Bus ? ico::tree_structure : 0, audio);
+                if (audio) {
                     const WaveformData* wd = !clip.text.empty()
                         ? waveform_get(clip.text) : nullptr;
                     ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
                     if (wd && !wd->samples.empty()) {
-                        float mid  = (cy0 + cy1) * 0.5f;
-                        float half = (cy1 - cy0) * 0.44f;
-                        ImU32 wcol = sel ? IM_COL32(0,0,0,160) : IM_COL32(255,255,255,120);
+                        // Below the name.
+                        float mid  = (cy0 + 14.f + cy1) * 0.5f;
+                        float half = (cy1 - cy0 - 14.f) * 0.46f;
+                        ImU32 wcol = kit::hex(0xFFFFFF, 0.42f);
                         for (float px2 = vis_x0; px2 < vis_x1; px2 += 1.f) {
                             float t_src = clip.in_point + (px2 - cx0) / zoom;
                             int   fi    = (int)(t_src * WAVEFORM_FPS);
@@ -2731,7 +2534,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             // Locked track stripe
             if (track.locked) {
                 dl->PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                ImU32 sc = IM_COL32(255,255,255,55);
+                ImU32 sc = kit::hex(0xFFFFFF, 0.10f);
                 float h = cy1 - cy0, step = 8.f, span = (vis_x1 - vis_x0) + h;
                 for (float d = -h; d < span; d += step)
                     dl->AddLine({vis_x0 + d, cy0}, {vis_x0 + d + h, cy1}, sc, 1.2f);
@@ -2739,23 +2542,20 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             }
             // Per-clip mute icon
             if (clip.muted && vis_x1 - vis_x0 > 16.f) {
-                float ix = vis_x1 - 10.f, iy = cy0 + 7.f;
-                ImU32 ic = IM_COL32(255, 80, 80, 220);
-                dl->AddRectFilled({ix-3.f, iy-2.f}, {ix-1.f, iy+2.f}, ic);
-                dl->AddTriangleFilled({ix-1.f,iy-3.f},{ix-1.f,iy+3.f},{ix+3.f,iy}, ic);
-                dl->AddLine({ix+1.f,iy-3.f},{ix+4.f,iy+2.f}, ic, 1.2f);
-                dl->AddLine({ix+4.f,iy-3.f},{ix+1.f,iy+2.f}, ic, 1.2f);
+                kit::draw_icon(dl, ico::speaker_slash, {vis_x1 - 11.f, cy0 + 10.f}, 13.f, kit::color::danger, true);
             }
+
+            paint_clip_ring(dl, vis_x0, vis_x1, cy0, cy1, sel);
 
             // Hold-to-weld ring: a dragged FX brick is parked over this content
             // clip and will couple onto it when the dwell completes — same
             // visual language as the FX-merge ring drawn on brick targets.
             if (g_tl.drag_couple_ti == ti && g_tl.drag_couple_ci == ci) {
                 float pulse = 0.5f + 0.5f * sinf((float)ImGui::GetTime() * 6.f);
-                ImU32 mc = IM_COL32(80, 255, 220, (int)(120 + 80 * pulse));
+                ImU32 mc = kit::fade(kit::color::accent, 0.5f + 0.3f * pulse);
                 dl->AddRect({vis_x0, cy0}, {vis_x1, cy1}, mc, 2.f, 0, 2.5f);
                 draw_fx_weld_ring(dl, vis_x0, vis_x1, cy0, cy1,
-                                  IM_COL32(80, 255, 220, 230));
+                                  kit::color::accent);
             }
 
             // Capture geometry for IPC-driven testing.
@@ -2789,40 +2589,26 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             float vis_x0 = fmaxf(cx0, origin.x+TL_LABEL_W);
             float vis_x1 = fminf(cx1, origin.x+total_w);
             float cy0 = track_y+3.f, cy1 = track_y+TL_TRACK_H-3.f;
-            bool sel = state.clip_selection.count({ti, ci}) > 0;
+            bool sel = is_selected(ti, ci);
 
-            // BodyFX bricks: always glass, drawn with teal accent
             if (is_bfx) {
-                ImU32 bfx_fill   = sel ? IM_COL32( 20, 180, 160, 255) : IM_COL32(10, 80, 75, 255);
-                ImU32 bfx_border = sel ? IM_COL32( 80, 255, 220, 255) : IM_COL32(30, 160, 130, 200);
-                dl->AddRectFilled({vis_x0, cy0}, {vis_x1, cy1}, bfx_fill, 2.f);
-                dl->AddRect({vis_x0, cy0}, {vis_x1, cy1}, bfx_border, 2.f, 0, 1.5f);
-                ImGui::PushClipRect({vis_x0, cy0}, {vis_x1, cy1}, true);
-                {
-                    const BodyFXInfo* info = body_fx_find_info(clip.body_fx_type);
-                    char lbl[64];
-                    snprintf(lbl, sizeof(lbl), "Body FX%s%s",
-                             info ? " \xe2\x80\x94 " : "", info ? info->name : "");
-                    ImU32 ltcol = sel ? IM_COL32(0, 30, 25, 255) : IM_COL32(160, 240, 220, 255);
-                    dl->AddText({vis_x0 + 4.f, cy0 + (cy1 - cy0 - 13.f) * 0.5f}, ltcol, lbl);
-                }
-                ImGui::PopClipRect();
+                const BodyFXInfo* info = body_fx_find_info(clip.body_fx_type);
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, kit::color::clip_effect, sel, info ? info->name : "Body effect",
+                           ico::person_arms_spread);
+                paint_clip_ring(dl, vis_x0, vis_x1, cy0, cy1, sel);
                 clip_interact(ci, clip, vis_x0, vis_x1, cy0, cy1, sel);
                 if (g_tl.drag_merge_ti == ti && g_tl.drag_merge_ci == ci) {
                     float pulse = 0.5f + 0.5f * sinf((float)ImGui::GetTime() * 6.f);
-                    ImU32 mc = IM_COL32(80, 255, 220, (int)(120 + 80 * pulse));
+                    ImU32 mc = kit::fade(kit::color::accent, 0.5f + 0.3f * pulse);
                     dl->AddRect({vis_x0, cy0}, {vis_x1, cy1}, mc, 2.f, 0, 2.5f);
                     draw_fx_weld_ring(dl, vis_x0, vis_x1, cy0, cy1,
-                                      IM_COL32(80, 255, 220, 230));
+                                      kit::color::accent);
                 }
                 continue;
             }
 
             bool is_glass = fx_clip_is_glass(state, ti, clip);
-            FxBrickColors fbc = (is_mfx || is_amfx)
-                                       ? fx_brick_colors(is_amfx ? FXType::AudioAutotune
-                                                                 : FXType::Glitch, sel)
-                                       : fx_brick_colors(clip.fx_type, sel);
+            const ImU32 tint = is_mfx ? kit::color::clip_effect : is_amfx ? kit::color::clip_audio : fx_kind_color(clip.fx_type);
 
             // A clip can carry BOTH a video glass chain and an audio glass chain
             // (they never weld). If so, split the row so they don't draw on top
@@ -2847,23 +2633,13 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             }
 
             if (is_glass) {
-                // Glass brick: semi-transparent frosted overlay over the video clip below it.
-                ImU32 fill_col = IM_COL32(
-                    (int)(((fbc.fill>>0)&0xFF)*0.4f + 80),
-                    (int)(((fbc.fill>>8)&0xFF)*0.4f + 80),
-                    (int)(((fbc.fill>>16)&0xFF)*0.4f + 80), 160);
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, fill_col, 2.f);
-                dl->PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-                float gh = cy1 - cy0;
-                for (float ox = vis_x0 - gh; ox < vis_x1 + gh; ox += 9.f)
-                    dl->AddLine({ox, cy0}, {ox + gh, cy1}, IM_COL32(180, 230, 255, 30), 1.f);
-                dl->PopClipRect();
-                ImU32 border_col = IM_COL32(130, 210, 255, sel ? 255 : 210);
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, border_col, 2.f, 0, 2.f);
+                // Coupled brick: a tinted veil over its host clip.
+                dl->AddRectFilled({vis_x0, cy0}, {vis_x1, cy1}, kit::fade(kit::mix(tint, kit::color::floor, 0.25f), sel ? 0.86f : 0.70f), 5.f);
+                dl->AddRect({vis_x0, cy0}, {vis_x1, cy1}, sel ? kit::color::accent : kit::fade(tint, 0.9f), 5.f, 0, sel ? 2.f : 1.f);
             } else {
                 // Global FX brick: opaque, sits on its own track row.
-                dl->AddRectFilled({vis_x0,cy0},{vis_x1,cy1}, fbc.fill, 2.f);
-                dl->AddRect({vis_x0,cy0},{vis_x1,cy1}, fbc.border, 2.f, 0, 1.5f);
+                paint_clip(dl, vis_x0, vis_x1, cy0, cy1, tint, sel, nullptr);
+                paint_clip_ring(dl, vis_x0, vis_x1, cy0, cy1, sel);
 
                 // Active glow on tracks below (scope indicator for global FX)
                 if (state.playhead >= clip.start && state.playhead < clip.end) {
@@ -2872,14 +2648,12 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         float gty = track_top_at(gti);
                         if (gty+TL_TRACK_H < track_area_top || gty > track_area_bot) continue;
                         dl->AddRectFilled({gx,gty},{gx+2.f,gty+TL_TRACK_H},
-                                          IM_COL32(160,110,255,80));
+                                          kit::fade(kit::color::accent, 0.31f));
                     }
                 }
             }
 
             ImGui::PushClipRect({vis_x0,cy0},{vis_x1,cy1},true);
-            float ly = cy0 + (cy1-cy0-13.f)*0.5f;
-            ImU32 lbl_col = is_glass ? IM_COL32(200, 240, 255, 255) : fbc.label;
             bool lane_grabbed = false;
             if (is_mfx || is_amfx) {
                 // The FX chain as a stack that morphs with zoom: a frosted
@@ -2907,9 +2681,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         bool hov_b = mouse.x >= r.x0 && mouse.x <= r.x1 && !hov_l && !hov_r;
                         if (!hov_l && !hov_r && !hov_b) continue;
                         // Hover affordance: brighten the lane + its grabbed edge.
-                        dl->AddRect({r.x0,r.y0},{r.x1,r.y1}, IM_COL32(255,255,255,235), 2.f, 0, 1.5f);
-                        if (hov_l) dl->AddLine({r.x0,r.y0},{r.x0,r.y1}, IM_COL32(255,255,255,255), 2.f);
-                        if (hov_r) dl->AddLine({r.x1,r.y0},{r.x1,r.y1}, IM_COL32(255,255,255,255), 2.f);
+                        dl->AddRect({r.x0,r.y0},{r.x1,r.y1}, kit::hex(0xFFFFFF, 0.92f), 2.f, 0, 1.5f);
+                        if (hov_l) dl->AddLine({r.x0,r.y0},{r.x0,r.y1}, kit::hex(0xFFFFFF), 2.f);
+                        if (hov_r) dl->AddLine({r.x1,r.y0},{r.x1,r.y1}, kit::hex(0xFFFFFF), 2.f);
                         ImGui::SetMouseCursor((hov_l||hov_r) ? ImGuiMouseCursor_ResizeEW
                                                              : ImGuiMouseCursor_Hand);
                         if (!tl_any_popup && ImGui::IsMouseClicked(0)) {
@@ -2955,15 +2729,15 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     }
                 }
             } else {
-                dl->AddText({vis_x0+5.f, ly}, lbl_col, fx_type_name(clip.fx_type));
+                kit::draw_text(dl, kit::Text::Caption, {vis_x0 + 7.f, cy0}, {vis_x1 - 4.f, cy1}, kit::color::text, fx_type_display(clip.fx_type));
                 // Scope arrow
                 if (vis_x1-vis_x0 > 30.f) {
                     float ax=vis_x1-12.f, ay=cy0+(cy1-cy0)*0.35f;
                     if (is_glass)
                         dl->AddTriangleFilled({ax-5.f,ay},{ax+5.f,ay},{ax,ay+6.f},
-                                              IM_COL32(130,210,255,220));
+                                              kit::color::text_2);
                     else
-                        dl->AddTriangleFilled({ax-5.f,ay},{ax+5.f,ay},{ax,ay+7.f},fbc.label);
+                        dl->AddTriangleFilled({ax-5.f,ay},{ax+5.f,ay},{ax,ay+7.f}, kit::color::text_2);
                 }
             }
             ImGui::PopClipRect();
@@ -2972,16 +2746,16 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 clip_interact(ci, clip, vis_x0, vis_x1, cy0, cy1, sel);
             if (g_tl.drag_merge_ti == ti && g_tl.drag_merge_ci == ci) {
                 float pulse = 0.5f + 0.5f * sinf((float)ImGui::GetTime() * 6.f);
-                ImU32 mc = IM_COL32(255, 180, 60, (int)(130 + 80 * pulse));
+                ImU32 mc = kit::fade(kit::color::warn, (130 + 80 * pulse) / 255.f);
                 dl->AddRect({vis_x0, cy0}, {vis_x1, cy1}, mc, 2.f, 0, 2.5f);
                 draw_fx_weld_ring(dl, vis_x0, vis_x1, cy0, cy1,
-                                  IM_COL32(255, 180, 60, 230));
+                                  kit::fade(kit::color::warn, 0.90f));
             }
             // Pending content-coupling: ring fills on the brick about to
             // become (or merge into) the host's Video Multi-FX chain.
             if (s_couple_pend.ti == ti && s_couple_pend.ci == ci) {
                 float pulse = 0.5f + 0.5f * sinf((float)ImGui::GetTime() * 6.f);
-                ImU32 cc = IM_COL32(120, 200, 255, (int)(110 + 80 * pulse));
+                ImU32 cc = kit::fade(kit::color::accent, (110 + 80 * pulse) / 255.f);
                 dl->AddRect({vis_x0, cy0}, {vis_x1, cy1}, cc, 2.f, 0, 2.f);
                 float prog = (float)((ImGui::GetTime() - s_couple_pend.t0) / kWeldHoldSec);
                 if (prog > 0.f && prog < 1.f) {
@@ -2989,7 +2763,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     float pr = 10.f * (1.f + 0.1f * sinf((float)ImGui::GetTime() * 9.f));
                     dl->PathArcTo(cctr, pr, -IM_PI * 0.5f,
                                   -IM_PI * 0.5f + prog * 2.f * IM_PI, 24);
-                    dl->PathStroke(IM_COL32(120, 200, 255, 235), 0, 2.f);
+                    dl->PathStroke(kit::fade(kit::color::accent, 0.92f), 0, 2.f);
                 }
             }
             // Weld-complete flash (the merged brick is always MultiFX, so it
@@ -3020,9 +2794,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         mouse.y >= cy - 7.f && mouse.y <= cy + 7.f;
             // A small dark pad behind the glyph so it reads on any glass tint.
             dl->AddRectFilled({cx - 7.f, cy - 7.f}, {cx + 7.f, cy + 7.f},
-                              IM_COL32(0, 0, 0, thov ? 150 : 90), 3.f);
-            ImU32 tcol = thov ? IM_COL32(255, 255, 255, 255)
-                              : IM_COL32(235, 240, 248, 235);
+                              kit::fade(kit::hex(0x000000), (thov ? 150 : 90) / 255.f), 3.f);
+            ImU32 tcol = thov ? kit::hex(0xFFFFFF)
+                              : kit::fade(kit::color::text, 0.92f);
             if (clip.fx_expanded) {
                 dl->AddLine({cx - 4.f, cy - 2.f}, {cx, cy + 3.f}, tcol, 2.f);
                 dl->AddLine({cx, cy + 3.f}, {cx + 4.f, cy - 2.f}, tcol, 2.f);
@@ -3080,8 +2854,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 pts[2] = {cut_x, mid_y + r};
                 pts[3] = {cut_x - r, mid_y};
                 bool hov = fabsf(mouse.x - cut_x) + fabsf(mouse.y - mid_y) <= r + 3.f;
-                dl->AddConvexPolyFilled(pts, 4, IM_COL32(18,18,18,220));
-                dl->AddPolyline(pts, 4, hov ? IM_COL32(255,255,255,230) : IM_COL32(210,210,210,200),
+                dl->AddConvexPolyFilled(pts, 4, kit::fade(kit::color::floor, 0.86f));
+                dl->AddPolyline(pts, 4, hov ? kit::hex(0xFFFFFF, 0.90f) : kit::fade(kit::color::text_2, 0.78f),
                                 ImDrawFlags_Closed, 1.5f);
                 if (hov && (!tl_any_popup && ImGui::IsMouseClicked(0))) {
                     s_trans_track    = ti; s_trans_left_ci = ci;
@@ -3100,23 +2874,23 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 float vis_gx1 = fminf(gx1, origin.x + total_w);
 
                 // Glass fill + border
-                ImU32 glass_fill   = IM_COL32(130,190,255,55);
+                ImU32 glass_fill   = kit::fade(kit::color::accent, 0.22f);
                 ImU32 glass_border = this_glass_active
-                    ? IM_COL32(160,210,255,255) : IM_COL32(130,190,255,200);
+                    ? kit::color::accent : kit::fade(kit::color::accent, 0.78f);
                 dl->AddRectFilled({vis_gx0, cy0}, {vis_gx1, cy1}, glass_fill, 3.f);
                 // Diagonal lines inside glass to suggest blend
                 dl->PushClipRect({vis_gx0,cy0},{vis_gx1,cy1}, true);
                 float step = 10.f;
                 float gh   = cy1 - cy0;
                 for (float ox = gx0 - gh; ox < gx1 + gh; ox += step)
-                    dl->AddLine({ox, cy0}, {ox + gh, cy1}, IM_COL32(160,210,255,30), 1.f);
+                    dl->AddLine({ox, cy0}, {ox + gh, cy1}, kit::fade(kit::color::accent, 0.12f), 1.f);
                 dl->PopClipRect();
                 dl->AddRect({vis_gx0, cy0}, {vis_gx1, cy1}, glass_border, 3.f, 0, 1.5f);
 
                 // Edge drag handles
                 float hw = 5.f;
                 auto draw_handle = [&](float hx, bool hov_h) {
-                    ImU32 hc = hov_h ? IM_COL32(255,255,255,255) : IM_COL32(160,210,255,230);
+                    ImU32 hc = hov_h ? kit::hex(0xFFFFFF) : kit::fade(kit::color::accent, 0.90f);
                     dl->AddRectFilled({hx-hw, cy0+2.f}, {hx+hw, cy1-2.f}, hc, 2.f);
                 };
 
@@ -3385,12 +3159,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     bool ghov = !tl_any_popup &&
                                 mouse.x >= cxm - 8.f && mouse.x <= cxm + 8.f &&
                                 mouse.y >= gy0 && mouse.y <= gy1;
-                    float w = 5.f, h = 3.f;
-                    ImU32 chc = ghov ? IM_COL32(255, 255, 255, 255)
-                                     : IM_COL32(220, 226, 235, 220);
-                    // down chevron (collapse)
-                    dl->AddLine({cxm - w, cym - h}, {cxm, cym + h}, chc, 2.f);
-                    dl->AddLine({cxm, cym + h}, {cxm + w, cym - h}, chc, 2.f);
+                    kit::draw_icon(dl, ico::caret_down, {cxm, cym}, 14.f, ghov ? kit::color::text : kit::color::text_2);
                     if (ghov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                     if (ghov && !track.locked && ImGui::IsMouseClicked(0)) {
                         host.fx_expanded = false;
@@ -3413,16 +3182,16 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 bool over_chev = !tl_any_popup && mouse.x >= vx0 && mouse.x <= vx0 + 11.f &&
                                  mouse.y >= ly0 && mouse.y <= ly1;
                 if (ly1 <= track_area_bot && ly0 >= track_area_top) {
-                    dl->AddRectFilled({vx0, ly0}, {vx1, ly1}, IM_COL32(34, 30, 16, 205), 2.f);
-                    dl->AddRect({vx0, ly0}, {vx1, ly1}, IM_COL32(225, 200, 110, 150), 2.f, 0, 1.f);
+                    dl->AddRectFilled({vx0, ly0}, {vx1, ly1}, kit::fade(kit::color::raised, 0.80f), 2.f);
+                    dl->AddRect({vx0, ly0}, {vx1, ly1}, kit::color::line_strong, 3.f, 0, 1.f);
                     float chx = vx0 + 5.f, chy = (ly0 + ly1) * 0.5f, cw = 3.f, ch = 3.f;
-                    ImU32 cc = over_chev ? IM_COL32(255,255,255,255) : IM_COL32(225,210,150,220);
+                    ImU32 cc = over_chev ? kit::color::text : kit::color::text_2;
                     if (pex) { dl->AddLine({chx-cw,chy-ch},{chx,chy+ch},cc,1.6f);
                                dl->AddLine({chx,chy+ch},{chx+cw,chy-ch},cc,1.6f); }
                     else     { dl->AddLine({chx-ch,chy-cw},{chx+ch,chy},cc,1.6f);
                                dl->AddLine({chx+ch,chy},{chx-ch,chy+cw},cc,1.6f); }
                     ImGui::PushClipRect({vx0, ly0}, {vx1, ly1}, true);
-                    dl->AddText({vx0 + 13.f, ly0 + 1.f}, IM_COL32(238, 224, 175, 255), "Clip");
+                    kit::draw_text(dl, kit::Text::Caption, {vx0 + 13.f, ly0}, {vx1, ly1}, kit::color::text_2, "Clip");
                     ImGui::PopClipRect();
                     std::vector<std::pair<float,int>> kg;
                     kf_accumulate_groups(host.ktracks, kg);
@@ -3436,7 +3205,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         draw_kf_groups(dl, kg, ax0, zoom, vx0, vx1, chy, hov_t, sel_t);
                         if (hov_t >= 0.f && !over_chev) {
                             if (!track.locked) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                            ImGui::SetTooltip("clip keyframe \xc2\xb7 t=%.2fs \xc2\xb7 %d key%s\nclick to seek \xc2\xb7 disclose for per-param",
+                            ImGui::SetTooltip("Clip keyframe at %.2f s (%d value%s)\nClick to go there. Open the lane to edit each value",
                                               hov_t, hov_n, hov_n == 1 ? "" : "s");
                         }
                     }
@@ -3481,10 +3250,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         if (kv.second.keys.empty()) continue;
                         float sly0 = lane_y, sly1 = lane_y + SUBROW_H - 2.f;
                         if (sly1 <= track_area_bot && sly0 >= track_area_top) {
-                            dl->AddRectFilled({vx0, sly0}, {vx1, sly1}, IM_COL32(26, 22, 12, 175), 2.f);
+                            dl->AddRectFilled({vx0, sly0}, {vx1, sly1}, kit::fade(kit::color::floor, 0.69f), 2.f);
                             ImGui::PushClipRect({vx0, sly0}, {vx1, sly1}, true);
-                            dl->AddText({vx0 + 6.f, sly0 - 1.f}, IM_COL32(205, 190, 150, 220),
-                                        kv.first.c_str());
+                            kit::draw_text(dl, kit::Text::Caption, {vx0 + 8.f, sly0}, {vx1, sly1}, kit::color::text_3, kv.first.c_str());
                             ImGui::PopClipRect();
                             std::vector<std::pair<float,int>> pg;
                             for (auto& kk : kv.second.keys) pg.push_back({kk.time, 1});
@@ -3498,7 +3266,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                             draw_kf_groups(dl, pg, ax0, zoom, vx0, vx1, (sly0 + sly1) * 0.5f, hov_t, sel_t);
                             if (hki >= 0 && !track.locked) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                                ImGui::SetTooltip("%s = %.3f  @ %.2fs\nclick to edit \xc2\xb7 drag to move \xc2\xb7 right-click to unpair",
+                                ImGui::SetTooltip("%s: %.3f at %.2f s\nClick to edit, drag to move, right-click to unpair",
                                     kv.first.c_str(), kv.second.keys[(size_t)hki].value, kv.second.keys[(size_t)hki].time);
                             }
                             // Click a diamond → navigate to this param + seek.
@@ -3552,14 +3320,10 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                             (state.selected_clip == ci || state.selected_clip == k) &&
                             brick.fx_chain_selected == ei;
                 if (ly1 <= track_area_bot && ly0 >= track_area_top) {
-                    FxBrickColors c = fx_brick_colors(ft, selr);
-                    dl->AddRectFilled({vx0, ly0}, {vx1, ly1},
-                                      (c.fill & 0x00FFFFFFu) | (selr ? 0xF0000000u : 0xC8000000u), 2.f);
-                    dl->AddRect({vx0, ly0}, {vx1, ly1}, c.border, 2.f, 0, selr ? 1.8f : 1.f);
-                    ImGui::PushClipRect({vx0, ly0}, {vx1, ly1}, true);
-                    dl->AddText({vx0 + (has_kf_params ? 13.f : 4.f), ly0 + 1.f},
-                                IM_COL32(235, 240, 250, 255), fx_type_name(ft));
-                    ImGui::PopClipRect();
+                    dl->AddRectFilled({vx0, ly0}, {vx1, ly1}, kit::mix(fx_kind_color(ft), kit::color::floor, selr ? 0.12f : 0.45f), 3.f);
+                    if (selr) dl->AddRect({vx0, ly0}, {vx1, ly1}, kit::color::accent, 3.f, 0, 1.5f);
+                    kit::draw_text(dl, kit::Text::Caption, {vx0 + (has_kf_params ? 13.f : 6.f), ly0}, {vx1 - 2.f, ly1},
+                                   kit::color::text, fx_type_display(ft));
                     // L3: this effect's keyframes, inline on the lane (read-only).
                     if (ei >= 0) {
                         std::vector<std::pair<float,int>> kg;
@@ -3574,16 +3338,16 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                             float sel_t = kf_selected_time(state, ti, k, ei, brick.fx_chain[(size_t)ei].ktracks);
                             draw_kf_groups(dl, kg, xo, zoom, vx0, vx1, (ly0 + ly1) * 0.5f, hov_t, sel_t);
                             if (hov_t >= 0.f && !over_chevron)
-                                ImGui::SetTooltip("%s \xc2\xb7 t=%.2fs \xc2\xb7 %d key%s\ndisclose for per-param",
-                                                  fx_type_name(ft), hov_t, hov_n, hov_n == 1 ? "" : "s");
+                                ImGui::SetTooltip("%s keyframe at %.2f s (%d value%s)\nOpen the lane to edit each value",
+                                                  fx_type_display(ft), hov_t, hov_n, hov_n == 1 ? "" : "s");
                         }
                     }
                     // L4 disclosure chevron (left edge) for effects with keyed params.
                     if (has_kf_params) {
                         bool pex = brick.fx_chain[(size_t)ei].params_expanded;
                         float chx = vx0 + 5.f, chy = (ly0 + ly1) * 0.5f, cw = 3.f, ch = 3.f;
-                        ImU32 cc = over_chevron ? IM_COL32(255,255,255,255)
-                                                : IM_COL32(205,212,225,210);
+                        ImU32 cc = over_chevron ? kit::hex(0xFFFFFF)
+                                                : kit::fade(kit::color::text, 0.82f);
                         if (pex) { dl->AddLine({chx-cw,chy-ch},{chx,chy+ch},cc,1.6f);
                                    dl->AddLine({chx,chy+ch},{chx+cw,chy-ch},cc,1.6f); }
                         else     { dl->AddLine({chx-ch,chy-cw},{chx+ch,chy},cc,1.6f);
@@ -3613,8 +3377,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         bool hov_r = can_l && fabsf(mouse.x - vx1) <= etol && !hov_l;
                         ImGui::SetMouseCursor((hov_l || hov_r) ? ImGuiMouseCursor_ResizeEW
                                                                : ImGuiMouseCursor_Hand);
-                        if (hov_l) dl->AddLine({vx0,ly0},{vx0,ly1}, IM_COL32(255,255,255,255), 2.f);
-                        if (hov_r) dl->AddLine({vx1,ly0},{vx1,ly1}, IM_COL32(255,255,255,255), 2.f);
+                        if (hov_l) dl->AddLine({vx0,ly0},{vx0,ly1}, kit::hex(0xFFFFFF), 2.f);
+                        if (hov_r) dl->AddLine({vx1,ly0},{vx1,ly1}, kit::hex(0xFFFFFF), 2.f);
                         if (ImGui::IsMouseClicked(0)) {
                             g_tl.fx_lane_drag = hov_l ? 1 : hov_r ? 2 : 3;
                             g_tl.fx_lane_ti = ti; g_tl.fx_lane_ci = k; g_tl.fx_lane_idx = ei;
@@ -3680,10 +3444,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         if (kv.second.keys.empty()) continue;
                         float sly0 = lane_y, sly1 = lane_y + SUBROW_H - 2.f;
                         if (sly1 <= track_area_bot && sly0 >= track_area_top) {
-                            dl->AddRectFilled({vx0, sly0}, {vx1, sly1}, IM_COL32(8,8,12,150), 2.f);
+                            dl->AddRectFilled({vx0, sly0}, {vx1, sly1}, kit::fade(kit::color::floor, 0.59f), 2.f);
                             ImGui::PushClipRect({vx0, sly0}, {vx1, sly1}, true);
-                            dl->AddText({vx0 + 6.f, sly0 - 1.f}, IM_COL32(165,178,200,220),
-                                        kv.first.c_str());
+                            kit::draw_text(dl, kit::Text::Caption, {vx0 + 8.f, sly0}, {vx1, sly1}, kit::color::text_3, kv.first.c_str());
                             ImGui::PopClipRect();
                             std::vector<std::pair<float,int>> pg;
                             for (auto& kk : kv.second.keys) pg.push_back({kk.time, 1});
@@ -3698,7 +3461,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                             draw_kf_groups(dl, pg, xo, zoom, vx0, vx1, (sly0 + sly1) * 0.5f, hov_t, sel_t);
                             if (hki >= 0 && !track.locked) {
                                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-                                ImGui::SetTooltip("%s = %.3f  @ %.2fs\nclick to edit \xc2\xb7 drag to move \xc2\xb7 right-click to unpair",
+                                ImGui::SetTooltip("%s: %.3f at %.2f s\nClick to edit, drag to move, right-click to unpair",
                                     kv.first.c_str(), kv.second.keys[(size_t)hki].value, kv.second.keys[(size_t)hki].time);
                             }
                             // Click a diamond → select the effect + navigate to this param + seek.
@@ -3796,8 +3559,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             return ntr;                  // FX bricks reach the bottom
         };
         auto brick_rgb = [](const Clip& c) -> ImU32 {
-            if (c.clip_type == ClipType::Bus) return IM_COL32(90, 200, 165, 255);
-            return fx_brick_colors(c.fx_type, false).border;
+            if (c.clip_type == ClipType::Bus) return kit::color::ok;
+            return fx_kind_color(c.fx_type);
         };
 
         for (int ti = 0; ti < ntr; ++ti) {
@@ -3833,20 +3596,14 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
     // "+ Add Track" — scrolls with the track list as the last row
     {
         ImVec2 row_tl = {origin.x,           track_y};
-        ImVec2 row_br = {origin.x + total_w,  track_y + TL_TRACK_H};
         bool add_hov       = mouse_in_track_band &&
                              mouse.y >= track_y && mouse.y < track_y + TL_TRACK_H &&
                              mouse.x >= origin.x && mouse.x <= origin.x + total_w;
         bool add_label_hov = add_hov && mouse.x < origin.x + TL_LABEL_W;
-        dl->AddRectFilled(row_tl, {origin.x + TL_LABEL_W, track_y + TL_TRACK_H},
-                          to_u32(add_label_hov ? Col::bg_soft_hov : Col::bg_soft));
-        dl->AddRectFilled({origin.x + TL_LABEL_W, track_y}, row_br, to_u32(Col::bg));
-        dl->AddLine(row_tl, {origin.x + total_w, track_y}, to_u32(Col::line));
-        dl->AddLine({origin.x + TL_LABEL_W, track_y}, {origin.x + TL_LABEL_W, track_y + TL_TRACK_H},
-                    to_u32(Col::line));
-        float lh = ImGui::GetTextLineHeight();
-        dl->AddText({origin.x + 8.f, track_y + (TL_TRACK_H - lh) * 0.5f},
-                    to_u32(add_label_hov ? Col::fg : Col::muted), "+ Add Track");
+        if (add_label_hov) dl->AddRectFilled(row_tl, {origin.x + TL_LABEL_W, track_y + TL_TRACK_H}, kit::color::hover);
+        ImU32 add_col = add_label_hov ? kit::color::text : kit::color::text_3;
+        kit::draw_icon(dl, ico::plus, {origin.x + 18.f, track_y + TL_TRACK_H * 0.5f}, 14.f, add_col);
+        kit::draw_text(dl, kit::Text::Label, {origin.x + 32.f, track_y}, {origin.x + TL_LABEL_W, track_y + TL_TRACK_H}, add_col, "Add track");
         if (add_label_hov && (!tl_any_popup && ImGui::IsMouseClicked(0))) {
             Track t;
             char name[32]; snprintf(name, sizeof(name), "Track %d", (int)state.tracks.size() + 1);
@@ -3898,19 +3655,18 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         // Insert line
         float ins_y = track_top_at(s_track_drag_insert);
         dl->AddLine({origin.x, ins_y}, {origin.x + total_w, ins_y},
-                    IM_COL32(120, 200, 255, 220), 2.f);
-        dl->AddCircleFilled({origin.x + 5.f, ins_y}, 4.f, IM_COL32(120, 200, 255, 220));
+                    kit::fade(kit::color::accent, 0.86f), 2.f);
+        dl->AddCircleFilled({origin.x + 5.f, ins_y}, 4.f, kit::fade(kit::color::accent, 0.86f));
 
         // Ghost label following cursor
         float gy0 = mouse.y - TL_TRACK_H * 0.5f;
         float gy1 = gy0 + TL_TRACK_H;
         dl->AddRectFilled({origin.x, gy0}, {origin.x + TL_LABEL_W, gy1},
-                          IM_COL32(20, 20, 20, 230), 3.f);
+                          kit::fade(kit::color::floor, 0.90f), 3.f);
         dl->AddRect({origin.x, gy0}, {origin.x + TL_LABEL_W, gy1},
-                    IM_COL32(120, 200, 255, 200), 3.f, 0, 1.5f);
-        dl->AddText({origin.x + 8.f, gy0 + (TL_TRACK_H - ImGui::GetTextLineHeight()) * 0.5f},
-                    IM_COL32(255, 255, 255, 255),
-                    state.tracks[s_track_drag_src].name.c_str());
+                    kit::fade(kit::color::accent, 0.78f), 3.f, 0, 1.5f);
+        kit::draw_text(dl, kit::Text::Label, {origin.x + 12.f, gy0}, {origin.x + TL_LABEL_W - 8.f, gy1},
+                       kit::color::text, state.tracks[s_track_drag_src].name);
     }
 
     // ── Box select ───────────────────────────────────────────────────────────
@@ -3952,8 +3708,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 float bx1 = fmaxf(s_box_start.x, mouse.x);
                 float by0 = fminf(s_box_start.y, mouse.y);
                 float by1 = fmaxf(s_box_start.y, mouse.y);
-                dl->AddRectFilled({bx0,by0},{bx1,by1}, IM_COL32(120,200,255,30));
-                dl->AddRect({bx0,by0},{bx1,by1}, IM_COL32(120,200,255,180), 0.f, 0, 1.f);
+                dl->AddRectFilled({bx0,by0},{bx1,by1}, kit::fade(kit::color::accent, 0.12f));
+                dl->AddRect({bx0,by0},{bx1,by1}, kit::fade(kit::color::accent, 0.71f), 0.f, 0, 1.f);
 
                 // Live update selection while dragging
                 float t0 = (bx0 - origin.x - TL_LABEL_W + scroll) / zoom;
@@ -4027,21 +3783,19 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {4.f, 4.f});
             for (auto& b : btns) {
                 bool sel = (tc.transition_type == b.t);
-                if (sel) ImGui::PushStyleColor(ImGuiCol_Button, to_u32(Col::fg));
-                if (ImGui::Button(b.l, {ImGui::GetContentRegionAvail().x, 0.f})) {
+                if (kit::menu_item(0, b.l, nullptr, true, sel)) {
                     tc.transition_type = b.t;
                     if (tc.transition_pre  <= 0.f) tc.transition_pre  = 0.25f;
                     if (tc.transition_post <= 0.f) tc.transition_post = 0.25f;
                     history_push(state, "Transition");
                     ImGui::CloseCurrentPopup();
                 }
-                if (sel) ImGui::PopStyleColor();
             }
-            ImGui::Dummy({0.f, 2.f});
+            kit::gap(2.f);
             if (tc.transition_type != TransitionType::None) {
                 ImGui::Separator();
-                ImGui::Dummy({0.f, 2.f});
-                if (ImGui::Button("Remove", {ImGui::GetContentRegionAvail().x, 0.f})) {
+                kit::gap(2.f);
+                if (kit::button("Remove", {.width = ImGui::GetContentRegionAvail().x})) {
                     tc.transition_type = TransitionType::None;
                     tc.transition_pre  = 0.f; tc.transition_post = 0.f;
                     history_push(state, "Remove transition");
@@ -4061,16 +3815,16 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             // Ruler area
             dl->AddRectFilled({dim_x, origin.y},
                 {origin.x + total_w, origin.y + TL_RULER_H},
-                IM_COL32(0, 0, 0, 110));
+                kit::fade(kit::color::floor, 0.55f));
             // Track rows
             dl->AddRectFilled({dim_x, origin.y + TL_RULER_H},
                 {origin.x + total_w, track_area_bot},
-                IM_COL32(0, 0, 0, 85));
+                kit::fade(kit::color::floor, 0.45f));
             // Subtle end-of-project line
             if (end_x >= origin.x + TL_LABEL_W)
                 dl->AddLine({end_x, origin.y},
                     {end_x, track_area_bot},
-                    IM_COL32(255, 255, 255, 50));
+                    kit::hex(0xFFFFFF, 0.20f));
         }
     }
 
@@ -4084,10 +3838,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
 
         // Bottom strip background spans the full width including the bottom-right
         // dead-corner where the H and V scrollbars meet.
-        dl->AddRectFilled({origin.x, sb_y0}, {origin.x + total_w, sb_y1},
-                          IM_COL32(18, 18, 18, 255));
-        dl->AddLine({origin.x, sb_y0}, {origin.x + total_w, sb_y0},
-                    to_u32(Col::line));
+        dl->AddRectFilled({origin.x, sb_y0}, {origin.x + total_w, sb_y1}, kit::color::panel);
 
         if (tl_content_w > clip_area_w + 1.f || scroll > 0.f) {
             // Scroll range includes the fit margin: fully scrolled right, the
@@ -4126,12 +3877,12 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 scroll = fmaxf(0.f, fminf(t * max_scroll, max_scroll));
             }
 
-            ImU32 thumb_col = s_sb_drag  ? IM_COL32(170, 170, 170, 255)
-                            : hov_thumb  ? IM_COL32(130, 130, 130, 255)
-                                         : IM_COL32(80,  80,  80,  255);
+            ImU32 thumb_col = s_sb_drag  ? kit::color::text_3
+                            : hov_thumb  ? kit::color::text_3
+                                         : kit::color::active;
             dl->AddRectFilled({thumb_x0 + 1.f, sb_y0 + 2.f},
                               {thumb_x1 - 1.f, sb_y1 - 2.f},
-                              thumb_col, 2.f);
+                              thumb_col, 99.f);
         }
     }
 
@@ -4146,8 +3897,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         float vb_y1 = track_area_bot;
         float vb_h  = vb_y1 - vb_y0;
 
-        dl->AddRectFilled({vb_x0, vb_y0}, {vb_x1, vb_y1}, IM_COL32(18, 18, 18, 255));
-        dl->AddLine({vb_x0, vb_y0}, {vb_x0, vb_y1}, to_u32(Col::line));
+        dl->AddRectFilled({vb_x0, vb_y0}, {vb_x1, vb_y1}, kit::color::panel);
 
         float v_visible = track_area_bot - track_area_top;
         if (tracks_total_h > v_visible + 1.f || state.tl_v_scroll > 0.f) {
@@ -4185,12 +3935,12 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 state.tl_v_scroll = fmaxf(0.f, fminf(t * v_max_scroll, v_max_scroll));
             }
 
-            ImU32 vthumb_col = s_vsb_drag  ? IM_COL32(170, 170, 170, 255)
-                             : hov_vthumb  ? IM_COL32(130, 130, 130, 255)
-                                           : IM_COL32(80,  80,  80,  255);
+            ImU32 vthumb_col = s_vsb_drag  ? kit::color::text_3
+                             : hov_vthumb  ? kit::color::text_3
+                                           : kit::color::active;
             dl->AddRectFilled({vb_x0 + 2.f, v_thumb_y0 + 1.f},
                               {vb_x1 - 2.f, v_thumb_y1 - 1.f},
-                              vthumb_col, 2.f);
+                              vthumb_col, 99.f);
         }
     }
 
@@ -4532,12 +4282,12 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         float ty = track_top_at(drag_track);
         float ecy0 = ty + 1.f, ecy1 = ty + TL_TRACK_H - 1.f;
         if (ex >= origin.x + TL_LABEL_W && ex <= origin.x + total_w) {
-            dl->AddLine({ex, ecy0}, {ex, ecy1}, IM_COL32(255, 255, 255, 235), 2.5f);
+            dl->AddLine({ex, ecy0}, {ex, ecy1}, kit::hex(0xFFFFFF, 0.92f), 2.5f);
             float adir = drag_left ? 1.f : -1.f;   // arrow points into the clip
             float amy  = (ecy0 + ecy1) * 0.5f;
             dl->AddTriangleFilled({ex + adir * 3.f, amy - 5.f},
                                   {ex + adir * 3.f, amy + 5.f},
-                                  {ex + adir * 9.f, amy}, IM_COL32(255, 255, 255, 235));
+                                  {ex + adir * 9.f, amy}, kit::hex(0xFFFFFF, 0.92f));
         }
         int total_f = (int)roundf(edge_t * fps);
         int ifr     = (int)fmaxf(1.f, roundf(fps));
@@ -4550,11 +4300,11 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         if (cp.x + csz.x + 12.f > origin.x + total_w) cp.x = mouse.x - csz.x - 26.f;
         dl->AddRectFilled({cp.x - 6.f, cp.y - 4.f},
                           {cp.x + csz.x + 6.f, cp.y + csz.y + 4.f},
-                          IM_COL32(20, 20, 30, 235), 4.f);
+                          kit::fade(kit::color::floor, 0.92f), 4.f);
         dl->AddRect({cp.x - 6.f, cp.y - 4.f},
                     {cp.x + csz.x + 6.f, cp.y + csz.y + 4.f},
-                    IM_COL32(120, 120, 160, 200), 4.f);
-        dl->AddText(cp, IM_COL32(230, 230, 245, 255), chip);
+                    kit::fade(kit::color::accent, 0.78f), 4.f);
+        dl->AddText(kit::fonts.num, 12.f, cp, kit::color::text, chip);
     }
 
     // ── Lyric brick body-drag (managed lyrics track) ─────────────────────────
@@ -4881,8 +4631,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         ph_draw = state.duration;
     float ph_x = origin.x+TL_LABEL_W+ph_draw*zoom-scroll;
     if (ph_x >= origin.x+TL_LABEL_W && ph_x <= origin.x+total_w) {
-        dl->AddLine({ph_x, origin.y}, {ph_x, origin.y+total_h}, to_u32(Col::fg));
-        dl->AddTriangleFilled({ph_x-5.f,origin.y},{ph_x+5.f,origin.y},{ph_x,origin.y+10.f},to_u32(Col::fg));
+        dl->AddLine({ph_x, origin.y}, {ph_x, origin.y+total_h}, kit::color::text);
+        dl->AddTriangleFilled({ph_x-5.f,origin.y},{ph_x+5.f,origin.y},{ph_x,origin.y+10.f},kit::color::text);
     }
 
     // Click/drag ruler to seek. Once grabbed, mouse can roam outside the ruler strip.
@@ -4913,7 +4663,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         float sx = origin.x + TL_LABEL_W + s_snap_indicator * zoom - scroll;
         if (sx >= origin.x + TL_LABEL_W && sx <= origin.x + total_w) {
             dl->AddLine({sx, origin.y + TL_RULER_H}, {sx, origin.y + total_h},
-                        IM_COL32(120, 200, 255, 200), 1.f);
+                        kit::fade(kit::color::accent, 0.78f), 1.f);
         }
     }
 
@@ -4922,12 +4672,11 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         drag_hot_gap >= 0 && drag_hot_gap < (int)state.tracks.size()) {
         float gap_y = track_top_at(drag_hot_gap);
         dl->AddLine({origin.x, gap_y}, {origin.x + total_w, gap_y},
-                    IM_COL32(120, 200, 255, 220), 2.f);
-        dl->AddCircleFilled({origin.x + 5.f, gap_y}, 4.f, IM_COL32(120, 200, 255, 220));
+                    kit::fade(kit::color::accent, 0.86f), 2.f);
+        dl->AddCircleFilled({origin.x + 5.f, gap_y}, 4.f, kit::fade(kit::color::accent, 0.86f));
         float lh = ImGui::GetTextLineHeight();
         float label_off = (drag_hot_gap == 0) ? 3.f : (-lh - 3.f);
-        dl->AddText({origin.x + 14.f, gap_y + label_off},
-                    IM_COL32(120, 200, 255, 200), "New Track");
+        kit::draw_text(dl, kit::Text::Caption, {origin.x + 14.f, gap_y + label_off}, {origin.x + TL_LABEL_W, gap_y + label_off + 13.f}, kit::color::accent, "New track");
     }
 
     // ── New-track ghost row (shown when dragging below all tracks) ────────────
@@ -4938,19 +4687,18 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         ImVec2 gr_tl = {origin.x,           track_y};
         ImVec2 gr_br = {origin.x + total_w,  track_y + TL_TRACK_H};
         // Dashed outline row
-        dl->AddRectFilled(gr_tl, gr_br, IM_COL32(255,255,255,8));
-        dl->AddRect(gr_tl, gr_br, IM_COL32(255,255,255,60), 0.f, 0, 1.f);
+        dl->AddRectFilled(gr_tl, gr_br, kit::hex(0xFFFFFF, 0.03f));
+        dl->AddRect(gr_tl, gr_br, kit::hex(0xFFFFFF, 0.24f), 0.f, 0, 1.f);
         // "New Track" label
-        dl->AddText({origin.x + 8.f, track_y + (TL_TRACK_H - ImGui::GetTextLineHeight()) * 0.5f},
-                    IM_COL32(255,255,255,100), "New Track");
+        kit::draw_text(dl, kit::Text::Label, {origin.x + 12.f, track_y}, {origin.x + TL_LABEL_W, track_y + TL_TRACK_H}, kit::color::text_3, "New track");
         // Clip ghost
         const Clip& gc = state.tracks[drag_track].clips[drag_clip];
         float gx0 = fmaxf(origin.x+TL_LABEL_W, origin.x+TL_LABEL_W+gc.start*zoom-scroll);
         float gx1 = fminf(origin.x+total_w,     origin.x+TL_LABEL_W+gc.end*zoom-scroll);
         float gy0 = track_y + 3.f, gy1 = track_y + TL_TRACK_H - 3.f;
         if (gx1 > gx0) {
-            dl->AddRectFilled({gx0,gy0},{gx1,gy1}, IM_COL32(255,255,255,35), 2.f);
-            dl->AddRect({gx0,gy0},{gx1,gy1}, IM_COL32(255,255,255,160), 2.f, 0, 1.5f);
+            dl->AddRectFilled({gx0,gy0},{gx1,gy1}, kit::hex(0xFFFFFF, 0.14f), 2.f);
+            dl->AddRect({gx0,gy0},{gx1,gy1}, kit::hex(0xFFFFFF, 0.63f), 2.f, 0, 1.5f);
         }
         track_y += TL_TRACK_H;  // push "+ Add Track" down so they don't overlap
     }
@@ -5019,7 +4767,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     FXType ft = (FXType)*(const int*)pay->Data;
                     Clip cl; cl.clip_type = ClipType::Effect; cl.fx_type = ft;
                     cl.start = drop_t; cl.end = drop_t + 5.f;
-                    make_new_track(std::move(cl), (std::string("Drop FX: ") + fx_type_name(ft)).c_str(), false);
+                    make_new_track(std::move(cl), (std::string("Drop FX: ") + fx_type_display(ft)).c_str(), false);
                 }
                 if (const ImGuiPayload* pay = ImGui::AcceptDragDropPayload("FX_AUDIO")) {
                     FXType ft = (FXType)*(const int*)pay->Data;
@@ -5031,7 +4779,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     cl.audio_fx.delay_on         = (ft == FXType::AudioDelay);
                     cl.audio_fx.reverb_on        = (ft == FXType::AudioReverb);
                     cl.audio_fx.voice_convert_on = (ft == FXType::AudioVoiceConvert);
-                    make_new_track(std::move(cl), (std::string("Drop audio FX: ") + fx_type_name(ft)).c_str(), false);
+                    make_new_track(std::move(cl), (std::string("Drop audio FX: ") + fx_type_display(ft)).c_str(), false);
                 }
                 auto new_track_media = [&](const char* ptype) {
                     if (const ImGuiPayload* pay = ImGui::AcceptDragDropPayload(ptype)) {
@@ -5067,10 +4815,9 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     recent_media_push(path, MediaKind::Audio);
                 }
                 // Highlight drop zone
-                dl->AddRectFilled(dz_tl, dz_br, IM_COL32(180,130,255,20));
-                dl->AddLine(dz_tl, {dz_br.x, dz_tl.y}, IM_COL32(180,130,255,160), 1.5f);
-                dl->AddText({dz_tl.x + 6.f, dz_tl.y + (TL_TRACK_H - 13.f) * 0.5f},
-                            IM_COL32(180,130,255,180), "+ New Track");
+                dl->AddRectFilled(dz_tl, dz_br, kit::fade(kit::color::accent, 0.08f));
+                dl->AddLine(dz_tl, {dz_br.x, dz_tl.y}, kit::fade(kit::color::accent, 0.63f), 1.5f);
+                kit::draw_text(dl, kit::Text::Label, {dz_tl.x + 12.f, dz_tl.y}, {dz_br.x, dz_br.y}, kit::color::accent, "New track");
                 ImGui::EndDragDropTarget();
             }
         }
@@ -5095,7 +4842,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 const Clip& se = brick.fx_chain[(size_t)s_fxlane_idx];
                 const BodyFXInfo* bfi = (se.clip_type == ClipType::BodyFX)
                     ? body_fx_find_info(se.body_fx_type) : nullptr;
-                ImGui::TextDisabled("%s", bfi ? bfi->name : fx_type_name(se.fx_type));
+                ImGui::TextDisabled("%s", bfi ? bfi->name : fx_type_display(se.fx_type));
                 ImGui::Separator();
                 int act = 0;   // 0=none 1=dup 3=paste 4=del; Copy applies inline (uses se)
                 if (ImGui::MenuItem("Duplicate")) act = 1;
@@ -5477,8 +5224,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             static bool rename_open = false;
             if (!rename_open) { strncpy(rename_buf, ct->name.c_str(), 63); }
             ImGui::SetNextItemWidth(140.f);
-            if (ImGui::InputText("##rename", rename_buf, sizeof(rename_buf),
-                    ImGuiInputTextFlags_EnterReturnsTrue)) {
+            if (kit::input_text("##rename", rename_buf, sizeof(rename_buf), ImGuiInputTextFlags_EnterReturnsTrue)) {
                 ct->name = rename_buf;
                 history_push(state, "Rename track");
                 ImGui::CloseCurrentPopup();

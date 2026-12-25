@@ -682,7 +682,6 @@ struct RenderSettings {
     bool        high_profile  = false;    // false=Main, true=High
     RenderPlatform platform   = RenderPlatform::Custom; // platform upload preset
     bool        use_vaapi     = true;     // use VAAPI HW encoder when available (AMD/Intel on Linux)
-    bool        advanced_open = false;    // UI collapsible state
     bool        gif_export    = false;    // output animated GIF instead of MP4
     int         gif_fps       = 12;       // GIF playback framerate (8/12/15/24)
     int         gif_scale     = 50;       // output scale percent (25/50/75/100)
@@ -725,7 +724,7 @@ struct Marker {
 
 struct AppState {
     // splash
-    float splash_timer = 1.6f;  // counts down from launch; studio shows when <= 0
+    float splash_timer = 0.55f; // counts down from launch
     bool  in_studio    = false; // false = show the home/launcher; true = the editor
 
     // iOS live-FX: the ordered render-time FX stack the Metal backend applies to
@@ -875,11 +874,6 @@ struct AppState {
     std::string    out_wav;
     std::string    out_srt;
 
-    // UI layout — user-dragged splitter positions (0 = auto)
-    float panel_w    = 0.f;   // right panel width
-    float tl_h_frac  = 0.f;   // timeline height as fraction of avail_h (0 = auto)
-    float term_h_frac = 0.f;  // terminal height as fraction of avail_h (0 = auto)
-
     // audio extraction (ffmpeg demux, no ML)
     bool        extract_running      = false;
     bool        extract_done         = false;
@@ -938,9 +932,8 @@ struct AppState {
 
     // frame snapshot
     bool        snapshot_running  = false;
-    std::string snapshot_msg;           // shown in preview corner after save
-    double      snapshot_msg_t    = 0.0; // ImGui::GetTime() when message was set
-    bool        snapshot_msg_new  = false; // render thread sets; UI stamps time
+    std::string snapshot_msg;
+    bool        snapshot_msg_new  = false; // set with snapshot_msg; the UI shows it and clears both
 
     // IPC-requested snapshot (ipc_server sets request; GL thread fulfills and sets done)
     bool        snapshot_request    = false;

@@ -1,115 +1,64 @@
 #include "screens.h"
-#include "theme.h"
+#include "kit/kit.h"
+#include "prefs.h"
 #include "../app.h"
 #include "../paths.h"
-#include <imgui.h>
-#include <string>
-#include <vector>
 #include <filesystem>
 
-extern ImFont* g_font_bold;
-
 namespace fs = std::filesystem;
+using namespace kit;
 
-// ── Model presence check ──────────────────────────────────────────────────────
-
-struct ModelEntry {
-    std::string filename;
-    std::string label;
-};
-
-static const ModelEntry kRequiredModels[] = {
-    { "ggml-large-v3-turbo-q5_0.bin", "Whisper ggml-large-v3-turbo"   },
-    { "Kim_Vocal_2.onnx",             "Kim_Vocal_2 MDX vocal model"    },
-    { "u2net_human_seg.onnx",         "u2net human segmentation model" },
-    { "hubert.onnx",                  "HuBERT voice features model"    },
-};
-
-static std::vector<std::string> missing_models() {
-    std::string mdir = app_models_dir();
-    std::vector<std::string> missing;
-    for (auto& m : kRequiredModels) {
-        if (!fs::exists(mdir + "/" + m.filename))
-            missing.push_back(m.label);
+const std::vector<ModelStatus>& optional_models() {
+    static double s_checked = -10.0;
+    static std::vector<ModelStatus> v = {
+        {"Lyrics from a song", "ggml-large-v3-turbo-q5_0.bin", false},
+        {"Vocal separation", "Kim_Vocal_2.onnx", false},
+        {"Person cutout", "u2net_human_seg.onnx", false},
+        {"Voice conversion", "hubert.onnx", false},
+    };
+    double now = ImGui::GetTime();
+    if (now - s_checked > 2.0) {
+        s_checked = now;
+        std::error_code ec;
+        for (ModelStatus& m : v) m.installed = fs::exists(fs::path(app_models_dir()) / m.file, ec);
     }
-    return missing;
+    return v;
 }
 
-// ── Setup screen ──────────────────────────────────────────────────────────────
-
+// Shown once. The app works without any of these, so it never blocks a launch.
 void ui_setup(AppState& state) {
-    // On first entry: check models and auto-advance if all present
-    static bool s_checked = false;
-    if (!s_checked) {
-        s_checked = true;
-        if (missing_models().empty()) {
-            state.models_ready  = true;
-            state.models_skipped = true;
-            return;
-        }
-    }
+    const auto& models = optional_models();
+    bool missing = false;
+    for (auto& m : models) missing |= !m.installed;
+    if (!missing || prefs().setup_seen) { state.models_skipped = true; return; }
 
-    // If already advancing, skip drawing
-    if (state.models_skipped) return;
-
-    ImGuiIO& io = ImGui::GetIO();
-    float W = io.DisplaySize.x, H = io.DisplaySize.y;
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled({0,0},{W,H}, to_u32(Col::bg));
-
-    auto missing = missing_models();
-
-    const float cw = 520.f;
-    const float ch = 80.f + (float)missing.size() * 24.f + 80.f;
-    ImGui::SetCursorPos({(W-cw)*0.5f, (H-ch)*0.5f});
-
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, to_u32(Col::bg_soft));
-    ImGui::PushStyleColor(ImGuiCol_Border,  to_u32(Col::line));
-    ImGui::BeginChild("##setup_card", {cw, ch}, ImGuiChildFlags_Borders);
-
-    float iw  = ImGui::GetContentRegionAvail().x;
-    float pad = ImGui::GetStyle().WindowPadding.x + 16.f;
-
-    ImGui::Dummy({0.f, 20.f});
-
-    const char* title = "Missing Models";
-    ImGui::SetCursorPosX((iw - ImGui::CalcTextSize(title).x) * 0.5f
-                          + ImGui::GetStyle().WindowPadding.x);
-    ImGui::PushFont(g_font_bold);
-    ImGui::TextUnformatted(title);
-    ImGui::PopFont();
-    ImGui::Dummy({0.f, 10.f});
-
-    ImGui::SetCursorPosX(pad);
-    ImGui::PushStyleColor(ImGuiCol_Text, Col::muted);
-    ImGui::TextUnformatted("Place the models/ folder next to the binary.");
+    ImVec2 ds = ImGui::GetIO().DisplaySize;
+    const float w = 460.f, h = 380.f;
+    ImGui::SetCursorPos({snap((ds.x - w) * 0.5f), snap((ds.y - h) * 0.45f)});
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, color::panel);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 12.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(28.f, 24.f));
+    ImGui::BeginChild("##setup", {w, h}, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
-    ImGui::Dummy({0.f, 8.f});
-
-    for (auto& name : missing) {
-        ImGui::SetCursorPosX(pad);
-        ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(255,120,80,255));
-        ImGui::TextUnformatted(("  \xe2\x9c\x97  " + name).c_str());
-        ImGui::PopStyleColor();
+    text(Text::Title, "Ready to edit");
+    text_wrapped(Text::Body, "A few features need a model file that is not installed. Everything else works now, and you can add these later.");
+    gap(space::m);
+    for (const ModelStatus& m : models) {
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        float iw = ImGui::GetContentRegionAvail().x;
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        draw_icon(dl, m.installed ? ico::check_circle : ico::circle_dashed, {p.x + 9.f, p.y + 14.f}, 18.f, m.installed ? color::ok : color::text_3, m.installed);
+        draw_text(dl, Text::Label, {p.x + 28.f, p.y}, {p.x + iw, p.y + 28.f}, color::text, m.feature);
+        draw_text(dl, Text::Caption, {p.x + 180.f, p.y}, {p.x + iw, p.y + 28.f}, color::text_3, m.installed ? "Installed" : m.file, Align::Right);
+        gap(30.f);
     }
-
-    ImGui::Dummy({0.f, 16.f});
-
-    float bw = 160.f;
-    ImGui::SetCursorPosX((iw - bw) * 0.5f + ImGui::GetStyle().WindowPadding.x);
-    ImGui::PushStyleColor(ImGuiCol_Text, Col::muted);
-    if (ImGui::Button("Continue anyway", {bw, 28.f}))
+    gap(space::m);
+    text_wrapped(Text::Caption, "Files go into " + app_models_dir() + ". Settings shows what is installed.", color::text_3);
+    ImGui::SetCursorPos({w - 28.f - 120.f, h - 24.f - metric::row_large});
+    if (button("Continue", {.kind = Kind::Primary, .width = 120.f, .height = metric::row_large}) || ImGui::IsKeyPressed(ImGuiKey_Enter, false)) {
+        prefs().setup_seen = true;
         state.models_skipped = true;
-    ImGui::PopStyleColor();
-
+    }
     ImGui::EndChild();
-    ImGui::PopStyleColor(2);
-}
-
-// ── Re-download modal — no-op (models are bundled) ───────────────────────────
-
-void ui_model_download_modal(AppState& state) {
-    // Models are bundled — nothing to download.
-    (void)state;
 }

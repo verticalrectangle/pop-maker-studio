@@ -11,15 +11,16 @@ enum class PanelView {
     Clip, Typography, HostFX, HostAudioFX, Project, History, // tab-bar views
     LibBG, LibText, LibLyric, LibFX, LibAdj, LibAFX, LibVID, LibIMG, LibAUD, LibBFX, // library browsers
     LibBin,                                              // project bin (this-project media)
+    LibShape, LibRecord,
     OverrideFX, OverrideAdj, OverrideBG, OverrideAudioFX, OverrideMultiFX, OverrideAudioMultiFX, // clip-type overrides
     Filters,      // face filters for the selected camera brick
 };
 
 // ── Timeline layout constants ─────────────────────────────────────────────────
-static constexpr float TL_LABEL_W     = 120.f;
-static constexpr float TL_TRACK_H     = 42.f;
+static constexpr float TL_LABEL_W     = 152.f;
+static constexpr float TL_TRACK_H     = 44.f;
 static constexpr float TL_RULER_H     = 34.f;  // loop-brace lane (top) + ticks/markers
-static constexpr float TL_SCROLLBAR_H = 14.f;
+static constexpr float TL_SCROLLBAR_H = 10.f;
 static constexpr float TL_VSCROLLBAR_W = 10.f;
 
 // ── Timeline drag/select state ────────────────────────────────────────────────

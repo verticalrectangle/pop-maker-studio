@@ -1,114 +1,42 @@
-// pipeline_ui.cpp — the on-screen status strips for the ML pipeline and the
-// windowed-search runs. The pipeline LOGIC lives engine-side in
-// src/pipeline_core.cpp; these draw its state.
-#include "studio_types.h"
-#include "studio_shared.h"
+// pipeline_ui.cpp — status strips for the ML pipeline and transcript searches.
+// The logic lives engine-side in src/pipeline_core.cpp; these draw its state.
 #include "pipeline.h"
-#include "theme.h"
+#include "kit/kit.h"
 #include "../app.h"
-#include <imgui.h>
-#include <imgui_internal.h>
+#include "../transcribe.h"
 
-extern ImFont* g_font_bold;
-
-// ── Pipeline inline strip ─────────────────────────────────────────────────────
-
-void draw_pipeline_strip(AppState& state, float w) {
-    if (state.pipeline.stage == PipelineStage::Idle ||
-        state.pipeline.stage == PipelineStage::Done ||
-        state.pipeline.stage == PipelineStage::Error) return;
-
+static void strip(const char* id, const std::string& title, const std::string& detail, float progress, float w) {
+    using namespace kit;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 p = ImGui::GetCursorScreenPos();
-    float  h = 32.f;
-
-    dl->AddRectFilled(p, {p.x + w, p.y + h}, to_u32(Col::bg_soft));
-    dl->AddLine({p.x, p.y + h}, {p.x + w, p.y + h}, to_u32(Col::line));
-
-    // Clean progress bar along the bottom edge — same look as bg removal. An
-    // indeterminate sweep until real progress starts (model download / warmup).
-    float pp = state.pipeline.progress > 0.001f ? state.pipeline.progress : -1.f;
-    ui_progress_bar(dl, p.x, p.y + h - 3.f, w, pp, IM_COL32(255, 165, 0, 255), 3.f);
-
-    // Status dot
-    float pulse = 0.5f + 0.5f * sinf((float)ImGui::GetTime() * 4.f);
-    dl->AddCircleFilled({p.x + 14.f, p.y + h * 0.5f}, 4.f,
-        ImGui::ColorConvertFloat4ToU32({1.f, 1.f, 1.f, pulse}));
-
-    // Text — status + raw debug line
-    std::string msg = state.pipeline.message.empty() ?
-        "Processing…" : state.pipeline.message;
-    char buf[256];
-    snprintf(buf, sizeof(buf), "%s  %d%%", msg.c_str(),
-        (int)(state.pipeline.progress * 100.f));
-    dl->AddText({p.x + 26.f, p.y + 3.f}, to_u32(Col::muted), buf);
-    if (!state.pipeline.raw_line.empty()) {
-        // truncate long lines for display
-        std::string raw = state.pipeline.raw_line;
-        if (raw.size() > 120) raw = raw.substr(0, 117) + "...";
-        dl->AddText(ImGui::GetFont(), 10.f, {p.x + 26.f, p.y + 15.f},
-            to_u32(Col::dim), raw.c_str());
-    }
-
-    // Cancel button (draw as text, handle click)
-    const char* cancel_lbl = "Cancel";
-    float cx = p.x + w - ImGui::CalcTextSize(cancel_lbl).x - 16.f;
-    ImVec2 mp = ImGui::GetIO().MousePos;
-    bool hov = mp.x >= cx && mp.y >= p.y && mp.y < p.y + h;
-    dl->AddText({cx, p.y + 3.f},
-        to_u32(hov ? Col::fg : Col::muted), cancel_lbl);
-    if (hov && ImGui::IsMouseClicked(0)) transcribe_cancel();
-
-    ImGui::Dummy({w, h});
+    const float h = 32.f, cy = p.y + h * 0.5f;
+    spinner(dl, {p.x + 20.f, cy}, 6.f, color::accent);
+    float tw = text_width(Text::Label, title);
+    draw_text(dl, Text::Label, {p.x + 36.f, p.y}, {p.x + 40.f + tw, p.y + h}, color::text, title);
+    draw_text(dl, Text::Caption, {p.x + 48.f + tw, p.y}, {p.x + w - 260.f, p.y + h}, color::text_3, detail);
+    kit::progress(dl, {p.x + w - 240.f, cy - 2.f}, 140.f, progress);
+    ImGui::SetCursorScreenPos({p.x + w - 84.f, p.y + 4.f});
+    ImGui::PushID(id);
+    if (button("Cancel", {.kind = Kind::Ghost, .width = 72.f, .height = metric::row_small})) transcribe_cancel();
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos({p.x, p.y + h});
 }
 
-// ── Find-and-add-clip search strip ────────────────────────────────────────────
-//
-// Agent-driven windowed transcript searches (find_and_add_clip /
-// search_transcript) used to run invisibly — the human only saw a clip
-// appear (or not) at the end.  This mirrors draw_pipeline_strip so a search
-// in progress shows up in the same status bar with its current chunk range,
-// progress, and a cancel button.  See feedback_agent_tools_visible_ui.
+bool pipeline_visible(const AppState& s) {
+    return s.pipeline.stage != PipelineStage::Idle && s.pipeline.stage != PipelineStage::Done &&
+           s.pipeline.stage != PipelineStage::Error;
+}
+
+void draw_pipeline_strip(AppState& state, float w) {
+    if (!pipeline_visible(state)) return;
+    float p = state.pipeline.progress;
+    strip("pipeline", state.pipeline.message.empty() ? "Working" : state.pipeline.message, "", p > 0.001f ? p : -1.f, w);
+}
+
 void draw_search_strip(float w) {
     if (!transcribe_search_running()) return;
-
     SearchStatus s = transcribe_search_status();
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    float  h = 32.f;
-
-    dl->AddRectFilled(p, {p.x + w, p.y + h}, to_u32(Col::bg_soft));
-    dl->AddLine({p.x, p.y + h}, {p.x + w, p.y + h}, to_u32(Col::line));
-
-    dl->AddRectFilled(p, {p.x + w * s.progress, p.y + h},
-        IM_COL32(255,255,255,18));
-
-    float pulse = 0.5f + 0.5f * sinf((float)ImGui::GetTime() * 4.f);
-    dl->AddCircleFilled({p.x + 14.f, p.y + h * 0.5f}, 4.f,
-        ImGui::ColorConvertFloat4ToU32({1.f, 1.f, 1.f, pulse}));
-
-    std::string msg = s.message.empty() ? "Searching transcript…" : s.message;
-    char buf[256];
-    snprintf(buf, sizeof(buf), "Search  •  %s  %d%%",
-        msg.c_str(), (int)(s.progress * 100.f));
-    dl->AddText({p.x + 26.f, p.y + 3.f}, to_u32(Col::muted), buf);
-
-    if (s.total_sec > 0.f) {
-        char range[64];
-        snprintf(range, sizeof(range), "%.0fs / %.0fs scanned",
-            s.current_sec, s.total_sec);
-        dl->AddText(ImGui::GetFont(), 10.f, {p.x + 26.f, p.y + 15.f},
-            to_u32(Col::dim), range);
-    }
-
-    const char* cancel_lbl = "Cancel";
-    float cx = p.x + w - ImGui::CalcTextSize(cancel_lbl).x - 16.f;
-    ImVec2 mp = ImGui::GetIO().MousePos;
-    bool hov = mp.x >= cx && mp.y >= p.y && mp.y < p.y + h;
-    dl->AddText({cx, p.y + 3.f},
-        to_u32(hov ? Col::fg : Col::muted), cancel_lbl);
-    if (hov && ImGui::IsMouseClicked(0)) transcribe_cancel();
-
-    ImGui::Dummy({w, h});
+    char range[64] = "";
+    if (s.total_sec > 0.f) snprintf(range, sizeof range, "%.0f of %.0f s", s.current_sec, s.total_sec);
+    strip("search", s.message.empty() ? "Searching the transcript" : s.message, range, s.progress, w);
 }

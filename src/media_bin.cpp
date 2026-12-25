@@ -75,7 +75,7 @@ void bin_backfill_from_timeline(AppState& state) {
     }
 }
 
-// MediaKind enum in panel_media.h { Video, Image, Audio };
+static void recent_media_write();
 
 void recent_media_push(const std::string& path, MediaKind kind) {
     auto& r   = recent_media();
@@ -85,6 +85,18 @@ void recent_media_push(const std::string& path, MediaKind kind) {
     vec.erase(std::remove(vec.begin(), vec.end(), path), vec.end());
     vec.insert(vec.begin(), path);
     if (vec.size() > 24) vec.resize(24);
+    recent_media_write();
+}
+
+void recent_media_remove(const std::string& path) {
+    auto& r = recent_media();
+    for (auto* v : {&r.videos, &r.images, &r.audio})
+        v->erase(std::remove(v->begin(), v->end(), path), v->end());
+    recent_media_write();
+}
+
+static void recent_media_write() {
+    auto& r = recent_media();
     try {
         nlohmann::json j;
         j["videos"] = r.videos;

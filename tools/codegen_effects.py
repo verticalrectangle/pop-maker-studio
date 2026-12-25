@@ -242,53 +242,22 @@ def main():
     write(os.path.join(GEN_DIR, "fx_project_read.h"), "\n".join(lines) + "\n")
 
     # ── fx_ui_inspector.h ─────────────────────────────────────────────────────
-    # Amount slider first (system), then effect params with beat sync buttons.
-    # Every base slider routes through the kfx() lambda (defined at each include
-    # site) = the shared kf_slider keyframe control: diamond toggle, prev/next
-    # nav, autokey. When a param's beat-sync is ON the beat curve owns the
-    # animation, so we fall back to a disabled raw slider + the beat-intensity
-    # slider (no keyframe diamonds — they wouldn't apply).
+    # Amount first (system), then the effect's own parameters. Both include
+    # sites define kfs() (keyframable row) and kfb() (the same row plus the
+    # beat-sync switch); transform effects have no beat sync.
     lines = []
     for e in effects:
         eid = e["id"]
-        elabel = e["label"]
         lines.append(f'        case FXType::{e["enum"]}:')
-        lines.append(f'            kfx("fx_{eid}_amount", "Amount", &clip.fx_{eid}_amount, 0.0f, 1.0f, "%.2f", sw);')
-        for i, p in enumerate(e["params"]):
+        lines.append(f'            kfs("fx_{eid}_amount", "Amount", &clip.fx_{eid}_amount, 0.0f, 1.0f, "%.2f");')
+        for p in e["params"]:
             if p.get("hidden"): continue
-            pname = p["name"]
-            plabel = p["label"]
-            pmin = float(p["min"]); pmax = float(p["max"]); pfmt = p["fmt"]
-            is_transform = e.get("kind") == "transform"
-            lines.append('            ImGui::Dummy({0.f, 4.f});')
-            if is_transform:
-                # Transform effects: keyframable slider only (no beat sync).
-                lines.append(f'            kfx("fx_{eid}_{pname}", "{plabel}", &clip.fx_{eid}_{pname}, {pmin}f, {pmax}f, "{pfmt}", sw);')
+            field = f'fx_{eid}_{p["name"]}'
+            rng = f'{float(p["min"])}f, {float(p["max"])}f, "{p["fmt"]}"'
+            if e.get("kind") == "transform":
+                lines.append(f'            kfs("{field}", "{p["label"]}", &clip.{field}, {rng});')
             else:
-                lines.append(f'            {{')
-                lines.append(f'                bool _bon = clip.fx_{eid}_{pname}_beat > 0.001f;')
-                lines.append(f'                if (_bon) {{')
-                lines.append(f'                    ui_label("{plabel}");')
-                lines.append(f'                    ImGui::BeginDisabled();')
-                lines.append(f'                    ImGui::SetNextItemWidth(sw - 26.f);')
-                lines.append(f'                    ImGui::SliderFloat("##gen_{eid}_{pname}", &clip.fx_{eid}_{pname}, {pmin}f, {pmax}f, "{pfmt}");')
-                lines.append(f'                    ImGui::EndDisabled();')
-                lines.append(f'                }} else {{')
-                lines.append(f'                    kfx("fx_{eid}_{pname}", "{plabel}", &clip.fx_{eid}_{pname}, {pmin}f, {pmax}f, "{pfmt}", sw - 26.f);')
-                lines.append(f'                }}')
-                lines.append(f'                ImGui::SameLine(0.f, 4.f);')
-                lines.append(f'                ImGui::PushStyleColor(ImGuiCol_Text, _bon ? IM_COL32(255,200,50,255) : IM_COL32(120,120,140,200));')
-                lines.append(f'                if (ImGui::SmallButton("B##bt_{eid}_{pname}")) {{')
-                lines.append(f'                    clip.fx_{eid}_{pname}_beat = _bon ? 0.f : 0.5f;')
-                lines.append(f'                    history_push(state, "{elabel}: Beat Sync");')
-                lines.append(f'                }}')
-                lines.append(f'                ImGui::PopStyleColor();')
-                lines.append(f'                if (_bon) {{')
-                lines.append(f'                    ImGui::SetNextItemWidth(sw);')
-                lines.append(f'                    ImGui::SliderFloat("##bi_{eid}_{pname}", &clip.fx_{eid}_{pname}_beat, 0.0f, 1.0f, "beat %.2f");')
-                lines.append(f'                    if (ImGui::IsItemDeactivatedAfterEdit()) history_push(state, "{elabel}: Beat Intensity");')
-                lines.append(f'                }}')
-                lines.append(f'            }}')
+                lines.append(f'            kfb("{field}", "{p["label"]}", &clip.{field}, &clip.{field}_beat, {rng});')
         lines.append('            break;')
         lines.append('')
     write(os.path.join(GEN_DIR, "fx_ui_inspector.h"), "\n".join(lines))
@@ -364,34 +333,6 @@ def main():
     lines.append("    }")
     lines.append("}")
     write(os.path.join(GEN_DIR, "fx_attached_defaults.h"), "\n".join(lines) + "\n")
-
-    # ── fx_attached_ui.h ──────────────────────────────────────────────────────
-    # Inspector UI for a single AttachedFX — operates on afx.amount and afx.params[i].
-    lines = ["static void fx_attached_inspector(AttachedFX& afx, float sw, AppState& state, Clip& clip) {",
-             "    (void)clip;",
-             "    switch (afx.type) {"]
-    for e in effects:
-        eid = e["id"]
-        visible_params = [p for p in e["params"] if not p.get("hidden")]
-        n = len(visible_params)
-        lines.append(f'        case FXType::{e["enum"]}: {{')
-        lines.append(f'            if ((int)afx.params.size() < {n}) afx.params.resize({n}, 0.f);')
-        lines.append(f'            ui_label("Amount");')
-        lines.append(f'            ImGui::SetNextItemWidth(sw);')
-        lines.append(f'            ImGui::SliderFloat("##afx_{eid}_amount", &afx.amount, 0.0f, 1.0f, "%.2f");')
-        lines.append(f'            if (ImGui::IsItemDeactivatedAfterEdit()) history_push(state, "{e["label"]}: Amount");')
-        for i, p in enumerate(visible_params):
-            lines.append(f'            ImGui::Dummy({{0.f, 4.f}});')
-            lines.append(f'            ui_label("{p["label"]}");')
-            lines.append(f'            ImGui::SetNextItemWidth(sw);')
-            lines.append(f'            ImGui::SliderFloat("##afx_{eid}_{p["name"]}", &afx.params[{i}], {float(p["min"])}f, {float(p["max"])}f, "{p["fmt"]}");')
-            lines.append(f'            if (ImGui::IsItemDeactivatedAfterEdit()) history_push(state, "{e["label"]}: {p["label"]}");')
-        lines.append(f'            break;')
-        lines.append(f'        }}')
-    lines.append("        default: break;")
-    lines.append("    }")
-    lines.append("}")
-    write(os.path.join(GEN_DIR, "fx_attached_ui.h"), "\n".join(lines) + "\n")
 
     # ── fx_clip_set_dispatch.h ────────────────────────────────────────────────
     # Runtime param setter used by IPC set_clip_fx command.

@@ -52,16 +52,28 @@ std::vector<std::string> recent_projects_list() {
     return out;
 }
 
+std::vector<std::string> recent_projects_all() { return recents_store(); }
+
+static void recents_write() {
+    try {
+        fs::create_directories(fs::path(recents_path()).parent_path());
+        std::ofstream(recents_path()) << nlohmann::json(recents_store()).dump(2);
+    } catch (...) {}
+}
+
 void recent_projects_push(const std::string& path) {
     if (path.empty()) return;
     auto& v = recents_store();
     v.erase(std::remove(v.begin(), v.end(), path), v.end());
     v.insert(v.begin(), path);
     if (v.size() > 30) v.resize(30);
-    try {
-        fs::create_directories(fs::path(recents_path()).parent_path());
-        std::ofstream(recents_path()) << nlohmann::json(v).dump(2);
-    } catch (...) {}
+    recents_write();
+}
+
+void recent_projects_remove(const std::string& path) {
+    auto& v = recents_store();
+    v.erase(std::remove(v.begin(), v.end(), path), v.end());
+    recents_write();
 }
 
 static std::string recovery_dir() {

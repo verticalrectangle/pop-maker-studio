@@ -212,7 +212,18 @@ set(PMS_APP_SOURCES
     src/ui/screen_splash.cpp
     src/ui/screen_setup.cpp
     src/ui/screen_home.cpp
-    src/ui/screen_studio.cpp
+    src/ui/commands.cpp
+    src/ui/fx_catalog.cpp
+    src/ui/library.cpp
+    src/ui/palette.cpp
+    src/ui/prefs.cpp
+    src/ui/project_actions.cpp
+    src/ui/settings.cpp
+    src/ui/shell.cpp
+    src/ui/studio_tick.cpp
+    src/ui/transport.cpp
+    src/ui/tutorial.cpp
+    src/ui/workspace_makeup.cpp
     src/ui/studio_shared.cpp
     src/ui/canvas.cpp
     src/ui/timeline.cpp
@@ -224,7 +235,12 @@ set(PMS_APP_SOURCES
     src/ui/export_ui.cpp
     src/ui/panel_terminal.cpp
     src/ui/panel_agent.cpp
-    src/ui/theme.cpp
+    src/ui/kit/color.cpp
+    src/ui/kit/containers.cpp
+    src/ui/kit/controls.cpp
+    src/ui/kit/gallery.cpp
+    src/ui/kit/style.cpp
+    src/ui/kit/thumbs.cpp
 )
 
 # The engine as a static library: the compile-time boundary the iOS port
@@ -249,6 +265,7 @@ endif()
 if(NOT PMS_ENGINE_ONLY)
 add_executable(pop-maker-studio ${PMS_APP_SOURCES} ${IMGUI_APP_SOURCES})
 target_link_libraries(pop-maker-studio PRIVATE pms-engine)
+set_target_properties(pop-maker-studio PROPERTIES CXX_STANDARD 20)   # the UI kit takes designated initialisers
 endif()
 add_custom_target(check_engine_deps
     COMMAND ${CMAKE_SOURCE_DIR}/tools/check_engine_deps.sh
@@ -456,6 +473,22 @@ add_dependencies(pop-maker-studio embed_mono)
 endif()
 # Script clips register it as the built-in "Mono" family (src/script_context2d.cpp).
 add_dependencies(pms-engine embed_mono)
+
+# Embed the desktop UI faces: Inter weights, tabular figures, icons.
+file(GLOB UI_FONT_FILES ${CMAKE_SOURCE_DIR}/assets/fonts/ui/*.ttf)
+add_custom_command(
+    OUTPUT ${CMAKE_BINARY_DIR}/ui_fonts.h
+    COMMAND ${CMAKE_SOURCE_DIR}/scripts/embed_fonts_dir.sh
+            ${CMAKE_SOURCE_DIR}/assets/fonts/ui
+            ${CMAKE_BINARY_DIR}/ui_fonts.h
+            --no-table
+    DEPENDS ${UI_FONT_FILES} ${CMAKE_SOURCE_DIR}/scripts/embed_fonts_dir.sh
+    COMMENT "Embedding UI fonts"
+)
+add_custom_target(embed_ui_fonts DEPENDS ${CMAKE_BINARY_DIR}/ui_fonts.h)
+if(NOT PMS_ENGINE_ONLY)
+add_dependencies(pop-maker-studio embed_ui_fonts)
+endif()
 
 # Embed all bundled display typefaces (typography presets) as one byte-array
 # header with a master table. Add/remove a .ttf in assets/fonts/display and

@@ -738,7 +738,7 @@ bool project_save(const AppState& state, const std::string& path) {
     w.pod(state.selected_track); w.pod(state.selected_clip);
     w.pod(state.playhead); w.pod(state.duration);
     w.pod(state.tl_scroll); w.pod(state.tl_zoom); w.pod(state.tl_v_scroll);
-    w.pod(state.panel_w); w.pod(state.tl_h_frac);
+    w.pod(0.f); w.pod(0.f);   // panel sizes until v72; now a per-machine preference
 
     // Style
     w.pod((uint8_t)AnimStyle::None); w.pod(state.font_weight);
@@ -856,7 +856,7 @@ static bool project_load_pass(AppState& state, const std::string& path, int fx_o
     state.playhead       = r.pod<float>(); state.duration    = r.pod<float>();
     state.tl_scroll      = r.pod<float>(); state.tl_zoom     = r.pod<float>();
     state.tl_v_scroll    = r.pod<float>();
-    state.panel_w        = r.pod<float>(); state.tl_h_frac   = r.pod<float>();
+    r.pod<float>(); r.pod<float>();   // panel sizes, unused
 
     // Style
     r.pod<uint8_t>(); state.style = AnimStyle::None; // project-level anim style is always None; presets own it
