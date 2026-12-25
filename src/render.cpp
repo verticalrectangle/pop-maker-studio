@@ -89,6 +89,7 @@ std::string render_platform_check(const AppState& state) {
 #include "stb_image_write.h"  // impl in stb_impl.cpp (always compiled)
 
 #include "stb_image.h"  // declarations only — implementation lives in video.cpp
+#include "paths.h"      // cache_path
 #include "proxy.h"      // proxy_still_path — exotic-format still fallback
 
 #include <fstream>
@@ -156,54 +157,27 @@ static bool write_wav_f32(const std::string& path, const float* smp, size_t n) {
     return ok;
 }
 
-static bool decode_to_pcm(const std::string& src, std::vector<float>& out) {
-    std::string tmp = "/tmp/pms_bake_" +
-                      std::to_string(std::hash<std::string>{}(src)) + ".raw";
-    const char* args[] = {
-        "ffmpeg", "-hide_banner", "-loglevel", "error",
-        "-y", "-i", src.c_str(),
-        "-vn", "-ar", "44100", "-ac", "2", "-f", "f32le", tmp.c_str(),
-        nullptr
-    };
-    pid_t pid = fork();
-    if (pid == 0) {
-        int dn = open("/dev/null", O_WRONLY);
-        if (dn >= 0) { dup2(dn, STDOUT_FILENO); dup2(dn, STDERR_FILENO); close(dn); }
-        execvp("ffmpeg", const_cast<char**>(args));
-        _exit(127);
-    }
-    if (pid < 0) return false;
-    int st = 0; waitpid(pid, &st, 0);
-    if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) return false;
-    FILE* f = fopen(tmp.c_str(), "rb");
-    if (!f) return false;
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f); rewind(f);
-    if (sz > 0) {
-        out.resize((size_t)sz / sizeof(float));
-        size_t got = fread(out.data(), sizeof(float), out.size(), f);
-        out.resize(got);
-    }
-    fclose(f);
-    ::unlink(tmp.c_str());
-    return !out.empty();
-}
-
 static std::string bake_audio_fx_wav(const std::string& src,
                                      const std::vector<AudioFXSegment>& segs) {
-    uint64_t fxh = audio_fx_segments_hash(segs);
-    uint64_t key = fxh ^ (uint64_t)std::hash<std::string>{}(src);
-    char out_path[160];
-    snprintf(out_path, sizeof(out_path), "/tmp/pms_fxbake_%016llx.wav",
-             (unsigned long long)key);
-    if (fs::exists(out_path)) return out_path;
+    std::error_code ec;
+    const auto changed = fs::last_write_time(src, ec).time_since_epoch().count();
+    char suffix[64];
+    snprintf(suffix, sizeof(suffix), "_fx_%016llx_%llx.wav",
+             (unsigned long long)audio_fx_segments_hash(segs), (unsigned long long)changed);
+    const std::string out_path = cache_path(src, suffix);
+    if (fs::exists(out_path, ec)) return out_path;
 
-    std::vector<float> pcm;
-    if (auto have = audio_source_pcm(src)) pcm.assign(have->data, have->data + have->size);
-    else if (!decode_to_pcm(src, pcm)) return "";
+    auto source = audio_source_pcm(src);
+    if (!source) source = audio_decode(src);
+    if (!source) return "";
+    std::vector<float> pcm(source->data, source->data + source->size);
+    source.reset();
     pcm = process_audio_fx_segments(std::move(pcm), segs, 44100.f);
     if (pcm.empty()) return "";
-    if (!write_wav_f32(out_path, pcm.data(), pcm.size())) return "";
+    const std::string part = out_path + ".part";     // a full disk must not leave half a file to be found
+    if (!write_wav_f32(part, pcm.data(), pcm.size())) return "";
+    fs::rename(part, out_path, ec);
+    if (ec) return "";
     return out_path;
 }
 

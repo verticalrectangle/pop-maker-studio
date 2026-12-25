@@ -1129,6 +1129,8 @@ static std::shared_ptr<const AudioPcm> decode_source(const std::string& path, co
     return pcm;
 }
 
+std::shared_ptr<const AudioPcm> audio_decode(const std::string& path) { return decode_source(path, false); }
+
 void audio_source_ensure(const std::string& path) {
     if (path.empty()) return;
     auto cancel = std::make_shared<std::atomic<bool>>(false);

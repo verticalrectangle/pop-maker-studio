@@ -137,6 +137,8 @@ struct AudioPcm {
 };
 // Null while it is being decoded and when it was never asked for.
 std::shared_ptr<const AudioPcm> audio_source_pcm(const std::string& path);
+// Decodes now, on the calling thread. Null when there is no readable audio.
+std::shared_ptr<const AudioPcm> audio_decode(const std::string& path);
 
 // Decode audio file metadata without full load
 struct AudioMeta {
