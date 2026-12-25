@@ -42,6 +42,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <unistd.h>
 
 #define Marker PMSCarbonAIFFMarker
 #import <Metal/Metal.h>
@@ -549,6 +550,26 @@ static int run_synth(const std::string& out) {
     expect(!std::filesystem::exists(file), "makeup_delete removes the file");
     render();
     expect(face_status() == "look_missing", "a deleted look reports look_missing (got " + face_status() + ")");
+
+    // ── Cards: drawn beside the live picture without touching it ──
+    set_look(ids[0], 1.0);
+    const std::string card = out + "/card.jpg";
+    std::filesystem::remove(card);
+    cmd("makeup_card", {{"id", ids[1]}, {"size", 240}, {"path", card}});
+    expect(same(render(), neutral[0]), "a card being drawn leaves the live picture alone");
+    json event;
+    for (int i = 0; i < 500 && event.is_null(); ++i) {
+        usleep(10000);
+        char* e = pms_poll_events(g_e);
+        for (const json& j : json::parse(e)) if (j.value("type", "") == "makeup_card") event = j;
+        pms_free(e);
+    }
+    int cw = 0, ch = 0, cn = 0;
+    expect(event.is_object() && event.value("ok", false) && event.value("id", "") == ids[1] &&
+           stbi_info(card.c_str(), &cw, &ch, &cn) && cw == 240 && ch == 240, "makeup_card writes the card: " + event.dump());
+    const json where = cmd("makeup_picture");
+    expect(where.size() == 4 && where["face"][0] < where["lips"][0] && where["lips"][3] < where["face"][3],
+           "makeup_picture: " + where.dump());
 
     // ── Cost of the two things that must not hitch ──
     for (int i = 0; i < 120; ++i) { set_look(ids[(size_t)i % ids.size()], 1.0); render(); }

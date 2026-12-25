@@ -165,7 +165,7 @@ and depth stays in tile memory. Resource slots: `tools/transpile_makeup.py`.
 
 | Method | Params | Result |
 |---|---|---|
-| `makeup_schema` | — | `{sections:[{id,label,icon,amount,params:[…]}]}` |
+| `makeup_schema` | — | `{sections:[{id,label,icon,toggle,amount,params:[…],shades:[{name,hex}]}]}` |
 | `makeup_list` | — | `{looks:[{id,name,builtin,dirty,tags,swatches}]}` |
 | `makeup_get` | `id` | `{id, look, revision}` |
 | `makeup_patch` | `id`, `patch` (RFC 7396) | `{revision}` |
@@ -174,6 +174,12 @@ and depth stays in tile memory. Resource slots: `tools/transpile_makeup.py`.
 | `makeup_save` | `id`, `name?` | `{id}` |
 | `makeup_rename` | `id`, `name` | `{}` |
 | `makeup_delete` | `id` | `{}` |
+| `makeup_picture` | — | `{face, eyes, lips, cheeks}`, each `[x0, y0, x1, y1]` in 0..1 of the live frame; `{}` without a face |
+| `makeup_card` | `id`, `amount?`, `size?` (256), `path` | `{queued: true}`; iOS |
+
+`makeup_card` draws a look over the newest camera frame, crops a square around the
+face and writes it to `path` as a JPEG, all off the calling thread. It ends with
+the event `{type: "makeup_card", id, revision, path, ok}`. One at a time.
 | `makeup_import` | `path` or `text` | `{id}` a new user look, unsaved |
 | `makeup_export` | `id`, `path` | `{path}` |
 | `makeup_studio` | — | everything the desktop studio shows: look, source, view, history, phone |

@@ -8,6 +8,7 @@
 // shader). It grows into the scene compositor (procedural backgrounds via the
 // transpiled MSL registry, then textured layers, text, and the FX passes).
 #include <cstdint>
+#include <string>
 
 struct AppState;   // app.h — the renderer walks state.tracks for the scene loop
 
@@ -57,6 +58,14 @@ void metal_render_set_shader_dir(const char* dir);
 // FX-runner diagnostic JSON (manifest_count, has_content, stack[] with per-effect
 // in_manifest/pso_ok) — surfaced through the `fx_debug` IPC command.
 const char* metal_render_fx_debug(void);
+
+// Draws makeup look `look` over the newest camera frame and writes the face,
+// cropped square, to `path` as a size × size JPEG: a card for a look picker.
+// Everything happens off the calling thread, with masks and filters of its own;
+// the "makeup_card" event reports the end. False with a reason when it cannot
+// start; one card at a time.
+bool metal_render_makeup_card(const std::string& look, float amount, int size, const std::string& path,
+                              const char** why);
 
 // Latest person matte from the platform segmenter (Vision) — a OneComponent8
 // (R8) CVPixelBufferRef bridged as void*; retained here, previous released.

@@ -13,6 +13,10 @@
 #include "makeup/makeup.h" // face_fx entries
 #include "shape.h"        // ShapePath/ShapeStyle/ShapeGeometry/shape_tessellate
 #include "json.hpp"
+#include "engine_runtime.h"   // engine_emit_event
+#include "stb_image_write.h"
+#include <atomic>
+#include <filesystem>
 #include <vector>
 #include <mutex>
 #include <map>
@@ -2232,6 +2236,113 @@ static int render_legacy(id<MTLCommandBuffer> cb, id<MTLTexture> target, int w, 
     }
     [enc endEncoding];
     return rc;
+}
+
+bool metal_render_makeup_card(const std::string& look, float amount, int size, const std::string& path,
+                              const char** why) {
+    auto refuse = [&](const char* s) { *why = s; return false; };
+    static std::atomic<bool> busy{false};
+    static dispatch_queue_t queue = dispatch_queue_create("makeup.card",
+        dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+    if (!g_queue || !g_quad_pso) return refuse("the renderer is not ready");
+    if (size < 32 || size > 1024) return refuse("size must be 32 to 1024");
+    auto face = std::make_shared<ARKitFace3D>();
+    makeup::PictureBox box;
+    if (!arkit_face3d_take(face.get()) || !makeup::picture_box(*face, "face", box)) return refuse("no face");
+    if (busy.exchange(true)) return refuse("a card is being drawn");
+    id<MTLTexture> photo = nil;
+    CVMetalTextureRef held = NULL;
+    { std::lock_guard<std::mutex> lk(g_content_mu);
+      photo = g_content;
+      if (g_cvtex) held = (CVMetalTextureRef)CFRetain(g_cvtex); }
+    if (!photo) { busy = false; if (held) CFRelease(held); return refuse("no camera frame"); }
+
+    // The square around the face, then the whole frame at the scale that makes
+    // that square `size` pixels.
+    const float fw = (float)face->w, fh = (float)face->h;
+    const float side = std::min(std::max(box.x1 - box.x0, box.y1 - box.y0) * 1.15f, std::min(fw, fh));
+    const float k = (float)size / side;
+    const int w = std::max((int)lroundf(fw * k), size), h = std::max((int)lroundf(fh * k), size);
+    const int x = std::clamp((int)lroundf((box.x0 + box.x1 - side) * 0.5f * k), 0, w - size);
+    const int y = std::clamp((int)lroundf((box.y0 + box.y1 - side) * 0.5f * k), 0, h - size);
+
+    dispatch_async(queue, ^{
+        @autoreleasepool {
+            const uint64_t revision = makeup::revision(look);
+            auto finish = [=](bool ok) {
+                engine_emit_event(nlohmann::json{{"type", "makeup_card"}, {"id", look}, {"revision", revision},
+                                                 {"path", path}, {"ok", ok}}.dump());
+                busy = false;
+            };
+            auto target = [](int tw, int th) {
+                MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                             width:(NSUInteger)tw
+                                                                                            height:(NSUInteger)th
+                                                                                         mipmapped:NO];
+                d.usage = MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget;
+                d.storageMode = MTLStorageModePrivate;
+                return [g_dev newTextureWithDescriptor:d];
+            };
+            id<MTLCommandBuffer> cb = [g_queue commandBuffer];
+            // Halved until one bilinear step is left, so nothing aliases.
+            id<MTLTexture> small = photo;
+            do {
+                const int tw = std::max((int)(small.width + 1) / 2, w), th = std::max((int)(small.height + 1) / 2, h);
+                id<MTLTexture> next = target(tw, th);
+                MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor new];
+                rp.colorAttachments[0].texture     = next;
+                rp.colorAttachments[0].loadAction  = MTLLoadActionDontCare;
+                rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+                id<MTLRenderCommandEncoder> enc = [cb renderCommandEncoderWithDescriptor:rp];
+                const float whole[2] = {1.f, 1.f};
+                [enc setRenderPipelineState:g_quad_pso];
+                [enc setVertexBytes:whole length:sizeof(whole) atIndex:0];
+                [enc setFragmentTexture:small atIndex:0];
+                [enc drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+                [enc endEncoding];
+                small = next;
+            } while ((int)small.width != w || (int)small.height != h);
+
+            id<MTLTexture> made = target(w, h);
+            makeup::RenderOptions opt;
+            opt.amount = amount;
+            opt.still = true;
+            opt.slot = 1;
+            const char* status = "";
+            const bool drawn = makeup::metal_encode(cb, small, made, *face, look, opt, &status);
+            const NSUInteger row = (NSUInteger)(size * 4 + 255) / 256 * 256;
+            id<MTLBuffer> bytes = [g_dev newBufferWithLength:row * (NSUInteger)size options:MTLResourceStorageModeShared];
+            if (drawn) {
+                id<MTLBlitCommandEncoder> bl = [cb blitCommandEncoder];
+                [bl copyFromTexture:made sourceSlice:0 sourceLevel:0
+                       sourceOrigin:MTLOriginMake((NSUInteger)x, (NSUInteger)y, 0)
+                         sourceSize:MTLSizeMake((NSUInteger)size, (NSUInteger)size, 1)
+                           toBuffer:bytes destinationOffset:0 destinationBytesPerRow:row
+             destinationBytesPerImage:row * (NSUInteger)size];
+                [bl endEncoding];
+            }
+            [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+                if (held) CFRelease(held);
+                const bool rendered = drawn && done.status == MTLCommandBufferStatusCompleted;
+                dispatch_async(queue, ^{
+                    if (!rendered) { finish(false); return; }
+                    std::vector<uint8_t> rgb((size_t)size * (size_t)size * 3);
+                    for (int j = 0; j < size; ++j) {
+                        const uint8_t* s = (const uint8_t*)bytes.contents + (size_t)j * row;
+                        uint8_t* o = &rgb[(size_t)j * (size_t)size * 3];
+                        for (int i = 0; i < size; ++i, s += 4, o += 3) { o[0] = s[2]; o[1] = s[1]; o[2] = s[0]; }
+                    }
+                    const std::string tmp = path + ".tmp";
+                    std::error_code ec;
+                    const bool wrote = stbi_write_jpg(tmp.c_str(), size, size, 3, rgb.data(), 90) != 0;
+                    if (wrote) std::filesystem::rename(tmp, path, ec);
+                    finish(wrote && !ec);
+                });
+            }];
+            [cb commit];
+        }
+    });
+    return true;
 }
 
 int metal_render_frame(void* mtl_texture, int w, int h, double t, const AppState* state) {
