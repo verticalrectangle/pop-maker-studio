@@ -40,7 +40,7 @@ constexpr NSUInteger kPosAt = round_up(sizeof(FrameUniforms)), kNrmAt = kPosAt +
                      kFlatAt = kNrmAt + sizeof(FrameBuilder::nrm);
 
 struct Pipelines {
-    id<MTLRenderPipelineState> tone, prep, blur, copy, face, liner, lash, lips;
+    id<MTLRenderPipelineState> tone, mean, prep, blur, copy, face, liner, lash, lips;
     id<MTLDepthStencilState> depth_off, depth_face, depth_lash;
     id<MTLSamplerState> sampler;
     id<MTLBuffer> head, index;           // uv then canonical positions; triangles
@@ -104,6 +104,7 @@ std::shared_ptr<Pipelines> build_pipelines(id<MTLDevice> dev) {
     };
     constexpr MTLPixelFormat kWork = MTLPixelFormatRGBA16Float, kPicture = MTLPixelFormatBGRA8Unorm;
     p->tone  = pso("tone", "mesh", mesh, kWork, 1, false, kReplace);
+    p->mean  = pso("mean", "screen", nil, kWork, 1, false, kReplace);
     p->prep  = pso("prep", "mesh", mesh, kWork, 2, false, kReplace);
     p->blur  = pso("blur", "screen", nil, kWork, 1, false, kReplace);
     p->copy  = pso("copy", "screen", nil, kPicture, 1, true, kReplace);
@@ -196,6 +197,8 @@ struct View {
     id<MTLDevice> dev;
     int w = 0, h = 0;
     id<MTLTexture> tone, prep, aux, tmp, blur, wide_tmp, wide, depth;
+    id<MTLTexture> means[2];             // kept from frame to frame
+    int mean_at = 0;                     // which of the two holds the latest
     id<MTLTexture> masks[Regions::kAtlases];
     FrameBuilder frame;
     Regions regions;
@@ -214,10 +217,12 @@ struct View {
     void resize(int nw, int nh) {
         if (w == nw && h == nh) return;
         w = nw; h = nh;
-        auto target = [&](int k, bool mips) {
-            return texture(scaled(w, h, k), MTLPixelFormatRGBA16Float, mips,
+        auto work = [&](TargetSize s, bool mips) {
+            return texture(s, MTLPixelFormatRGBA16Float, mips,
                            MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, MTLStorageModePrivate);
         };
+        auto target = [&](int k, bool mips) { return work(scaled(w, h, k), mips); };
+        if (!means[0]) for (id<MTLTexture> __strong& t : means) t = work(kMeans, false);
         tone = target(kCoarse, true);
         prep = target(kFine, true);
         aux = target(kFine, true);
@@ -418,8 +423,14 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
     [e endEncoding];
     mipmap({v.tone});
 
+    id<MTLTexture> last = v.means[v.mean_at], mean = v.means[v.mean_at ^= 1];
+    e = begin(target({mean}, MTLLoadActionDontCare), false, false);
+    use(e, p.mean, {src, v.tone, last});
+    draw_screen(e);
+    [e endEncoding];
+
     e = begin(target({v.prep, v.aux}, MTLLoadActionClear), false, false);
-    use(e, p.prep, {src, v.tone, v.masks[Regions::kSkin]});
+    use(e, p.prep, {src, mean, v.masks[Regions::kSkin]});
     pass_uniforms(e, kPrepPass);
     draw_mesh(e);
     [e endEncoding];
@@ -448,7 +459,7 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
     draw_screen(e);
 
     [e setDepthStencilState:p.depth_face];
-    use(e, p.face, {src, v.prep, v.blur, v.wide, v.tone, v.aux, v.masks[Regions::kSkin],
+    use(e, p.face, {src, v.prep, v.blur, v.wide, mean, v.aux, v.masks[Regions::kSkin],
                     v.masks[Regions::kLids], v.masks[Regions::kGlow], v.masks[Regions::kFreckles]});
     draw_mesh(e);
 
@@ -457,13 +468,13 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
         if (n.count) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)n.first vertexCount:(NSUInteger)n.count];
     };
     [e setDepthStencilState:p.depth_off];
-    use(e, p.liner, {v.blur, v.wide, v.tone});
+    use(e, p.liner, {v.blur, v.wide, mean});
     draw_flat(f.eyes);
     [e setDepthStencilState:p.depth_lash];
     use(e, p.lash, {});
     draw_flat(f.lashes);
     [e setDepthStencilState:p.depth_off];
-    use(e, p.lips, {src, v.wide, v.tone, v.aux});
+    use(e, p.lips, {src, v.wide, mean});
     draw_flat(f.lips);
     [e endEncoding];
 
