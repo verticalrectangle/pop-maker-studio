@@ -286,6 +286,11 @@ add_executable(arkit-eyes-check tools/arkit_eyes_check.cpp)
 target_link_libraries(arkit-eyes-check PRIVATE pms-engine)
 target_include_directories(arkit-eyes-check PRIVATE src ${CMAKE_SOURCE_DIR}/vendor)
 
+include(${CMAKE_SOURCE_DIR}/cmake/Makeup.cmake)
+if(NOT PMS_HEADLESS)
+    include(${CMAKE_SOURCE_DIR}/cmake/StudioLink.cmake)
+endif()
+
 # shape-smoke: verify the shape clip engine surface (ClipType::Shape) through
 # the C ABI — preset bake, freehand path, style, morph keyframes, draw-on,
 # save/load round-trip. No GL needed (tessellation is CPU).

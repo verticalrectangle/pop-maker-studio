@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "name": "Black Cherry",
+  "tags": ["bold", "dark lip"],
+  "base": {"coverage": 0.6, "smooth": 0.4, "concealer": 0.7, "even": 0.35, "finish": -0.25},
+  "contour": {"amount": 0.35},
+  "blush": {"color": "#c98280", "amount": 0.25, "shape": "draped"},
+  "highlight": {"amount": 0.25, "nose": 0.2},
+  "shadow": {
+    "amount": 0.6,
+    "lid": {"color": "#b98a80", "amount": 0.5, "finish": "satin"},
+    "crease": {"color": "#94655c", "amount": 0.6},
+    "outer": {"color": "#6a4040", "amount": 0.5},
+    "lower": {"color": "#8a5c58", "amount": 0.3}
+  },
+  "liner": {"amount": 0.9, "thickness_mm": 0.7, "wing_mm": 3.5},
+  "lashes": {"amount": 0.95, "length_mm": 8.5, "density": 0.55, "lower": 0.35},
+  "brows": {"amount": 0.35},
+  "lips": {"color": "#571a26", "amount": 0.95, "finish": "satin", "liner": 0.7, "liner_color": "#3a0f19", "shine": 0.7, "match": 1.0, "smooth": 0.25}
+}

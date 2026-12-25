@@ -9,6 +9,8 @@
 #include "../src/pms_engine.h"
 #include "json.hpp"
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <cstdlib>
 #include <cmath>
 #include <string>
@@ -488,6 +490,45 @@ int main() {
     char* ev = pms_poll_events(e2);
     expect(ev && ev[0] == '[', "pms_poll_events must drain to a JSON array");
     pms_free(ev);
+
+    // ── A project folder survives being moved and copied ─────────────────────
+    {
+        namespace fs = std::filesystem;
+        const fs::path a = fs::path(k_root) / "proj_a", b = fs::path(k_root) / "proj_b";
+        fs::remove_all(a); fs::remove_all(b);
+        fs::create_directories(a / "media");
+        const std::string clip_a = (a / "media" / "take.mov").string();
+        std::ofstream(clip_a) << "x";
+        cmd(e2, "new_project", {{"force", true}});
+        int ti = cmd(e2, "add_track", {{"name", "V1"}}).value("track", 0);
+        cmd(e2, "add_clip", {{"track", ti}, {"type", "video"}, {"start", 0}, {"end", 2}, {"text", clip_a}});
+        cmd(e2, "add_to_bin", {{"path", clip_a}});
+        cmd(e2, "save_project", {{"path", (a / "project.pms").string()}});
+        expect(!fs::exists(a / "project.pms.saving"), "save must not leave its temporary file");
+
+        auto source_after_load = [&](const fs::path& dir) {
+            cmd(e2, "load_project", {{"path", (dir / "project.pms").string()}});
+            json p = cmd(e2, "get_project", {{"verbose", true}});
+            for (const auto& t : p["tracks"]) for (const auto& c : t["clips"])
+                if (c.value("type", "") == "video") {
+                    expect(p["bin"][0] == c.value("source", ""), "bin and clip must resolve alike");
+                    return c.value("source", "");
+                }
+            return std::string();
+        };
+        const std::string clip_b = (b / "media" / "take.mov").string();
+        fs::copy(a, b, fs::copy_options::recursive);
+        expect(source_after_load(b) == clip_b, "a copied project must use its own media");
+        fs::remove_all(b); fs::rename(a, b);
+        expect(source_after_load(b) == clip_b, "a moved project must find its media");
+
+        // An unwritable destination reports failure and keeps the old file.
+        const auto before = fs::file_size(b / "project.pms");
+        fs::create_directory(b / "project.pms.saving");
+        expect(cmd_raw(e2, "save_project", {{"path", (b / "project.pms").string()}}).contains("error"),
+               "a failed save must be reported");
+        expect(fs::file_size(b / "project.pms") == before, "a failed save must keep the old project");
+    }
     pms_destroy(e2);
 
     printf("engine smoke: PASS (ABI %u, .pms v%u)\n",

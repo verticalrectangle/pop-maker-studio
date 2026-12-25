@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "name": "Everyday",
+  "tags": ["natural", "soft"],
+  "base": {"coverage": 0.4, "smooth": 0.35, "concealer": 0.6, "even": 0.2, "finish": 0.15},
+  "contour": {"amount": 0.15, "bronzer": 0.25},
+  "blush": {"color": "#dd9690", "amount": 0.28, "shape": "apples", "softness": 0.8},
+  "highlight": {"amount": 0.2},
+  "shadow": {
+    "amount": 0.5,
+    "lid": {"color": "#d0a696", "amount": 0.5, "finish": "satin"},
+    "crease": {"color": "#b58a78", "amount": 0.6},
+    "outer": {"color": "#94695a", "amount": 0.4},
+    "lower": {"color": "#b58a78", "amount": 0.2}
+  },
+  "liner": {"amount": 0.55, "color": "#33221c", "thickness_mm": 0.4, "wing_mm": 1.2, "softness": 0.35},
+  "lashes": {"amount": 0.75, "color": "#1a1311", "length_mm": 7.0, "density": 0.35, "curl": 45, "lower": 0.3},
+  "brows": {"amount": 0.25},
+  "lips": {"color": "#c0716e", "amount": 0.5, "finish": "satin", "blur": 0.15, "match": 0.6}
+}

@@ -1,0 +1,201 @@
+# Makeup system
+
+Real-time makeup on the TrueDepth face mesh, one renderer on two GPUs, looks
+that are pure data, and a studio on the desktop and on the phone.
+
+## Principles
+
+1. **Pigment filters light, it does not replace it.** Work in linear light.
+   Translucent products are per-channel transmittance over the wearer's skin
+   (Beer–Lambert); opaque products are re-lit by the shading already in the
+   camera pixels; shine is added specular from the measured light. Pores,
+   creases and shadows survive every product at normal strength.
+2. **The wearer's face decides placement.** Mesh regions are measured in
+   millimetres on the canonical head; lips, lids and brows are located on the
+   camera pixels. Hair, hands and glasses in front of the face stay unpainted.
+3. **A look is a document, not a texture.** No per-look image files. Placement
+   masks are baked from the document at runtime, so every shape is editable
+   live.
+4. **One registry.** `makeup::schema()` lists every parameter with its range,
+   unit and label. Editors, validation, defaults and IPC all read it.
+5. **One shader source.** GLSL in `shaders/makeup/`; the MSL is generated.
+
+## Modules (`src/makeup/`)
+
+| File | Owns |
+|---|---|
+| `makeup.h` | public surface |
+| `look.cpp` | registry, document parse / validate / defaults / v1 migration |
+| `library.cpp` | built-in and user looks, live edits, revisions |
+| `regions.{h,cpp}` | placement masks baked from a look on the canonical head |
+| `frame.{h,cpp}` | per-frame uniforms and strand/stroke geometry, no GPU calls |
+| `gl_backend.cpp`, `metal_backend.mm` | passes only |
+| `capture.{h,cpp}` | recorded captures: index, decode, append |
+| `link.{h,cpp}` | Studio Link server (desktop) |
+| `link_wire.{h,cpp}` | Studio Link framing, message checks, pairing URI, TLS settings |
+
+`src/arkit_face.*` is the face slot. `src/arkit_eyes.*` measures the eyelids,
+lips and brows on each frame's own pixels; everything that has to sit on them
+uses that measurement, not ARKit's mesh.
+
+## Look documents
+
+A look is one JSON object: `version` (2), `name`, `tags`, `modified` (Unix
+seconds, user looks) and one object per section. `makeup_schema` is the
+reference for every setting. Anything left out takes its default, and every
+section's main amount defaults to 0, so a document only names what it wears.
+
+- `%` settings are stored as fractions: `0.4` is shown as 40 %.
+- Colors are how the product reads on light-medium skin (`#deb7ae`). On another
+  skin the renderer keeps the product, not the pixel color.
+- Files are read leniently (unknown keys dropped, numbers clamped); live edits
+  are checked strictly and refused with the path and the accepted range.
+
+**Adding a built-in look:** put `<id>.json` in `models/face/arkit/`, tune it
+with `makeup-replay <capture> <out> <file>.json --sheet`
+(docs/ARKIT_REPLAY_QA.md), run `makeup-smoke`. Nothing else lists looks.
+
+**Adding a setting:** a line in `build_schema()`, a field in `Look` and its line
+in `resolve()` (`look.{h,cpp}`), then the code that uses it. Editors, IPC and
+validation follow the registry.
+
+## Frame
+
+`FrameBuilder::build` turns a face and a look into one uniform block, the
+filtered mesh and a list of screen triangles; `Regions::bake` returns which mask
+atlases changed. A backend runs these passes, all top row first:
+
+| Pass | Target | Draws | Reads |
+|---|---|---|---|
+| tone | 1/8, RGBA16F, mips | mesh | camera |
+| prep | 1/2, 2 × RGBA16F, mips | mesh | camera, tone, skin map |
+| blur ×2 | 1/2, RGBA16F | screen | prep: smoothing size, edge-aware |
+| wide ×2 | 1/8, RGBA16F | screen | prep level 2: ~8 mm |
+| copy | full | screen | camera |
+| face | full, depth less, write | mesh | all of the above, 4 mask atlases |
+| liner | full, blended | `eyes` | blur, wide, tone |
+| lash | full, blended, depth less-equal, no write | `lashes` | — |
+| lips | full, blended | `lips` | camera, wide, tone, prep's second target |
+
+Blending is premultiplied over. The mesh culls back faces. `tone` and `prep`
+clear to zero; their last mip is the wearer's mean skin color and mean lip luma.
+
+- **Skin** splits the photo into pores and hairs, blotches, tone and large-scale
+  light, and evens out only the middle two. Thin dark or light lines (loose
+  hairs) are found by their curvature and left alone. Pixels both darker and
+  grayer than the wearer's skin (hair, frames) take no product.
+- **Pigment** mixes a sheer part that filters light with an opaque part that
+  replaces the skin's color but keeps its shading. `scene_light` puts the scene's
+  tint on every opaque color and shine.
+- **Lips** are a quad shaped by the measured contour, so their edge does not
+  depend on the mesh. The lips' own shading re-lights the product.
+- **Lashes and liner** are screen-space strokes whose edges are as soft as the
+  photo.
+
+`tools/transpile_makeup.py` writes the Metal shaders and documents their resource
+slots.
+
+## Commands (levers)
+
+| Method | Params | Result |
+|---|---|---|
+| `makeup_schema` | — | `{sections:[{id,label,icon,amount,params:[…]}]}` |
+| `makeup_list` | — | `{looks:[{id,name,builtin,dirty,tags,swatches}]}` |
+| `makeup_get` | `id` | `{id, look, revision}` |
+| `makeup_patch` | `id`, `patch` (RFC 7396) | `{revision}` |
+| `makeup_put` | `id`, `look` | `{revision}` |
+| `makeup_revert` | `id` | `{revision}` |
+| `makeup_save` | `id`, `name?` | `{id}` |
+| `makeup_rename` | `id`, `name` | `{}` |
+| `makeup_delete` | `id` | `{}` |
+
+Errors name the offending path and the accepted range.
+
+## Studio Link
+
+The phone streams its camera frames and face state to the desktop studio; the
+desktop streams look edits back. Both screens show the same look on the same
+live face.
+
+**Transport.** The desktop listens on TCP `47820`; the phone connects. TLS 1.2
+with a pre-shared key (`TLS_PSK_WITH_AES_128_GCM_SHA256`); no plaintext mode.
+PSK identity: the 16-hex-digit pairing id. PSK: 32 random bytes. The server
+listens only while the studio is open with the link enabled.
+
+**Pairing.** The desktop shows a QR code:
+
+    popmaker://link?v=1&n=<desktop name>&h=<ip[,ip…]>&p=47820&i=<pairing id>&k=<base64url key>
+
+The phone stores it in the Keychain (this device only) and reconnects by
+itself while its studio is open. The desktop stores its key with mode 0600.
+"Forget" on the desktop replaces the key and drops the connection. One phone
+at a time; a new connection replaces the old one.
+
+**Framing.** `u8 type`, `u32 length` (little-endian), payload. Payloads over
+8 MiB, unknown major versions, and malformed messages close the connection.
+Unknown types are skipped.
+
+| Type | Dir | Payload |
+|---|---|---|
+| 1 `hello` | both, first | JSON `{v:1, app, name, device?}` |
+| 2 `frame` | phone → desktop | `u32 json_len`, JSON header, `u32 vert_len`, 1220×3 float32 LE, JPEG |
+| 3 `look` | both | JSON `{id, look, amount, revision}` — show this look now |
+| 4 `library` | both | JSON `{looks:[{id, look, modified}]}` user looks only |
+| 5 `ack` | desktop → phone | `u32` last frame number shown |
+| 6 `ping` | both | empty; every 2 s of silence, 6 s without data = dead |
+| 7 `delete` | both | JSON `{id}` user look removed |
+
+The frame JSON header is a `frames.jsonl` line (docs/ARKIT_REPLAY_QA.md)
+without `verts` and `img`, plus `n` (frame number). `n` rises by one for every
+frame the phone wanted to send, so a gap is a frame it dropped. While no face
+is tracked `vert_len` is 0 and the header needs only `t`, `w`, `h` and `n`.
+The mesh is ARKit's own: the desktop measures the eyelids itself. An `ack`
+covers every frame up to its number. The phone sends the raw
+camera frame, never the made-up one, and keeps at most two unacknowledged
+frames in flight: it drops frames instead of building latency.
+
+Look sync: while dragging, senders coalesce to 30 Hz and send the final value.
+Last writer wins; a receiver never echoes a look it received. Saved user looks
+merge by id, newest `modified` (Unix seconds) wins; a deletion travels only as
+`delete`.
+
+**Limits.** `hello` 4 KiB, `look` 256 KiB, `delete` 1 KiB, frame header 64 KiB,
+pictures up to 4096 px a side, JSON 32 levels deep. TLS and `hello` must finish
+within 5 s. Ids are file names: no `/`, `\`, control characters or leading dot.
+
+### Phone side (Network.framework)
+
+These settings negotiate exactly the desktop's OpenSSL configuration:
+
+```swift
+let tls = NWProtocolTLS.Options()
+let o = tls.securityProtocolOptions
+sec_protocol_options_set_min_tls_protocol_version(o, .TLSv12)
+sec_protocol_options_set_max_tls_protocol_version(o, .TLSv12)
+// TLS_PSK_WITH_AES_128_GCM_SHA256; CipherSuite has no name for it.
+sec_protocol_options_append_tls_ciphersuite(o, tls_ciphersuite_t(rawValue: 0x00A8)!)
+// Key: the 32 decoded bytes. Identity: the 16 hex digits as UTF-8, no NUL.
+sec_protocol_options_add_pre_shared_key(o, dispatchData(key), dispatchData(Data(id.utf8)))
+let tcp = NWProtocolTCP.Options()
+tcp.noDelay = true
+tcp.connectionTimeout = 5
+let connection = NWConnection(host: host, port: port, using: NWParameters(tls: tls, tcp: tcp))
+
+func dispatchData(_ d: Data) -> dispatch_data_t {
+    d.withUnsafeBytes { DispatchData(bytes: $0) } as dispatch_data_t
+}
+```
+
+A refused handshake arrives as `.waiting`, not `.failed`, and the connection
+would retry by itself: cancel it and look at the error. `.tls(-9864)` (unknown
+PSK identity) means the desktop has forgotten this phone and `.tls(-9820)` (bad
+MAC) that the key is another one; both need a new scan. Anything else is a
+network problem worth retrying.
+
+### Testing without a phone
+
+```sh
+link-smoke                                   # protocol, security and capture tests
+link-smoke serve --assets .                  # the desktop end; prints the pairing URI
+link-phone-sim '<pairing uri>' <capture_dir> # streams a capture like the phone
+```

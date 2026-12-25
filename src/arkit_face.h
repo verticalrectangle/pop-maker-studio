@@ -3,8 +3,8 @@
 // ARFrame's full face state — model-space mesh, transform chain, eye
 // transforms, blendshapes, light estimate — through pms_submit_arkit_face_3d;
 // arkit_eyes.cpp moves the mesh's eye rims onto the eyelids measured on that
-// frame's pixels; the Metal makeup renderer (arkit_makeup.mm) takes the
-// newest state every render, drawing ARKit's mesh with ARKit's own camera.
+// frame's pixels and finds the lips and brows there; the makeup renderer
+// (src/makeup) draws ARKit's mesh with ARKit's own camera.
 #include "generated/arkit_face_mesh.h"  // ARKIT_NPTS, ARKIT_NTRI, k_arkit_uv/tris
 
 static constexpr int ARKIT_NBLEND = 52;
@@ -42,6 +42,20 @@ struct ARKitEyes {
     float det_ms = 0.f;            // crop + inference wall time
 };
 
+// The wearer's lips and brows on this frame, from the same landmark run as the
+// eyelids: anchor space (m), filtered over time, ready to be drawn with the
+// frame's own matrices. Every line runs from the person's right to their left.
+constexpr int kLipPts = 11, kBrowPts = 5;
+struct ARKitLips {
+    bool  measured = false;
+    float outer[2][kLipPts][3] = {};   // [upper, lower] vermilion border; corners shared
+    float inner[2][kLipPts][3] = {};   // where the lips meet the mouth opening
+};
+struct ARKitBrows {
+    bool  measured = false;
+    float line[2][2][kBrowPts][3] = {};  // [person's right, left][upper, lower edge]
+};
+
 struct ARKitFace3D {
     bool  valid = false;
     bool  has_blend = false;
@@ -53,6 +67,8 @@ struct ARKitFace3D {
     float blend[ARKIT_NBLEND];    // MediaPipe blendshape order (_neutral = 0)
     ARKitLight light;
     ARKitEyes eyes;
+    ARKitLips lips;
+    ARKitBrows brows;
     int   w = 0, h = 0;           // viewport the projection targets
 };
 

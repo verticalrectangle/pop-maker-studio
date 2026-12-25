@@ -112,6 +112,10 @@ _CATEGORIES: dict[str, list[str]] = {
         "decouple_fx_brick", "set_clip_fx", "process_body_fx_masks", "remove_background",
         "validate_glsl",
     ],
+    "makeup": [
+        "makeup_schema", "makeup_list", "makeup_get", "makeup_patch", "makeup_put",
+        "makeup_revert", "makeup_save", "makeup_rename", "makeup_delete",
+    ],
     "audio": [
         "analyze_audio", "get_audio_analysis", "load_audio_analysis", "get_audio_perf",
         "set_audio_path", "remove_silence", "cut_filler_words", "find_audio_cue",
@@ -3033,6 +3037,133 @@ Tool(
                     "wait": {"type": "boolean", "description": "Block until the cache build finishes (default false)"},
                 },
                 "required": ["path"],
+            },
+        ),
+        Tool(
+            name="makeup_schema",
+            description=(
+                "Every makeup setting, by section (skin, contour, blush, highlight, eyeshadow, "
+                "eyeliner, lashes, brows, lips, freckles): path, label, kind, range, unit, default, "
+                "choices. Read it before makeup_patch. A % setting is stored as a fraction: 0.4 is 40%. "
+                'Colors are "#rrggbb" as the product reads on light-medium skin (#deb7ae). Read-only.'
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        ),
+        Tool(
+            name="makeup_list",
+            description=(
+                "Makeup looks: {looks: [{id, name, builtin, dirty, tags, swatches}]}. dirty means the "
+                "look has live edits that were not saved. Read-only."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {},
+                "required": [],
+            },
+        ),
+        Tool(
+            name="makeup_get",
+            description=(
+                "One look with live edits included and every setting filled in: {id, look, revision}. "
+                "Read-only."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Look id (see makeup_list)"},
+                },
+                "required": ["id"],
+            },
+        ),
+        Tool(
+            name="makeup_patch",
+            description=(
+                "Change settings of a look, live on screen and unsaved, as a JSON merge patch: "
+                '{"lips": {"color": "#a03040", "finish": "matte"}}. null puts a setting back to its '
+                "default. A bad path or value changes nothing and names the accepted range. Keep it "
+                "with makeup_save."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Look id (see makeup_list)"},
+                    "patch": {"type": "object", "description": "Merge patch (RFC 7396) over the look"},
+                },
+                "required": ["id", "patch"],
+            },
+        ),
+        Tool(
+            name="makeup_put",
+            description=(
+                "Replace a whole look, live and unsaved; settings left out take their defaults. "
+                "A new id (letters, digits, - and _) creates a look."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Look id (see makeup_list)"},
+                    "look": {"type": "object", "description": "The look document"},
+                },
+                "required": ["id", "look"],
+            },
+        ),
+        Tool(
+            name="makeup_revert",
+            description=(
+                "Drop the unsaved edits of a look."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Look id (see makeup_list)"},
+                },
+                "required": ["id"],
+            },
+        ),
+        Tool(
+            name="makeup_save",
+            description=(
+                "Save the live edits of a look. A built-in look, or any look with name given, is saved "
+                "as a new look and the edits move there. Returns {id} of the saved look."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Look id (see makeup_list)"},
+                    "name": {"type": "string", "description": "Name for a new look"},
+                },
+                "required": ["id"],
+            },
+        ),
+        Tool(
+            name="makeup_rename",
+            description=(
+                "Rename one of the user's own looks. Built-in looks keep their names."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Look id (see makeup_list)"},
+                    "name": {"type": "string", "description": "1 to 80 characters"},
+                },
+                "required": ["id", "name"],
+            },
+        ),
+        Tool(
+            name="makeup_delete",
+            description=(
+                "Delete one of the user's own looks from disk. There is no undo."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Look id (see makeup_list)"},
+                },
+                "required": ["id"],
             },
         ),
     ]
