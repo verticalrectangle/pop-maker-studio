@@ -67,13 +67,14 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
     // Through ImGui, not the draw list, so the window's own clip rectangle follows.
     ImGui::PushClipRect({origin.x, v.y0}, {v.x1, v.y1}, true);
     for (int ti = 0; ti < v.tracks(); ++ti) if (v.rows[(size_t)ti].h > 0.f) track_header(v, ti);
-    add_track_row(v);
+    if (add_track_row(v)) rows_build(v);
     ImGui::PopClipRect();
 
     ruler_draw(v);
     loop_strip(v);
     beats_draw(v);
     markers(v);
+    scrub_press(v);                     // markers take the press first
 
     ImGui::PushClipRect({v.x0, v.y0}, {v.x1, v.y1}, true);
     fx_scope_draw(v);
@@ -96,6 +97,8 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
 
     dl->PushClipRect({v.x0, origin.y}, {v.x1, v.y1}, true);
     snap_guide_draw(v);
+    dl->PopClipRect();
+    dl->PushClipRect({v.x0 - 7.f, origin.y}, {v.x1, v.y1}, true);       // its head is whole at 0:00 too
     playhead_draw(v);
     dl->PopClipRect();
     dl->PushClipRect({origin.x, v.y0}, {v.x1, v.y1}, true);

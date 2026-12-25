@@ -163,19 +163,19 @@ void group_band(View& v, int ti) {
         }
 }
 
-void add_track_row(View& v) {
+bool add_track_row(View& v) {
     const float y = v.row_y(v.tracks());
-    if (y >= v.y1) return;
+    if (y >= v.y1) return false;
     const bool hot = v.over && !v.popup && g_drag.kind == Drag::None && v.mouse.x >= v.o.x && v.mouse.x < v.x0 && v.mouse.y >= std::max(y, v.y0) &&
                      v.mouse.y < std::min(y + dim::add_row, v.y1);
     if (hot) v.dl->AddRectFilled({v.o.x, y + 1.f}, {v.x0 - 2.f, y + dim::add_row - 1.f}, kit::color::raised);
     const ImU32 col = hot ? kit::color::text : kit::color::text_3;
     kit::draw_icon(v.dl, ico::plus, {v.o.x + 19.f, y + dim::add_row * 0.5f}, 14.f, col);
     kit::draw_text(v.dl, kit::Text::Label, {v.o.x + 34.f, y}, {v.x0, y + dim::add_row}, col, "Add track");
-    if (hot && v.click()) {
-        track_insert(v.s, 0);
-        history_push(v.s, "Add track");
-    }
+    if (!hot || !v.click()) return false;
+    track_insert(v.s, 0);
+    history_push(v.s, "Add track");
+    return true;
 }
 
 bool drag_tracks(View& v) {

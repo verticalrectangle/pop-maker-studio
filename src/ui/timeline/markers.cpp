@@ -84,7 +84,6 @@ void drag_marker(View& v) {
         std::sort(s.markers.begin(), s.markers.end(), [](const Marker& a, const Marker& b) { return a.time < b.time; });
         history_push(s, "Move marker");
     }
-    snap_guide_set(nullptr);
     drag_end();
 }
 

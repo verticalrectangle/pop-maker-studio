@@ -214,12 +214,15 @@ bool apply_to_clip(View& v, const ImGuiPayload& p, int row, float at) {
 }  // namespace
 
 void library_drops(View& v) {
+    static bool guided = false;
+    if (guided) { snap_guide_set(nullptr); guided = false; }
     const ImGuiPayload* p = ImGui::GetDragDropPayload();
     if (!p || v.y1 <= v.y0) return;
     if (!ImGui::BeginDragDropTargetCustom({{v.x0, v.y0}, {v.x1, v.y1}}, ImGui::GetID("##library_drop"))) return;
     AppState& s = v.s;
     const int row = v.row_at(v.mouse.y);
-    const float at = snap_to_frame(s, std::max(0.f, v.t(v.mouse.x)));
+    const float at = snap_to_frame(s, snap_time(v, std::max(0.f, v.t(v.mouse.x)), snap_points(v, WithPlayhead | WithMarkers | WithBeats)));
+    guided = true;
     const ImGuiPayload* got = ImGui::AcceptDragDropPayload(p->DataType, ImGuiDragDropFlags_AcceptBeforeDelivery | ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
     if (got && !apply_to_clip(v, *got, row, at)) {
         if (std::optional<Incoming> in = incoming(s, *got, at)) {

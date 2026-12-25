@@ -19,7 +19,10 @@ void drag_start(const View& v, Drag kind, int ti, int ci, int idx) {
     g_drag.idx = idx;
     g_drag.down = v.mouse;
 }
-void drag_end() { g_drag = {}; }
+void drag_end() {
+    g_drag = {};
+    snap_guide_set(nullptr);
+}
 
 bool valid_clip(const AppState& s, int ti, int ci) {
     return ti >= 0 && ti < (int)s.tracks.size() && ci >= 0 && ci < (int)s.tracks[(size_t)ti].clips.size();
@@ -57,11 +60,11 @@ static Hit clip_part(const View& v, int ti, int ci, const Box& b) {
     const Track& t = v.s.tracks[(size_t)ti];
     const float left = std::max(b.cx0, v.x0);
     if (b.fx < b.y1 && v.mouse.y >= b.fx) {
-        h.kind = v.mouse.x < left + 18.f ? Hit::FxToggle : Hit::FxBar;
+        h.kind = v.mouse.x < left + dim::toggle ? Hit::FxToggle : Hit::FxBar;
         h.idx = fx_bar_at(v, ti, ci, b, v.mouse.x);
         return h;
     }
-    if (is_fx(t.clips[(size_t)ci]) && v.mouse.x < left + 18.f && lane_count(v, ti, ci) > 0) { h.kind = Hit::FxToggle; return h; }
+    if (is_fx(t.clips[(size_t)ci]) && v.mouse.x >= left + 8.f && v.mouse.x < left + dim::toggle + 2.f && lane_count(v, ti, ci) > 0) { h.kind = Hit::FxToggle; return h; }
     if (key_strip_hit(v, ti, ci, b, h.time)) { h.kind = Hit::Key; return h; }
     if (t.locked) return h;
     // Narrow clips keep a middle to grab.
@@ -198,7 +201,7 @@ void clip_press(View& v, int ti, int ci, Drag kind) {
     snprintf(s_edit_buf, sizeof s_edit_buf, "%s", c.text.c_str());
     // One click keeps the keyboard on the timeline, so Delete, S and undo work
     // on a title too; two open it for typing.
-    s_edit_focus_next = ImGui::IsMouseDoubleClicked(0) &&
+    s_edit_focus_next = ImGui::IsMouseDoubleClicked(0) && s.clip_selection.size() == 1 &&
                         (c.clip_type == ClipType::Text || c.clip_type == ClipType::Lyrics || c.clip_type == ClipType::Subtitle);
 
     if (t.locked) return;

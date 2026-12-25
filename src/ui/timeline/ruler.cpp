@@ -21,7 +21,7 @@ Ticks ticks_for(float zoom, float fps) {
         return {(double)step / per, per / step, step < per, step};
     }
     static constexpr struct { double secs; int parts; } far[] = {
-        {2, 2}, {5, 5}, {10, 2}, {30, 3}, {60, 4}, {300, 5}, {600, 2}, {1800, 3}, {3600, 4}};
+        {2, 2}, {5, 5}, {10, 2}, {30, 3}, {60, 4}, {300, 5}, {600, 2}, {1800, 3}, {3600, 4}, {7200, 4}};
     for (auto& l : far) if (l.secs * zoom >= major_px) return {l.secs / l.parts, l.parts, false, per};
     return {900.0, 4, false, per};
 }
@@ -59,12 +59,16 @@ void ruler_draw(View& v) {
     }
     v.dl->PopClipRect();
     v.dl->AddRectFilled({v.o.x, y1 - 1.f}, {v.o.x + v.w, y1}, kit::color::line);
-    if (on && g_drag.kind == Drag::None && v.click()) drag_start(v, Drag::Scrub);
+}
+
+void scrub_press(View& v) {
+    if (g_drag.kind == Drag::None && v.click() && v.mouse.x >= v.x0 && v.mouse.x < v.x1 && v.mouse.y >= v.o.y + dim::loop_strip && v.mouse.y < v.y0)
+        drag_start(v, Drag::Scrub);
 }
 
 void drag_scrub(View& v) {
     if (!dragging(Drag::Scrub)) return;
-    if (!ImGui::IsMouseDown(0)) { snap_guide_set(nullptr); drag_end(); return; }
+    if (!ImGui::IsMouseDown(0)) { drag_end(); return; }
     const float t = std::clamp(v.t(std::clamp(v.mouse.x, v.x0, v.x1)), 0.f, v.dur);
     seek_to(v.s, snap_time(v, to_frame(v, t), snap_points(v, 0)));
 }
@@ -152,7 +156,6 @@ void drag_loop(View& v) {
         if (g_drag.moved)         history_push(s, "Set loop region");
         else if (g_drag.c > 0.f)  history_push(s, "Clear loop region");
     }
-    snap_guide_set(nullptr);
     drag_end();
 }
 
@@ -162,7 +165,7 @@ void past_end_draw(View& v) {
     const float x = std::max(v.x(v.dur), v.x0);
     if (x >= v.x1) return;
     v.dl->AddRectFilled({x, v.o.y}, {v.x1, v.y1}, kit::fade(kit::color::floor, 0.45f));
-    if (v.s.duration > 0.f) v.dl->AddRectFilled({kit::snap(x), v.o.y + dim::loop_strip}, {kit::snap(x) + 1.f, v.y1}, kit::color::line_strong);
+    if (v.s.duration > 0.05f) v.dl->AddRectFilled({kit::snap(x), v.o.y + dim::loop_strip}, {kit::snap(x) + 1.f, v.y1}, kit::color::line_strong);
 }
 
 void playhead_draw(View& v) {

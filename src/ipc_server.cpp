@@ -815,6 +815,17 @@ static json clip_to_json_slim(int idx, const Clip& c) {
         j["selected_take"] = c.rec_take_sel;
         if (c.clip_type == ClipType::VideoRecord) j["photo_mode"] = c.rec_photo;
     }
+    // Only when set, so a plain clip stays short.
+    if (c.transition_type != TransitionType::None) {
+        static constexpr const char* names[] = {"none", "dissolve", "fade_black", "dip_white", "shake"};
+        j["transition"] = {{"type", names[(int)c.transition_type]}, {"before", c.transition_pre}, {"after", c.transition_post}};
+    }
+    if (c.group_id)   j["group"] = c.group_id;
+    if (c.muted)      j["muted"] = true;
+    if (c.fx_coupled) j["attached"] = true;
+    for (auto& e : c.fx_chain) j["effects"].push_back({{"start", e.rel_start}, {"end", e.rel_end}});
+    for (auto& [prop, track] : c.ktracks)
+        for (auto& k : track.keys) j["keys"][prop].push_back({k.time, k.value});
     if (c.clip_type == ClipType::Script) {
         j["path"] = c.script_path;
         if (!c.script_params.empty()) j["params"] = c.script_params;
@@ -842,17 +853,6 @@ static json clip_to_json(int idx, const Clip& c) {
     j["in_point"]    = c.in_point;
     j["duration"]    = c.end - c.start;
     j["volume"]      = c.volume;
-    // Only when set, so a plain clip stays short.
-    if (c.transition_type != TransitionType::None) {
-        static constexpr const char* names[] = {"none", "dissolve", "fade_black", "dip_white", "shake"};
-        j["transition"] = {{"type", names[(int)c.transition_type]}, {"before", c.transition_pre}, {"after", c.transition_post}};
-    }
-    if (c.group_id)   j["group"] = c.group_id;
-    if (c.muted)      j["muted"] = true;
-    if (c.fx_coupled) j["attached"] = true;
-    for (auto& e : c.fx_chain) j["effects"].push_back({{"start", e.rel_start}, {"end", e.rel_end}});
-    for (auto& [prop, track] : c.ktracks)
-        for (auto& k : track.keys) j["keys"][prop].push_back({k.time, k.value});
     j["speed"]       = c.speed;
     j["opacity"]     = c.opacity;
     j["muted"]       = c.muted;
@@ -1614,6 +1614,10 @@ static json dispatch(AppState& state, const std::string& method, const json& par
             json tj;
             tj["index"]  = ti;
             tj["name"]   = t.name;
+            if (t.locked)   tj["locked"]  = true;
+            if (t.muted)    tj["muted"]   = true;
+            if (!t.visible) tj["hidden"]  = true;
+            if (t.group_children > 0) tj["group_tracks"] = t.group_children;
             json clips = json::array();
             for (int ci = 0; ci < (int)t.clips.size(); ++ci)
                 clips.push_back(clip_to_json_slim(ci, t.clips[ci]));
@@ -1641,10 +1645,6 @@ static json dispatch(AppState& state, const std::string& method, const json& par
     }
 
     if (method == "cancel_search") {
-            if (t.locked)   tj["locked"]  = true;
-            if (t.muted)    tj["muted"]   = true;
-            if (!t.visible) tj["hidden"]  = true;
-            if (t.group_children > 0) tj["group_tracks"] = t.group_children;
         transcribe_cancel();
         return json::object();
     }

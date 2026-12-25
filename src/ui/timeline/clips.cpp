@@ -6,6 +6,7 @@
 #include "face_cache.h"
 #include "proxy.h"
 #include "recorder.h"
+#include "typography_script.h"
 #include "video_recorder.h"
 #include <algorithm>
 #include <cmath>
@@ -19,11 +20,23 @@ namespace tl {
 namespace {
 
 // What is known about a media file, looked up a few times a second at most.
-struct Media { double checked = -10.0; bool missing = false; ProxyJobStatus job; };
+struct Media {
+    double checked = -10.0;
+    bool missing = false;
+    bool image = false, still = false;  // an animated image is not a still
+    std::string picture;                // stills: the converted copy
+    ProxyJobStatus job;
+};
 
 const Media& media(const std::string& path) {
     static std::unordered_map<std::string, Media> known;
-    Media& m = known[path];
+    auto [it, fresh] = known.try_emplace(path);
+    Media& m = it->second;
+    if (fresh) {
+        m.image = is_image_path(path);
+        m.still = m.image && !is_animated_image(path);
+        if (m.still) m.picture = proxy_still_path(path);
+    }
     const double now = ImGui::GetTime(), wait = m.job.state == ProxyJobStatus::State::Ready ? 2.0 : 0.25;
     if (now - m.checked > wait) {
         m.checked = now;
@@ -43,8 +56,7 @@ struct Look {
 };
 
 void images(View& v, const Clip& c, const std::string& path, const Box& b, float y0, float y1, const Look& k) {
-    std::string still = proxy_still_path(path);
-    kit::Thumb t = kit::thumb(still, 256);
+    kit::Thumb t = kit::thumb(media(path).picture, 256);
     if (t.state == kit::ThumbState::Missing) t = kit::thumb(path, 256);
     if (t.state != kit::ThumbState::Ready || t.h <= 0.f) return;
     const float cw = 1.f - c.crop_l - c.crop_r, ch = std::max(0.05f, 1.f - c.crop_t - c.crop_b);
@@ -78,8 +90,8 @@ void frames(View& v, const Clip& c, const std::string& path, const Box& b, float
 // One line that stays in view while its clip is partly scrolled away.
 float label(const View& v, const Box& b, float y0, float y1, std::string_view s, ImU32 col, kit::Icon icon = 0,
             kit::Text style = kit::Text::Caption, float right = 0.f) {
-    float x = std::max(b.cx0, v.x0) + 7.f;
-    const float end = std::min(b.cx1, v.x1) - 5.f - right;
+    float x = std::max(b.cx0, v.x0) + dim::inset;
+    const float end = std::min(b.cx1, v.x1) - 6.f - right;
     if (end - x < 10.f) return x;
     if (icon && end - x > 30.f) { kit::draw_icon(v.dl, icon, {x + 6.f, (y0 + y1) * 0.5f}, 13.f, kit::fade(col, 0.85f)); x += 17.f; }
     kit::draw_text(v.dl, style, {x, y0}, {end, y1}, col, s);
@@ -97,9 +109,9 @@ void words(View& v, const Clip& c, const Box& b, float y0, float y1) {
         }
         if (fits) {
             for (auto& w : c.words) {
-                const float x = std::max(v.x(w.start), b.cx0 + 6.f);
+                const float x = std::max(v.x(w.start), b.cx0 + dim::inset);
                 if (x > v.x1 || v.x(w.end) < v.x0) continue;
-                if (x > b.cx0 + 8.f) v.dl->AddRectFilled({x - 5.f, y0 + 6.f}, {x - 4.f, y1 - 6.f}, kit::fade(kit::color::text, 0.18f));
+                if (x > b.cx0 + dim::inset + 2.f) v.dl->AddRectFilled({x - 5.f, y0 + 6.f}, {x - 4.f, y1 - 6.f}, kit::fade(kit::color::text, 0.18f));
                 kit::draw_text(v.dl, Text::Label, {x, y0}, {b.cx1 - 2.f, y1}, kit::color::text, w.text);
             }
             return;
@@ -109,7 +121,17 @@ void words(View& v, const Clip& c, const Box& b, float y0, float y1) {
     std::replace(one.begin(), one.end(), '\n', ' ');
     if (one.empty()) { label(v, b, y0, y1, "Empty text", kit::fade(kit::color::text, 0.5f), 0, Text::Label); return; }
     const float room = std::min(b.cx1, v.x1) - std::max(b.cx0, v.x0) - 12.f;
-    if (y1 - y0 < 44.f || room < 40.f || kit::text_width(Text::Label, one) <= room) {
+    const bool fits = kit::text_width(Text::Label, one) <= room;
+    if (!fits && kit::text_width(Text::Micro, one) <= room) { label(v, b, y0, y1, one, kit::color::text, 0, Text::Micro); return; }
+    if (!fits && room < 72.f) {
+        // Dots would take the place of the few letters that fit.
+        const float x = std::max(b.cx0, v.x0) + 4.f;
+        v.dl->PushClipRect({x, y0}, {std::min(b.cx1, v.x1) - 2.f, y1}, true);
+        kit::draw_text(v.dl, Text::Micro, {x, y0}, {x + 400.f, y1}, kit::color::text, one.substr(0, 24));
+        v.dl->PopClipRect();
+        return;
+    }
+    if (fits || y1 - y0 < 44.f) {
         label(v, b, y0, y1, one, kit::color::text, 0, Text::Label);
         return;
     }
@@ -138,11 +160,15 @@ void content(View& v, int ti, int ci, const Box& b, const Hit& hit) {
     const float y0 = b.y0, y1 = b.fx, h = y1 - y0;
     Look k{selected(v.s, ti, ci), hit.on(ti, ci), std::min(5.f, (b.cx1 - b.cx0) / 3.f),
            b.fx < b.y1 ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll};
-    const ClipName name = clip_name(c);
+    const ImU32 tint = clip_tint(c);
+    const float seen = std::min(b.cx1, v.x1) - std::max(b.cx0, v.x0);
+    const ImU32 tone = mix(tint, color::floor, k.sel ? 0.42f : k.hov ? 0.48f : 0.56f);
+    auto body = [&](ImU32 col) { v.dl->AddRectFilled({b.x0, y0}, {b.x1, y1}, col, k.r, k.top); };
+    // Too narrow to show anything: a project seen as a whole is mostly these.
+    if (seen < 8.f && b.cx1 - b.cx0 < 8.f) { body(tone); return; }
+    const ClipName name = seen < 20.f ? ClipName{} : clip_name(c);
     const bool silent = track.muted || c.muted;
     const float mute_w = c.muted ? 18.f : 0.f;
-    const ImU32 tone = mix(name.tint, color::floor, k.sel ? 0.42f : k.hov ? 0.48f : 0.56f);
-    auto body = [&](ImU32 col) { v.dl->AddRectFilled({b.x0, y0}, {b.x1, y1}, col, k.r, k.top); };
     auto title_over = [&](std::string_view s, Icon icon = 0) {      // readable on any picture
         std::string line(s);
         if (std::fabs(c.speed - 1.f) > 0.005f) {
@@ -150,7 +176,7 @@ void content(View& v, int ti, int ci, const Box& b, const Hit& hit) {
             snprintf(sp, sizeof sp, "  %.3g\xc3\x97", c.speed);
             line += sp;
         }
-        const float x = std::max(b.cx0, v.x0) + 4.f, room = std::min(b.cx1, v.x1) - 4.f - mute_w - x;
+        const float x = std::max(b.cx0, v.x0) + dim::inset - 1.f, room = std::min(b.cx1, v.x1) - 4.f - mute_w - x;
         if (room < 22.f) return;
         const float w = std::min(room, text_width(Text::Micro, line) + 11.f + (icon ? 15.f : 0.f));
         v.dl->AddRectFilled({x, y0 + 4.f}, {x + w, y0 + 21.f}, hex(0x000000, 0.58f), radius::s);
@@ -169,7 +195,7 @@ void content(View& v, int ti, int ci, const Box& b, const Hit& hit) {
                 title_over(name.text + ": file not found", ico::warning);
                 break;
             }
-            const bool still = is_image_path(c.text) && !is_animated_image(c.text);
+            const bool still = m.still;
             if (still) images(v, c, c.text, b, y0, y1, k);
             else       frames(v, c, c.text, b, y0, y1, k);
             if (h >= 78.f && !still && wave_audible(c.text)) {
@@ -211,10 +237,10 @@ void content(View& v, int ti, int ci, const Box& b, const Hit& hit) {
             const bool rec = c.clip_type == ClipType::Record, live = rec && recorder_is_target(ti, ci);
             const std::string* path = !rec ? &c.text
                 : c.rec_take_sel >= 0 && c.rec_take_sel < (int)c.rec_takes.size() ? &c.rec_takes[(size_t)c.rec_take_sel] : nullptr;
-            body(live ? mix(color::record, color::floor, 0.35f) : mix(name.tint, color::floor, k.sel ? 0.52f : k.hov ? 0.58f : 0.66f));
+            body(live ? mix(color::record, color::floor, 0.35f) : mix(tint, color::floor, k.sel ? 0.52f : k.hov ? 0.58f : 0.66f));
             // The name has its own line when there is room, else it floats on the wave.
             const float top = h >= 40.f ? y0 + 17.f : y0 + 3.f, bottom = y1 - (c.ktracks.empty() ? 3.f : dim::key_strip);
-            const ImU32 wave = mix(name.tint, hex(0xFFFFFF), 0.42f);
+            const ImU32 wave = mix(tint, hex(0xFFFFFF), 0.42f);
             if (live) wave_live(v, b, top, bottom, fade(color::text, 0.7f));
             else if (path) {
                 wave_draw(v, c, *path, b, top, bottom, wave, silent);
@@ -230,8 +256,8 @@ void content(View& v, int ti, int ci, const Box& b, const Hit& hit) {
             if (live) { char n[32]; snprintf(n, sizeof n, "Recording take %d", recorder_take_count() + 1); s = n; }
             const float ly1 = h >= 40.f || !path ? (path || live ? y0 + 18.f : y1) : y1;
             if (path && h < 40.f) {
-                const float x = std::max(b.cx0, v.x0) + 3.f, w = std::min(text_width(Text::Caption, s) + 26.f, std::min(b.cx1, v.x1) - x - 3.f);
-                if (w > 20.f) v.dl->AddRectFilled({x, y0 + 4.f}, {x + w, y1 - 4.f}, fade(mix(name.tint, color::floor, 0.8f), 0.8f), 4.f);
+                const float x = std::max(b.cx0, v.x0) + 6.f, w = std::min(text_width(Text::Caption, s) + 26.f, std::min(b.cx1, v.x1) - x - 3.f);
+                if (w > 20.f) v.dl->AddRectFilled({x, y0 + 4.f}, {x + w, y1 - 4.f}, fade(mix(tint, color::floor, 0.8f), 0.8f), 4.f);
             }
             label(v, b, y0 + 1.f, ly1, s, color::text, name.icon, Text::Caption, mute_w);
             break;
@@ -332,46 +358,61 @@ void report(View& v, int ti, int ci, const Box& b) {
     g.y0 = b.y0; g.y1 = b.y1;
     g.has_fx = lane_count(v, ti, ci) > 0;
     g.expanded = c.fx_expanded;
-    g.disc_cx = g.x0 + 10.f;
+    g.disc_cx = g.x0 + 15.f;
     g.disc_cy = is_fx(c) ? (b.y0 + b.y1) * 0.5f : (b.fx + b.y1) * 0.5f;
     g_tl_geom.clips.push_back(g);
 }
 
 }  // namespace
 
+ImU32 clip_tint(const Clip& c) {
+    switch (c.clip_type) {
+        case ClipType::Video:       return !c.text.empty() && media(c.text).image ? kit::color::clip_image : kit::color::clip_video;
+        case ClipType::Bus:         return kit::color::clip_audio;
+        case ClipType::Script:      return kit::color::clip_lyrics;
+        case ClipType::Record:
+        case ClipType::VideoRecord: return kit::color::clip_record;
+        case ClipType::Effect: case ClipType::MultiFX: case ClipType::BodyFX: case ClipType::AudioMultiFX:
+            return fx_brick_is_audio_kind(c) ? kit::color::clip_audio : kit::color::clip_effect;
+        default:                    return clip_type_color(c.clip_type);
+    }
+}
+
 ClipName clip_name(const Clip& c) {
     using namespace kit;
     auto stem = [](const std::string& p) { return fs::path(p).stem().string(); };
     switch (c.clip_type) {
         case ClipType::Video:
-            if (is_image_path(c.text)) return {stem(c.text), ico::image, color::clip_image};
-            return {c.text.empty() ? "Video" : stem(c.text), ico::film_strip, color::clip_video};
-        case ClipType::Audio:      return {stem(c.text), ico::music_note, color::clip_audio};
-        case ClipType::Bus:        return {"Audio bus", ico::tree_structure, color::clip_audio};
+            if (media(c.text).image) return {stem(c.text), ico::image};
+            return {c.text.empty() ? "Video" : stem(c.text), ico::film_strip};
+        case ClipType::Audio:      return {stem(c.text), ico::music_note};
+        case ClipType::Bus:        return {"Audio bus", ico::tree_structure};
         case ClipType::Background: {
             const BgPreset* p = bg_preset_by_id(c.text.c_str());
-            return {p ? p->label : "Backdrop", ico::gradient, color::clip_background};
+            return {p ? p->label : "Backdrop", ico::gradient};
         }
-        case ClipType::Shape:      return {c.text.empty() ? "Drawing" : c.text, ico::shapes, color::clip_shape};
-        case ClipType::Script:     return {c.script_path.empty() ? "Script" : stem(c.script_path), ico::code, color::clip_lyrics};
+        case ClipType::Shape:      return {c.text.empty() ? "Drawing" : c.text, ico::shapes};
+        case ClipType::Script: {
+            if (std::string style = typography_preset_name(c.script_path); !style.empty()) return {style, ico::microphone_stage};
+            return {c.script_path.empty() ? "Script" : stem(c.script_path), ico::code};
+        }
         case ClipType::Record: {
             if (c.rec_take_sel >= 0 && c.rec_take_sel < (int)c.rec_takes.size())
-                return {"Take " + std::to_string(c.rec_take_sel + 1), ico::microphone, color::clip_record};
-            return {c.rec_takes.empty() ? "Ready to record" : "No take selected", ico::microphone, color::clip_record};
+                return {"Take " + std::to_string(c.rec_take_sel + 1), ico::microphone};
+            return {c.rec_takes.empty() ? "Ready to record" : "No take selected", ico::microphone};
         }
         case ClipType::VideoRecord: {
             const Icon icon = c.rec_photo ? ico::camera : ico::video_camera;
             if (c.rec_take_sel >= 0 && c.rec_take_sel < (int)c.rec_takes.size())
-                return {(c.rec_photo ? "Photo " : "Take ") + std::to_string(c.rec_take_sel + 1), icon, color::clip_record};
-            return {c.rec_photo ? "Photo" : "Camera", icon, color::clip_record};
+                return {(c.rec_photo ? "Photo " : "Take ") + std::to_string(c.rec_take_sel + 1), icon};
+            return {c.rec_photo ? "Photo" : "Camera", icon};
         }
         case ClipType::Text: case ClipType::Lyrics: case ClipType::Subtitle: {
             std::string s = c.text.empty() ? "Text" : c.text;
             std::replace(s.begin(), s.end(), '\n', ' ');
-            return {s, ico::text_t, clip_type_color(c.clip_type)};
+            return {s, ico::text_t};
         }
-        default: return {fx_title(c), c.clip_type == ClipType::BodyFX ? ico::person_arms_spread : ico::sparkle,
-                         fx_brick_is_audio_kind(c) ? color::clip_audio : color::clip_effect};
+        default: return {fx_title(c), c.clip_type == ClipType::BodyFX ? ico::person_arms_spread : ico::sparkle};
     }
 }
 

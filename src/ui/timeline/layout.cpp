@@ -121,13 +121,13 @@ void view_begin(View& v) {
     AppState& s = v.s;
     const float w = v.x1 - v.x0;
     s.tl_clip_area_w = w;
-    v.dur = std::max(s.duration, 1.f);
+    v.dur = s.duration > 0.05f ? std::max(s.duration, 1.f) : 30.f;        // an empty project shows half a minute
     v.margin = std::clamp(w * 0.05f, 24.f, 64.f);
 
     // The whole project always fits at the far end of the zoom range. The limit
     // moves with the project length, but never under a drag: trimming the last
     // clip would rescale everything beneath the pointer.
-    const float floor = std::max(1.f, (w - v.margin) / v.dur);
+    const float floor = std::max(0.02f, (w - v.margin) / v.dur);
     s.tl_zoom_min = floor;
     const bool set_outside = s_last.zoom > 0.f && s.tl_zoom != s_last.zoom;
     if (set_outside) {
@@ -151,7 +151,7 @@ void view_begin(View& v) {
     }
     // A clip was added past the visible part: zoom out until it shows, never in.
     if (s.tl_zoom_to_fit_end > 0.f) {
-        float least = std::max(1.f, (w - v.margin) / std::max(v.dur, s.tl_zoom_to_fit_end));
+        float least = std::max(0.02f, (w - v.margin) / std::max(v.dur, s.tl_zoom_to_fit_end));
         float zoom = std::max(least, std::min(w / (s.tl_zoom_to_fit_end * 1.15f), dim::zoom_max));
         if (zoom < s.tl_zoom) s_zoom = {zoom, s.tl_scroll / s.tl_zoom, 0.f};
         s.tl_zoom_to_fit_end = 0.f;

@@ -28,7 +28,7 @@ struct Part { int ci; float x0, x1; std::string name; bool audio; };
 // The effects written on the bar under a clip, left to right.
 std::vector<Part> bar_parts(const View& v, int ti, int ci, const Box& b) {
     std::vector<Part> out;
-    float x = std::max(b.cx0, v.x0) + 20.f;
+    float x = std::max(b.cx0, v.x0) + dim::toggle;
     const float end = std::min(b.cx1, v.x1) - 4.f;
     for (int pass = 0; pass < 2; ++pass)
         for (int k : attached_to(v, ti, ci)) {
@@ -192,13 +192,14 @@ void fx_scope_draw(View& v) {
 void fx_clip_draw(View& v, int ti, int ci, const Box& b, const Hit& hit) {
     using namespace kit;
     const Clip& c = v.s.tracks[(size_t)ti].clips[(size_t)ci];
-    const ClipName n = clip_name(c);
     const bool sel = selected(v.s, ti, ci), hov = hit.on(ti, ci), opens = lane_count(v, ti, ci) > 0;
     const float r = std::min(5.f, (b.cx1 - b.cx0) / 3.f), mid = (b.y0 + b.y1) * 0.5f;
-    v.dl->AddRectFilled({b.x0, b.y0}, {b.x1, b.y1}, mix(n.tint, color::floor, sel ? 0.36f : hov ? 0.42f : 0.50f), r);
-    float x = std::max(b.cx0, v.x0) + 7.f;
+    v.dl->AddRectFilled({b.x0, b.y0}, {b.x1, b.y1}, mix(clip_tint(c), color::floor, sel ? 0.36f : hov ? 0.42f : 0.50f), r);
+    if (b.cx1 - b.cx0 < 14.f) return;
+    const ClipName n = clip_name(c);
+    float x = std::max(b.cx0, v.x0) + dim::inset;
     const float end = std::min(b.cx1, v.x1) - 6.f;
-    if (opens) { toggle_mark(v.dl, {std::max(b.cx0, v.x0) + 10.f, mid}, c.fx_expanded, hit.is(Hit::FxToggle, ti, ci)); x += 12.f; }
+    if (opens) { toggle_mark(v.dl, {std::max(b.cx0, v.x0) + 15.f, mid}, c.fx_expanded, hit.is(Hit::FxToggle, ti, ci)); x += 14.f; }
     if (end - x > 14.f) { draw_icon(v.dl, n.icon, {x + 6.f, mid}, 14.f, color::text); x += 18.f; }
     const bool below = !c.fx_coupled && c.clip_type != ClipType::AudioMultiFX && end - x > 70.f;
     if (below) draw_icon(v.dl, ico::arrow_line_down, {end - 6.f, mid}, 13.f, fade(color::text, 0.6f));
@@ -223,7 +224,7 @@ void fx_bar_draw(View& v, int ti, int ci, const Box& b, const Hit& hit) {
     v.dl->AddRectFilled({b.x0, b.fx}, {b.x1, b.fx + 1.f}, fade(color::floor, 0.6f));
     const float left = std::max(b.cx0, v.x0);
     if (std::min(b.cx1, v.x1) - left < 18.f) return;
-    toggle_mark(v.dl, {left + 10.f, mid}, c.fx_expanded, hit.is(Hit::FxToggle, ti, ci));
+    toggle_mark(v.dl, {left + 15.f, mid}, c.fx_expanded, hit.is(Hit::FxToggle, ti, ci));
     for (const Part& p : parts) {
         if (p.x1 - p.x0 < 12.f) continue;
         const bool on = hit.is(Hit::FxBar, ti, ci) && hit.idx == p.ci;

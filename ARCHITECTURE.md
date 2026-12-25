@@ -392,7 +392,8 @@ src/
     screen_splash.cpp    Splash screen
     screen_setup.cpp     First-run setup
     canvas.cpp           Canvas preview, text layout, hit testing, prefetch pre-walk
-    timeline.cpp         Timeline, clip drag/resize, track management
+    timeline.cpp         One frame of the timeline, in order
+    timeline/            Its parts: layout, clips, effects, drags, menus (start at internal.h)
     pipeline.cpp         ML pipeline UI, kick_pipeline()
     panel_clip.cpp       Clip inspector (properties, text style, karaoke, bg_remove)
     panel_animation.cpp  Typography picker (pms:typography/* Script-clip presets + params Tune)

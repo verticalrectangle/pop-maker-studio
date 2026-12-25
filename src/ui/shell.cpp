@@ -509,7 +509,7 @@ static void timeline_area(AppState& state) {
 
     // Zoom is shown as the position between "whole project" and the closest
     // view, on a log scale so equal travel feels equal.
-    const float zmax = 4000.f, zmin = std::max(1.f, state.tl_zoom_min);
+    const float zmax = 4000.f, zmin = state.tl_zoom_min;
     const float zw = s.x > 760.f ? 120.f : 0.f;
     x = p.x + s.x - 12.f - 30.f * 3.f - zw;
     cmd("view.zoom_fit");

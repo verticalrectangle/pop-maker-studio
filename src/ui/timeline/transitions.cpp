@@ -28,13 +28,19 @@ bool is_cut(const Track& t, int ci) {
     return a.clip_type == ClipType::Video && b.clip_type == ClipType::Video && std::fabs(b.start - a.end) <= 0.5f;
 }
 
-struct Cut { float x, x0, x1, y0, y1; bool set; };              // x0..x1: the transition itself
+struct Cut {
+    float x, x0, x1, y0, y1;            // x0..x1: the transition itself
+    bool set;
+    // Small on low rows, so the trim handles beside it stay in reach.
+    float node() const { return std::clamp((y1 - y0) * 0.16f, 5.f, 9.f); }
+};
 
 Cut cut_at(const View& v, int ti, int ci) {
     const Clip& a = v.s.tracks[(size_t)ti].clips[(size_t)ci];
     const Row& r = v.rows[(size_t)ti];
     const float y = v.row_y(ti) + dim::pad, x = v.x(a.end);
-    const float y1 = y + r.body - dim::pad * 2.f - (r.attached ? dim::fx_bar : 0.f);
+    const bool bar = r.attached && (r.carries[(size_t)ci] || r.carries[(size_t)ci + 1]);
+    const float y1 = y + r.body - dim::pad * 2.f - (bar ? dim::fx_bar : 0.f);
     return {x, x - a.transition_pre * v.s.tl_zoom, x + a.transition_post * v.s.tl_zoom, y, y1, a.transition_type != TransitionType::None};
 }
 
@@ -48,7 +54,7 @@ bool transition_hit(const View& v, int ti, Hit& hit) {
         if (v.mouse.y < c.y0 || v.mouse.y > c.y1) continue;
         auto set = [&](Hit::Kind k) { hit.kind = k; hit.ti = ti; hit.ci = ci; return true; };
         if (!c.set) {
-            if (std::hypot(v.mouse.x - c.x, v.mouse.y - (c.y0 + c.y1) * 0.5f) <= 11.f) return set(Hit::CutAdd);
+            if (std::hypot(v.mouse.x - c.x, v.mouse.y - (c.y0 + c.y1) * 0.5f) <= c.node() + 1.f) return set(Hit::CutAdd);
             continue;
         }
         const float reach = std::min(8.f, std::max(2.f, (c.x1 - c.x0) * 0.25f));
@@ -74,9 +80,10 @@ void transitions_draw(View& v, int ti, const Hit& hit) {
             if (t.locked) continue;
             const bool near = v.in_rows && v.row_at(v.mouse.y) == ti && std::fabs(v.mouse.x - c.x) < 90.f && g_drag.kind == Drag::None;
             const float k = anim(ImGui::GetID((void*)(intptr_t)(0x7A000000 + ti * 8192 + ci)), near || open);
-            v.dl->AddCircleFilled(mid, 3.f + 6.f * k, color::overlay, 24);
-            v.dl->AddCircle(mid, 3.f + 6.f * k, mine || open ? color::accent : mix(color::text_3, color::text_2, k), 24, 1.5f);
-            if (k > 0.4f) draw_icon(v.dl, ico::plus, mid, 11.f * k, mine || open ? color::accent : color::text);
+            const float r = std::lerp(3.f, c.node(), k);
+            v.dl->AddCircleFilled(mid, r, color::overlay, 24);
+            v.dl->AddCircle(mid, r, mine || open ? color::accent : mix(color::text_3, color::text_2, k), 24, 1.5f);
+            if (k > 0.4f) draw_icon(v.dl, ico::plus, mid, r * 1.25f, mine || open ? color::accent : color::text);
             continue;
         }
         const Kind& kind = kind_of(t.clips[(size_t)ci].transition_type);
@@ -89,8 +96,8 @@ void transitions_draw(View& v, int ti, const Hit& hit) {
         v.dl->AddTriangleFilled({c.x1, c.y0}, {c.x1, c.y1}, {c.x0, c.y1}, fade(color::accent, hot ? 0.30f : 0.20f));
         v.dl->AddRect({x0, c.y0}, {x1, c.y1}, hot ? color::accent : color::accent_line, r, 0, hot ? 2.f : 1.f);
         if (c.x1 - c.x0 > 22.f) {
-            v.dl->AddCircleFilled(mid, 9.f, color::overlay, 24);
-            draw_icon(v.dl, kind.icon, mid, 13.f, hot ? color::text : color::text_2);
+            v.dl->AddCircleFilled(mid, c.node(), color::overlay, 24);
+            draw_icon(v.dl, kind.icon, mid, c.node() * 1.45f, hot ? color::text : color::text_2);
         }
         for (bool start : {true, false}) {
             if (!(mine && hit.kind == (start ? Hit::CutStart : Hit::CutEnd)) && !dragging(start ? Drag::CutStart : Drag::CutEnd)) continue;

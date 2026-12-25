@@ -30,6 +30,8 @@ inline constexpr float bar        = 10.f;      // scrollbars
 inline constexpr float pad        = 3.f;       // between a row's edge and its clips
 inline constexpr float fx_bar     = 17.f;      // effects attached under a clip
 inline constexpr float key_strip  = 13.f;
+inline constexpr float inset      = 10.f;      // text starts clear of the trim handle
+inline constexpr float toggle     = 24.f;      // opens the effect lanes, at the left of the bar
 inline constexpr float lane       = 20.f;      // opened effect
 inline constexpr float sub_lane   = 18.f;      // one value of an opened effect
 inline constexpr float row_min    = 28.f, row_max = 220.f;
@@ -171,7 +173,8 @@ const char* prop_title(const std::string& prop);
 
 struct Hit;
 void clips_draw(View& v, int ti, const Hit& hit);
-struct ClipName { std::string text; kit::Icon icon = 0; ImU32 tint = 0; };
+struct ClipName { std::string text; kit::Icon icon = 0; };
+ImU32 clip_tint(const Clip& c);
 ClipName clip_name(const Clip& c);
 void wave_draw(const View& v, const Clip& c, const std::string& path, const Box& b, float y0, float y1, ImU32 col, bool muted);
 bool wave_audible(const std::string& path);      // sound was found in it
@@ -235,6 +238,7 @@ void transition_press(View& v, const Hit& hit);
 void transition_menu(View& v);
 
 void ruler_draw(View& v);
+void scrub_press(View& v);
 void loop_strip(View& v);
 void past_end_draw(View& v);
 void playhead_draw(View& v);
@@ -245,7 +249,7 @@ void marker_menu(View& v);
 
 void track_header(View& v, int ti);
 void group_band(View& v, int ti);
-void add_track_row(View& v);
+bool add_track_row(View& v);             // true when it was pressed: rows changed
 void track_overlays(View& v);           // reorder line, new-track row
 void empty_hint(View& v);
 int  track_insert(AppState& s, int at, std::string name = {});

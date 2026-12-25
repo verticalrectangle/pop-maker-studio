@@ -173,6 +173,15 @@ void join_target(View& v) {
     drag_end();
 }
 
+// Keyframes count from the start of their clip, and stay where they are on the
+// timeline while that edge moves. Ones left outside would collapse onto the
+// edge, so every step starts from the keyframes as they were.
+decltype(Clip::ktracks) s_keys;
+void keys_from_origin(Clip& c) {
+    c.ktracks = s_keys;
+    clip_keys_shift(c, g_drag.a - c.start);
+}
+
 // ── Each kind of drag ────────────────────────────────────────────────────────
 
 void trim(View& v) {
@@ -203,10 +212,9 @@ void trim(View& v) {
         float at = std::max(lo, snap_time(v, t, pts));
         const float first = source > 0.f ? c.start - c.in_point / speed : 0.f;       // where the source begins
         at = std::max({first, 0.f, std::min(at, c.end - frame)});
-        const float d = at - c.start;
-        c.in_point = std::max(0.f, c.in_point + d * speed);
-        clip_keys_shift(c, -d);                     // keyframes stay where they are on the timeline
+        c.in_point = std::max(0.f, c.in_point + (at - c.start) * speed);
         set_start(s, c, at);
+        keys_from_origin(c);
     } else {
         // The playhead follows the end of the project, so an edge that snapped
         // to it there would chase itself.
@@ -306,8 +314,11 @@ bool drop(View& v) {
     const int delta = row >= 0 ? row - ti : 0;
     if (!fits(v, delta)) { put_back(s); return false; }
     if (delta == 0) {
-        sort_row(s, ti);
-        history_push(s, g_drag.clips.size() > 1 ? "Move clips" : "Move clip");
+        std::set<int> rows;
+        for (const Origin& o : g_drag.clips) rows.insert(o.ti);
+        const bool many = g_drag.clips.size() > 1;
+        for (int r : rows) sort_row(s, r);
+        history_push(s, many ? "Move clips" : "Move clip");
         return true;
     }
     const bool one = g_drag.clips.size() == 1, fx = one && is_fx(clip_at(s, ti, g_drag.ci));
@@ -357,14 +368,13 @@ void sort_row(AppState& s, int ti) {
 
 void drag_cancel(View& v) {
     AppState& s = v.s;
-    snap_guide_set(nullptr);
-    if (valid_clip(s, g_drag.ti, g_drag.ci) && (dragging_clip() || dragging(Drag::Lyric))) {
+    if (valid_clip(s, g_drag.ti, g_drag.ci) && g_drag.moved && (dragging_clip() || dragging(Drag::Lyric))) {
         Clip& c = clip_at(s, g_drag.ti, g_drag.ci);
         if (dragging(Drag::Move)) put_back(s);
         else {
-            if (dragging(Drag::TrimStart)) { clip_keys_shift(c, c.start - g_drag.a); c.in_point = g_drag.c; }
             set_start(s, c, g_drag.a);
             c.end = g_drag.b;
+            if (dragging(Drag::TrimStart)) { keys_from_origin(c); c.in_point = g_drag.c; }
         }
     }
     if (dragging(Drag::Box)) select_none(s);
@@ -381,12 +391,12 @@ bool drag_clips(View& v) {
         return false;
     }
     if (ImGui::IsMouseDragging(0)) {
+        if (!g_drag.moved && dragging(Drag::TrimStart)) s_keys = clip_at(s, g_drag.ti, g_drag.ci).ktracks;
         g_drag.moved = true;
         if (dragging(Drag::Move)) {
             move(v);
             find_target(v);
             if (g_drag.over_ci >= 0 && ImGui::GetTime() - g_drag.over_since >= kHold) {
-                snap_guide_set(nullptr);
                 join_target(v);
                 return true;
             }
@@ -395,7 +405,6 @@ bool drag_clips(View& v) {
     }
     if (ImGui::IsMouseDown(0)) return false;
 
-    snap_guide_set(nullptr);
     bool changed = false;
     Clip& c = clip_at(s, g_drag.ti, g_drag.ci);
     if (!g_drag.moved) {

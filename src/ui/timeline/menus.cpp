@@ -274,7 +274,16 @@ void track_menu(View& v) {
             history_push(s, "Turn into normal track");
         });
     kit::menu_line();
-    auto swap = [&s](int a, int b, const char* what) { std::swap(s.tracks[(size_t)a], s.tracks[(size_t)b]); s.selected_track = b; history_push(s, what); };
+    auto swap = [&s](int a, int b, const char* what) {
+        std::swap(s.tracks[(size_t)a], s.tracks[(size_t)b]);
+        // The selection stays on the same clips.
+        auto follow = [&](int t) { return t == a ? b : t == b ? a : t; };
+        std::set<std::pair<int, int>> sel;
+        for (auto [t, c] : s.clip_selection) sel.insert({follow(t), c});
+        s.clip_selection = std::move(sel);
+        s.selected_track = follow(s.selected_track);
+        history_push(s, what);
+    };
     item(ico::arrow_up, "Move up", [=] { swap(ti, ti - 1, "Move track up"); }, ti > 0);
     item(ico::arrow_down, "Move down", [=] { swap(ti, ti + 1, "Move track down"); }, ti + 1 < n);
     if (t.row_h > 0.f) item(ico::arrows_vertical, "Reset height", [&s, ti] { s.tracks[(size_t)ti].row_h = 0.f; });
