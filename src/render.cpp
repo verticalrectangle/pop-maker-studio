@@ -568,8 +568,8 @@ static std::string draw_script_clips(ImDrawList& dl, const AppState& state, int 
         unsigned tex = script_clip_texture(state, cl, key, t, out_w, out_h, out_w, out_h,
                                            /*exporting=*/true, errs);
         if (!errs.empty() && fail.empty()) {
-            const std::string& m = errs.front().message;
-            fail = "script clip " + key + ": " + m.substr(0, m.find('\n'));
+            const std::string at = script_error_place(errs.front());
+            fail = script_error_words(errs.front()) + (at.empty() ? "" : " (" + at + ")");
         }
         if (!tex) continue;
         float W = (float)out_w, H = (float)out_h;

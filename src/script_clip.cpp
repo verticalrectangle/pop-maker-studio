@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -60,43 +61,69 @@ double ms_since(std::chrono::steady_clock::time_point t0) {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
-// Red card listing the errors (preview feedback; export fails instead).
+// Shown in place of the picture (preview only; export fails instead). The full
+// messages are in the inspector and in get_script_errors.
 void draw_error_card(SkCanvas* c, int w, int h, const std::vector<ScriptError>& errors) {
     SkPaint bg;
     bg.setColor4f({0.45f, 0.02f, 0.02f, 0.88f});
     c->drawRect(SkRect::MakeWH((float)w, (float)h), bg);
-    float size = std::max(14.f, (float)std::min(w, h) / 42.f);
-    SkFont font(c2d_builtin_typeface("Mono", 400), size);
-    font.setSubpixel(true);
-    SkPaint ink;
-    ink.setAntiAlias(true);
-    ink.setColor4f({1.f, 0.93f, 0.9f, 1.f});
-    float margin = size * 1.5f, line = size * 1.35f, y = margin + size;
-    size_t cols = (size_t)std::max(20.f, ((float)w - 2 * margin) / (size * 0.6f));
-    std::vector<std::string> lines = {"This script has a mistake"};
-    for (const ScriptError& er : errors) {
-        std::string head = er.file.empty() ? std::string()
-                                           : std::filesystem::path(er.file).filename().string() + (er.line > 0 ? ", line " + std::to_string(er.line) : "");
-        if (!head.empty()) lines.push_back(head);
-        size_t start = 0;
-        while (start < er.message.size()) {
-            size_t nl = er.message.find('\n', start);
-            std::string l = er.message.substr(start, nl == std::string::npos ? std::string::npos
-                                                                             : nl - start);
-            for (size_t i = 0; i < l.size() || i == 0; i += cols) lines.push_back(l.substr(i, cols));
-            if (nl == std::string::npos) break;
-            start = nl + 1;
+    const float size = std::max(13.f, (float)std::min(w, h) / 26.f);
+    const float margin = size * 1.5f, width = (float)w - 2 * margin;
+    float y = 0.f;
+    // Centred, broken between words. First pass measures, second draws.
+    auto put = [&](const std::string& text, int weight, float em, float alpha, bool draw) {
+        SkFont font(c2d_builtin_typeface("Inter", weight), em);
+        font.setSubpixel(true);
+        SkPaint ink;
+        ink.setAntiAlias(true);
+        ink.setColor4f({1.f, 0.95f, 0.93f, alpha});
+        auto measure = [&](const std::string& s) { return font.measureText(s.data(), s.size(), SkTextEncoding::kUTF8); };
+        auto flush = [&](const std::string& s) {
+            y += em * 1.35f;
+            if (draw) c->drawSimpleText(s.data(), s.size(), SkTextEncoding::kUTF8, ((float)w - measure(s)) / 2, y, font, ink);
+        };
+        std::string row, word;
+        std::istringstream in(text);
+        while (in >> word) {
+            const std::string longer = row.empty() ? word : row + " " + word;
+            if (!row.empty() && measure(longer) > width) { flush(row); row = word; }
+            else row = longer;
         }
-        lines.push_back("");
-    }
-    for (const std::string& l : lines) {
-        if (y > (float)h - margin) break;
-        c->drawSimpleText(l.data(), l.size(), SkTextEncoding::kUTF8, margin, y, font, ink);
-        y += line;
-    }
+        if (!row.empty()) flush(row);
+    };
+    auto card = [&](bool draw) {
+        put("This clip can't be shown", 700, size * 1.3f, 1.f, draw);
+        y += size * 0.35f;
+        put(script_error_words(errors.front()), 400, size, 0.9f, draw);
+        const std::string at = script_error_place(errors.front());
+        if (!at.empty()) { y += size * 0.35f; put(at, 400, size * 0.85f, 0.65f, draw); }
+    };
+    card(false);
+    y = std::max(margin, ((float)h - y) / 2) - size * 0.3f;
+    card(true);
 }
 
 }  // namespace
+
+std::string script_error_words(const ScriptError& e) {
+    const std::string& m = e.message;
+    auto has = [&](const char* part) { return m.find(part) != std::string::npos; };
+    if (has("script file not found"))   return "The script file is missing. Choose it again.";
+    if (has("cannot read") || has("cannot find module") || has("unknown built-in module"))
+                                        return "A file this script needs is missing.";
+    if (has("face tracking failed"))    return "No face could be followed in this video.";
+    if (has("post shader"))             return "The picture effect in this script has a mistake.";
+    if (has("must export function render")) return "This script does not draw anything yet.";
+    if (has("SyntaxError"))             return "There is a typing mistake in the script.";
+    return "The script stopped because of a mistake in it.";
+}
+
+std::string script_error_place(const ScriptError& e) {
+    if (e.file.empty()) return {};
+    std::string at = std::filesystem::path(e.file).filename().string();
+    if (e.line > 0) at += ", line " + std::to_string(e.line);
+    return at;
+}
 
 unsigned script_clip_texture(const AppState& state, const Clip& clip, const std::string& key,
                              float t, int canvas_w, int canvas_h, int surface_w, int surface_h,

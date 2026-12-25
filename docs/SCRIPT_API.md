@@ -27,8 +27,8 @@ This document is the contract between the runtime (`src/script_*`), the typograp
   it in any order (scrubbing), skip frames, or call it twice for the same frame.
   `Math.random` and `Date.now` throw; use `pms.hash`.
 - **Hot reload:** the host watches every loaded module file (and `pms.json` files); any
-  change rebuilds the runtime. Errors never crash the app: the clip renders a red error
-  card in preview, export fails with the error, and `get_script_errors` reports them.
+  change rebuilds the runtime. Errors never crash the app: the preview shows a card that
+  says what is wrong, export fails, and `get_script_errors` reports the full messages.
 
 ## 2. Module shape
 
@@ -215,7 +215,8 @@ function hash(a, b = 0, c = 0) {
   composite at time `t`, rendered like export: face tracks are waited for),
   `set_fps {fps}` (the frame grid `f.frame` counts on).
 - Export treats a script error as fatal: the render stops with
-  `Error — script clip <track:clip>: <message>` as its stage.
+  `Error: <what is wrong, in words> (<file>, line <n>)` as its stage; `get_script_errors`
+  has the full message.
 
 ## 9. Performance budget
 

@@ -164,16 +164,20 @@ void inspect_script(Rows& r) {
     AppState& s = r.s;
     const std::string key = script_clip_key(r.ti, r.ci);
 
-    std::string wrong;
+    std::string wrong, details;
     for (const ScriptClipReport& rep : script_clip_reports(s)) {
-        if (rep.key != key) continue;
+        if (rep.key != key || rep.errors.empty()) continue;
+        const std::string at = script_error_place(rep.errors.front());
+        wrong = script_error_words(rep.errors.front()) + (at.empty() ? "" : "\n" + at);
         for (const ScriptError& e : rep.errors) {
-            if (!wrong.empty()) wrong += "\n";
-            if (e.line > 0) wrong += "Line " + std::to_string(e.line) + ": ";
-            wrong += e.message;
+            const std::string where = script_error_place(e);
+            details += (details.empty() ? "" : "\n") + (where.empty() ? "" : where + ": ") + e.message;
         }
     }
-    if (!wrong.empty()) notice(Note::Error, wrong.c_str());
+    if (!wrong.empty()) {
+        notice(Note::Error, wrong.c_str());
+        if (button("Copy the full message", {.kind = Kind::Ghost, .icon = ico::copy, .tip = details.c_str()})) ImGui::SetClipboardText(details.c_str());
+    }
 
     r.transform();
     r.key_pct("opacity", "Opacity", &c.opacity);

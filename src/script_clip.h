@@ -4,7 +4,7 @@
 // on the GL thread, skips render when nothing changed (§9), and hands the
 // compositors a layer texture: canvas-sized, straight alpha, row 0 = top.
 //
-// Errors never throw: a failing clip renders a red error card and keeps its
+// Errors never throw: a failing clip renders a card that says so and keeps its
 // errors for get_script_errors; export paths must treat a non-empty error
 // list as fatal.
 #include "script_runtime.h"  // ScriptError
@@ -30,6 +30,10 @@ unsigned script_clip_texture(const AppState& state, const Clip& clip, const std:
 
 // Drop state for Script clips no longer on the timeline (call once per frame).
 void script_clip_gc(const AppState& state);
+
+// An error in words for people, and where it is ("scene.js, line 12", or "").
+std::string script_error_words(const ScriptError& e);
+std::string script_error_place(const ScriptError& e);
 
 // Force a rebuild on the next render (path/params edited).
 void script_clip_invalidate(const std::string& key);
