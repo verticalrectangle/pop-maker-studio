@@ -192,6 +192,9 @@ void draw_export_modal(AppState& state) {
     const std::string& out = rs.gif_export ? state.out_gif : state.out_mp4;
 
     // Runs with the sheet closed too: exports continue in the background.
+    if (s_was_running && !state.render.running && !state.render_done && !state.show_export_modal &&
+        state.render.stage.starts_with("Error"))
+        toast(Note::Error, "The export did not finish", "Details", [&state] { state.show_export_modal = true; });
     if (s_was_running && !state.render.running && state.render_done) {
         if (s_open_when_done) open_file(out);
         if (!state.show_export_modal)
@@ -224,6 +227,8 @@ void draw_export_modal(AppState& state) {
     }
 
     if (state.render_done && !out.empty() && fs::exists(out)) finished(state, out);
+    else if (state.render.stage.starts_with("Error"))
+        notice(Note::Error, ("The export did not finish. " + state.render.stage).c_str());
 
     int kind = rs.gif_export ? 1 : 0;
     if (segmented("##kind", &kind, {{"Video", ico::film_strip, "MP4"}, {"Animated GIF", ico::gif}})) rs.gif_export = kind == 1;

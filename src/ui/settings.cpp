@@ -1,11 +1,13 @@
 #include "settings.h"
 #include "kit/kit.h"
 #include "prefs.h"
+#include "project_actions.h"
 #include "screens.h"
 #include "../agent_harness.h"
 #include "../paths.h"
 #include "../pexels_api.h"
 #include <cstring>
+#include <filesystem>
 
 using namespace kit;
 
@@ -138,16 +140,20 @@ void general_page(bool appearing) {
         toast(Note::Ok, "Media cache cleared");
     }
     gap(space::m);
-    group_label("Optional models");
+    group_label("Extra features");
     for (const ModelStatus& m : optional_models()) {
         ImVec2 q = ImGui::GetCursorScreenPos();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         draw_icon(dl, m.installed ? ico::check_circle : ico::circle_dashed, {q.x + 9.f, q.y + 10.f}, 17.f, m.installed ? color::ok : color::text_3, m.installed);
         draw_text(dl, Text::Label, {q.x + 26.f, q.y}, {q.x + w, q.y + 20.f}, m.installed ? color::text : color::text_2, m.feature);
-        draw_text(dl, Text::Caption, {q.x + 200.f, q.y}, {q.x + ImGui::GetContentRegionAvail().x, q.y + 20.f}, color::text_3, m.installed ? "Installed" : m.file, Align::Right);
+        draw_text(dl, Text::Caption, {q.x + 200.f, q.y}, {q.x + ImGui::GetContentRegionAvail().x, q.y + 20.f}, color::text_3, m.installed ? "Installed" : "Not installed", Align::Right);
         gap(26.f);
     }
-    text_wrapped(Text::Caption, "Put missing files into " + app_models_dir(), color::text_3);
+    if (button("Open models folder", {.icon = ico::folder_open, .tip = "Files placed here are picked up within seconds"})) {
+        std::error_code ec;
+        std::filesystem::create_directories(app_models_dir(), ec);
+        open_file(app_models_dir());
+    }
 }
 
 }  // namespace

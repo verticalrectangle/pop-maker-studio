@@ -1698,7 +1698,8 @@ void render_start_gl(AppState& state) {
                 for (const auto& cl : state.tracks[ti].clips)
                     if (cl.text == state.audio_path &&
                         (state.tracks[ti].muted || cl.muted)) { src_muted = true; break; }
-        if (!state.audio_path.empty() && !covered_paths.count(state.audio_path) && !src_muted) {
+        if (!state.audio_path.empty() && !covered_paths.count(state.audio_path) && !src_muted &&
+            path_has_audio(state.audio_path)) {
             AudioIn ai; ai.path = state.audio_path; ai.to = -1.f;
             audio_ins.push_back(std::move(ai));
         }
@@ -2095,6 +2096,7 @@ static void gl_collect_pbo_frame(int frame_idx) {
                 // notice on next finalize attempt and clean up.
                 if (errno == EPIPE) {
                     rlog("pipe_write: EPIPE — ffmpeg gone, abandoning frame %d\n", frame_idx);
+                    if (g_fail_reason.empty()) g_fail_reason = "Error: the video encoder stopped";
                     g_cancel.store(true);
                 }
                 break;

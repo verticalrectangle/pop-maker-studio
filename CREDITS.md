@@ -10,3 +10,8 @@ FX picker's preview thumbnails — is derived from a video by
 Modifications: trimmed to the first 5 seconds, center-cropped to 9:16,
 downscaled to 360×640, and ping-pong looped (forward + reverse) for seamless
 playback.
+
+## Interface fonts
+
+- **Inter** by Rasmus Andersson, [SIL Open Font License 1.1](assets/fonts/ui/Inter-LICENSE.txt).
+- **Phosphor Icons**, [MIT License](assets/fonts/ui/Phosphor-LICENSE.txt).

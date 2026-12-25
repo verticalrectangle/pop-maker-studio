@@ -27,8 +27,8 @@ static bool s_selecting = false;
 // "blue on black" complaint). We override the 16 standard ANSI entries plus
 // the default fg/bg here; 256-color indices >= 16 still flow through
 // libvterm's built-in conversion.
-static constexpr ImU32 kTermBg = IM_COL32(0x1a, 0x1b, 0x26, 255);
-static constexpr ImU32 kTermFg = IM_COL32(0xc0, 0xca, 0xf5, 255);
+static constexpr ImU32 kTermBg = kit::color::floor;
+static constexpr ImU32 kTermFg = kit::color::text;
 static const ImU32 kTermPalette[16] = {
     IM_COL32(0x15, 0x16, 0x1e, 255), // 0  black
     IM_COL32(0xf7, 0x76, 0x8e, 255), // 1  red
@@ -290,7 +290,7 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
         // Right-click: context menu
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("##term_ctx");
         if (kit::menu_begin("##term_ctx")) {
-            ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0x1e, 0x1f, 0x2e, 245));
+            ImGui::PushStyleColor(ImGuiCol_PopupBg, kit::color::overlay);
             if (kit::menu_item(ico::copy, "Copy", "Ctrl+Shift+C", sel_has())) sel_copy();
             ImGui::BeginDisabled();
             kit::menu_item(ico::scissors, "Cut", "Ctrl+Shift+X");
@@ -373,7 +373,7 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
                     dl->AddRectFilled({cx, cy}, {cx + w, cy + cell_h}, bg);
                 }
                 if (in_sel(row, col))
-                    dl->AddRectFilled({cx, cy}, {cx + w, cy + cell_h}, IM_COL32(0x3d, 0x59, 0xa1, 150));
+                    dl->AddRectFilled({cx, cy}, {cx + w, cy + cell_h}, kit::fade(kit::color::accent, 0.35f));
 
                 if (cell.chars[0] && cell.chars[0] != ' ') {
                     char utf8[8] = {};

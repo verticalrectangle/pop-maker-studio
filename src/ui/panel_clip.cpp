@@ -1,3 +1,4 @@
+#include "screens.h"
 #include "studio_types.h"
 #include "studio_shared.h"
 #include "panel_clip.h"
@@ -686,7 +687,8 @@ static bool tool_button(const char* label, kit::Icon icon, const char* what, boo
 // Lyrics, subtitles and vocals from a media file. `dry_vocal`: a mic take, which
 // has nothing to separate.
 static void speech_tools(AppState& state, const std::string& media, bool dry_vocal) {
-    const bool busy = transcribe_running(), ready = !media.empty() && !busy;
+    const bool busy = transcribe_running(), installed = speech_ready(), ready = !media.empty() && !busy && installed;
+    if (!installed && kit::notice(kit::Note::Info, "Lyrics, subtitles and vocals need extra files.", "Settings")) state.show_settings_modal = true;
     const PipelineMode mode = state.last_pipeline_mode;
     if (tool_button("Lyrics from audio##lyr", ico::microphone_stage,
                     "Turns the singing or speech into lyric clips timed word by word", ready)) {

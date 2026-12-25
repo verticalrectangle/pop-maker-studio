@@ -1,4 +1,5 @@
 #include "studio_types.h"
+#include "screens.h"
 #include "studio_shared.h"
 #include "timeline.h"
 #include "pipeline.h"
@@ -4968,19 +4969,10 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         // ── Make lyric video / Transcribe / Separate (Audio & Video clips) ──────
         if (cc && (cc->clip_type==ClipType::Audio || cc->clip_type==ClipType::Video)) {
             bool busy         = transcribe_running();
-            bool models_ready = state.models_ready;
-            bool disabled     = busy || !models_ready;
+            bool disabled     = busy || !speech_ready();
 
             if (disabled) ImGui::BeginDisabled();
-            if (kit::menu_item(ico::microphone_stage, "Make lyric video")) {
-                std::string cur = active_typography_preset(state);
-                if (cur.empty()) cur = "flash";
-                state.pipeline_on_done = [cur](AppState& st) {
-                    std::string e;
-                    lay_typography_script(st, cur, {}, e);
-                };
-                kick_pipeline(state, cc->text, PipelineMode::Both);
-            }
+            if (kit::menu_item(ico::microphone_stage, "Make lyric video")) make_lyric_video(state, cc->text);
             if (kit::menu_item(ico::subtitles, "Subtitles from speech")) {
                 // Build the Subtitles track (ClipType::Subtitle) when transcription
                 // finishes. Without this callback the pipeline ran but nothing
