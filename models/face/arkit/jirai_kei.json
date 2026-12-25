@@ -13,7 +13,7 @@
     "lower": {"color": "#b9545f", "amount": 0.6, "height_mm": 3.8},
     "inner": {"color": "#ffdcd6", "amount": 0.7}
   },
-  "liner": {"amount": 0.95, "color": "#24100f", "thickness_mm": 0.8, "wing_mm": 4, "wing_angle": 0},
+  "liner": {"amount": 0.95, "color": "#24100f", "thickness_mm": 0.8, "wing_mm": 5, "wing_angle": -22},
   "lashes": {"amount": 0.95, "length_mm": 9, "density": 0.55, "curl": 50, "clump": 0.6, "lower": 0.75, "lower_mm": 3.2},
   "brows": {"amount": 0.2},
   "lips": {"color": "#a94758", "amount": 0.8, "finish": "satin", "blur": 0.45, "ombre": 0.7, "ombre_color": "#7c1c30"}
