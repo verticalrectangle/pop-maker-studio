@@ -81,18 +81,28 @@ same frames. Editing the file and running again needs no rebuild.
 Frames are always reached through the ten before them, so the temporal filters
 are in the state the live app would have.
 
-On the Mac, `arkit-native-replay` renders through the whole engine and Metal:
+On the Mac, `arkit-native-replay` renders through the whole engine and Metal,
+with the same looks, frame numbers and file names (`--amount`, `--every`,
+`--frames`, `--raw`, `--overlay`, `--time`):
 
 ```sh
 scripts/build_mac.sh        # headless engine (= the iOS configuration) + gates in build-mac/
 export PMS_ASSET_ROOT=$HOME/dev/pms-ios/Engine/EngineAssets
 export PMS_SHADER_DIR=$HOME/dev/pms-ios/Shaders/msl
-./build-mac/arkit-native-replay ~/arkit_fixtures/<fixture> /tmp/rev egirl 1.0 --raw --lids
+./build-mac/arkit-native-replay ~/arkit_fixtures/<fixture> /tmp/rev egirl --raw --lids
 ```
 
 `--lids` draws the measured lids (green upper, cyan lower), so a wrong eye is
 visibly a wrong measurement (lines off the lids) or wrong rendering (lines
 right, makeup off them).
+
+`tools/makeup_parity.py` draws the same frames with OpenGL here and Metal on the
+Mac, compares them pixel by pixel and fails outside its limits (listed in
+`--help`). Run it after changing a shader, a pass or a backend.
+
+```sh
+tools/makeup_parity.py /tmp/parity --ssh "ssh macbookpro.local" --mac-dir '~/dev/pop-maker-studio'
+```
 
 The eyelid measurement alone runs anywhere, no GPU (Linux: `build/`):
 
@@ -145,12 +155,15 @@ Linux: `ninja -C build engine-smoke makeup-smoke`, then run both. `makeup-smoke`
 covers documents, the library, the levers, masks and rendering on a synthetic
 head: no pigment outside the face, a blink moves the eye makeup and not the
 lips, an empty look changes nothing, GL state restored.
-`tools/transpile_makeup.py --check` compiles the shaders as SPIR-V.
+`tools/transpile_makeup.py --check` compiles the shaders as SPIR-V and says when
+the Metal ones are out of date.
 
 Mac: `scripts/build_mac.sh --run` — `engine-smoke`, then
-`arkit-native-replay synth` (E-Girl on the canonical head: pigment only
-inside the face, blink moves the eye makeup and not the lips, yaw keeps it
-attached, `face_overlay` renders, an unknown look reports `look_missing`),
-then `metal-render-test`. Then the iOS device build. Ship engine →
-`origin/dev`, pms-ios (incl. `Engine/EngineAssets/models/face/arkit/`) →
-`origin/main`.
+`arkit-native-replay synth` (every built-in look on the canonical head: pigment
+only inside the face, blink moves the eye makeup and not the lips, yaw keeps it
+attached, switching looks and redrawing a frame give identical pixels, the
+makeup commands, `face_overlay`, a missing look reports `look_missing`; prints
+the cost of switching and dragging), then `metal-render-test`. Then
+`tools/makeup_parity.py`, then the iOS device build. Ship engine →
+`origin/dev`, pms-ios → `origin/main`; looks and makeup shaders are inside the
+engine library.

@@ -14,7 +14,9 @@
 #include "engine_runtime.h"
 #if defined(__APPLE__)
 #include "metal_render.h"
+#define Marker PMSCarbonAIFFMarker   // macOS: CoreVideo drags in Carbon's own Marker
 #include <CoreVideo/CoreVideo.h>
+#undef Marker
 #endif
 #include "globals.h"
 #include "paths.h"

@@ -18,7 +18,10 @@ that are pure data, and a studio on the desktop and on the phone.
    live.
 4. **One registry.** `makeup::schema()` lists every parameter with its range,
    unit and label. Editors, validation, defaults and IPC all read it.
-5. **One shader source.** GLSL in `shaders/makeup/`; the MSL is generated.
+5. **One shader source.** GLSL in `shaders/makeup/`; the Metal shaders are
+   generated from it. Run `tools/transpile_makeup.py` after every shader change
+   and commit `src/generated/makeup_msl.h` with it: Apple builds stop when it is
+   older than the GLSL.
 
 ## Modules (`src/makeup/`)
 
@@ -30,6 +33,7 @@ that are pure data, and a studio on the desktop and on the phone.
 | `regions.{h,cpp}` | placement masks baked from a look on the canonical head |
 | `frame.{h,cpp}` | per-frame uniforms and strand/stroke geometry, no GPU calls |
 | `gl_backend.cpp`, `metal_backend.mm` | passes only |
+| `passes.h` | what the backends share: target sizes, blur steps |
 | `picture.cpp` | where parts of the face are on a frame, and points to drag |
 | `capture.{h,cpp}` | recorded captures: index, decode, append |
 | `link.{h,cpp}` | Studio Link server (desktop) |
@@ -64,7 +68,8 @@ section's main amount defaults to 0, so a document only names what it wears.
 
 **Adding a built-in look:** put `<id>.json` in `models/face/arkit/`, tune it
 with `makeup-replay <capture> <out> <file>.json --sheet`
-(docs/ARKIT_REPLAY_QA.md), run `makeup-smoke`. Nothing else lists looks.
+(docs/ARKIT_REPLAY_QA.md), run `makeup-smoke`. Nothing else lists looks: the
+build compiles the folder into the engine, for the desktop and for iOS.
 
 **Adding a setting:** a line in `build_schema()`, a field in `Look` and its line
 in `resolve()` (`look.{h,cpp}`), then the code that uses it. Editors, IPC and
@@ -103,8 +108,25 @@ clear to zero; their last mip is the wearer's mean skin color and mean lip luma.
 - **Lashes and liner** are screen-space strokes whose edges are as soft as the
   photo.
 
-`tools/transpile_makeup.py` writes the Metal shaders and documents their resource
-slots.
+### Metal
+
+`metal_render.mm` draws a `face_fx` entry of the live FX stack (`face_look`,
+`params.face_amount`) with `metal_encode`. The passes are the ones above; copy,
+face, liner, lash and lips share one render pass, so the picture is written once
+and depth stays in tile memory. Resource slots: `tools/transpile_makeup.py`.
+
+- Shaders compile and the canonical head is measured on a background thread when
+  the engine starts.
+- Masks are baked on the render thread when a look's placement changes, a few
+  milliseconds, and travel in that frame's own command buffer. A look switch or a
+  slider step is therefore complete in the frame it lands on, and a frame drawn
+  twice, for the screen and for a recording, is the same pixels.
+- The mesh filter runs in the face's time, not the clock's.
+- Entry status: `applied`, `no_face`, `look_missing` or `pso_failed`.
+- Cost: `fx_debug` → `makeup`: `cpu_ms`, `bake_ms`, `gpu_ms`, `frame_gpu_ms`
+  (median over 120 frames) and each with `_p95`. `gpu_ms` runs from the first
+  makeup pass to the end of the last, on GPUs that can time passes;
+  `frame_gpu_ms` is the whole frame's command buffer.
 
 ## Commands (levers)
 

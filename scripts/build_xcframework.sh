@@ -49,7 +49,7 @@ build_slice() {
         -DCMAKE_MAKE_PROGRAM="$NINJA" \
         -DCMAKE_TOOLCHAIN_FILE="$TOOLS/ios.toolchain.cmake" \
         -DPLATFORM="$platform" -DDEPLOYMENT_TARGET=17.0 -DENABLE_BITCODE=OFF \
-        -DPMS_ENGINE_ONLY=ON -DPMS_HEADLESS=ON \
+        -DPMS_ENGINE_ONLY=ON -DPMS_HEADLESS=ON -DCMAKE_BUILD_TYPE=Release \
         -DONNXRUNTIME_ROOT="$PWD/$dir/ort" \
         -Dwhisper_DIR="$whisper/lib/cmake/whisper" \
         -Dggml_DIR="$whisper/lib/cmake/ggml"

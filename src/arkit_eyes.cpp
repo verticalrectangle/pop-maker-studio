@@ -420,72 +420,14 @@ void best_path(const float (*cost)[kMaxSteps], const int* limit, const float* sh
     }
 }
 
-// Slides the landmarks' mouth onto ARKit's when that is where the pixels show
-// it. On a fast or far turn the net draws the mouth several millimetres off,
-// while ARKit's mesh, fitted to depth, keeps the line between the lips in place;
-// facing the camera the net is the better one. The dark line between the lips
-// decides. `mesh` is ARKit's seam, corner to corner, px.
-void place_mouth(const ArkitPixels& px, float (&lm)[2][2][kMpLipPts][2], const float (*mesh)[2], int n, float ppmm) {
-    // Only across the mouth: ARKit's corners sit inside the real ones.
-    const float *A = lm[0][0][0], *B = lm[0][0][kMpLipPts - 1];
-    const float W = std::max(std::hypot(B[0] - A[0], B[1] - A[1]), 1.f);
-    const float ux = (B[0] - A[0]) / W, uy = (B[1] - A[1]) / W;
-    float xs[24], ys[24], mid[kMpLipPts][2], to[kMpLipPts][2], apart = 0.f;
-    for (int i = 0; i < n; ++i) {
-        const float dx = mesh[i][0] - A[0], dy = mesh[i][1] - A[1];
-        xs[i] = dx * ux + dy * uy;
-        ys[i] = dy * ux - dx * uy;
-        if (i && xs[i] <= xs[i - 1]) xs[i] = xs[i - 1] + 1e-2f;
-    }
-    // The net's seam: its corners, and the middle of its inner lines.
-    for (int j = 0; j < kMpLipPts; ++j) {
-        const bool end = j == 0 || j == kMpLipPts - 1;
-        for (int k = 0; k < 2; ++k) mid[j][k] = end ? lm[0][0][j][k] : 0.5f * (lm[1][0][j][k] + lm[1][1][j][k]);
-        const float dx = mid[j][0] - A[0], dy = mid[j][1] - A[1];
-        const float d = interp(xs, ys, n, dx * ux + dy * uy) - (dy * ux - dx * uy);
-        to[j][0] = mid[j][0] - uy * d;
-        to[j][1] = mid[j][1] + ux * d;
-        apart += std::fabs(d) / ppmm / (float)kMpLipPts;
-    }
-    if (apart < 1.f) return;
-    // Mean darkness of the line against its surroundings, within 1 mm of it.
-    auto dark = [&](float a) {
-        float sum = 0.f;
-        for (int j = 1; j + 1 < kMpLipPts; ++j) {
-            float p[2], t[2];
-            for (int k = 0; k < 2; ++k) {
-                p[k] = mid[j][k] + (to[j][k] - mid[j][k]) * a;
-                t[k] = mid[j + 1][k] + (to[j + 1][k] - mid[j + 1][k]) * a - mid[j - 1][k] - (to[j - 1][k] - mid[j - 1][k]) * a;
-            }
-            const float tl = std::max(std::hypot(t[0], t[1]), 1e-3f), nx = -t[1] / tl, ny = t[0] / tl;
-            float y[13];
-            for (int i = 0; i < 13; ++i) {
-                const float o = (float)(i - 6) * 0.5f * ppmm;
-                y[i] = patch_color(px, p[0] + nx * o, p[1] + ny * o, 0.25f * ppmm).y;
-            }
-            float best = 0.f;
-            for (int i = 4; i <= 8; ++i) best = std::max(best, 1.f - y[i] / std::max(0.5f * (y[i - 4] + y[i + 4]), 8.f));
-            sum += best / (float)(kMpLipPts - 2);
-        }
-        return sum;
-    };
-    const float net = dark(0.f), ark = dark(1.f);
-    const float a = smooth01((ark - net - 0.01f) / 0.04f);
-    for (auto& ring : lm)
-        for (auto& line : ring)
-            for (int j = 0; j < kMpLipPts; ++j)
-                for (int k = 0; k < 2; ++k) line[j][k] += (to[j][k] - mid[j][k]) * a;
-}
-
 // Fits both lips to the pixels. The mouth becomes columns across the line
 // between its corners; in each, the seam is the darkest line near the
-// landmarks', and a lip ends where its color turns into the skin just beyond.
+// landmarks' or ARKit's, and a lip ends where its color turns into the skin just beyond.
 // The landmarks lead only where the pixels show nothing, and near the corners
 // neither may go past lip_reach_mm. In and out: [outer, inner][upper, lower]
-// px; `point3d` gives the anchor-space point (m) under a pixel, so distances along a
-// turned mouth stay true.
-template <class Point>
-void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], float ppmm, Point point3d,
+// px; `mesh` is
+// ARKit's seam (17 points, px), `rim` the same points in anchor space.
+void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], float ppmm, const float (*mesh)[2], const float (*rim)[3],
               float (&out)[2][2][kLipPts][2]) {
     const float* A = lm[0][0][0];
     const float* B = lm[0][0][kMpLipPts - 1];
@@ -513,62 +455,101 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
             for (int c = 0; c < kCols; ++c) line[ring][l][c] = interp(xs, ys, n, X[c]);
         }
 
-    // The seam: darker than what is just above and below it.
     constexpr float kStep = 0.25f;                        // mm
     static float cost[kCols][kMaxSteps];
     int limit[kCols];
     float shape[kCols], path[kCols], seam[kCols], gap[kCols];
-    constexpr int kSeam = 20;                             // ±2.5 mm
     for (int c = 0; c < kCols; ++c) {
         seam[c] = 0.5f * (line[1][0][c] + line[1][1][c]);
         gap[c] = std::max(line[1][1][c] - line[1][0][c], 0.f);
+    }
+
+    Chroma lit;
+    for (int c = kCols / 3; c < kCols * 2 / 3; ++c)
+        for (int l = 0; l < 2; ++l) {
+            float q[2];
+            at(X[c], line[0][l][c] + (l ? 3.f : -3.f) * ppmm, q);
+            lit = lit + patch_color(px, q[0], q[1], 0.4f * ppmm) * (1.f / (float)(2 * (kCols * 2 / 3 - kCols / 3)));
+        }
+    // Shaded teeth are no redder than skin; a lip in shade always is.
+    auto no_lip = [&](Chroma m) {
+        return m.r < 0.72f * lit.r || m.y < 0.42f * lit.y || (m.r < 1.15f * lit.r && m.y < 0.8f * lit.y);
+    };
+    // A narrow opening with nothing but lip in it is the net's mistake.
+    float seen = 0.f, looked = 0.f;
+    for (int c = 0; c < kCols; ++c) {
+        if (gap[c] < 0.5f * ppmm) continue;
+        float q[2];
+        at(X[c], seam[c], q);
+        looked += 1.f;
+        bool open = false;
+        for (int k = -3; k <= 3; ++k)
+            open |= no_lip(patch_color(px, q[0] + vx * (float)k * 0.4f * ppmm, q[1] + vy * (float)k * 0.4f * ppmm, 0.15f * ppmm));
+        seen += open ? 1.f : 0.f;
+    }
+    float real = std::max(smooth01(seen / std::max(looked, 1.f) / 0.3f),
+                                smooth01((*std::max_element(gap, gap + kCols) / ppmm - 3.f) / 1.5f));
+    if (looked > 0.f) for (float& g : gap) g *= real;
+
+    // The seam: darker than what is just above and below it. Facing the camera
+    // the net knows best where to look; on a fast or far turn it draws the mouth
+    // millimetres off, while ARKit's mesh, fitted to depth, stays in place. So a
+    // line may run near either, and may cross from one to the other.
+    constexpr int kSeam = 56;                             // ±7 mm around the middle of the two
+    float mesh_x[17], mesh_y[17], shift[kCols];
+    for (int i = 0; i < 17; ++i) {
+        const float dx = mesh[i][0] - A[0], dy = mesh[i][1] - A[1];
+        mesh_x[i] = i ? std::max(dx * ux + dy * uy, mesh_x[i - 1] + 1e-2f) : dx * ux + dy * uy;
+        mesh_y[i] = dx * vx + dy * vy;
+    }
+    for (int c = 0; c < kCols; ++c) {
         limit[c] = kSeam;
         shape[c] = 0.f;
+        const float ark = interp(mesh_x, mesh_y, 17, X[c]), middle = 0.5f * (seam[c] + ark);
+        shift[c] = middle;
         float y[kSeam + 13];
         for (int h = 0; h < kSeam + 13; ++h) {
             float q[2];
-            at(X[c], seam[c] + (float)(h - kSeam / 2 - 6) * kStep * ppmm, q);
+            at(X[c], middle + (float)(h - kSeam / 2 - 6) * kStep * ppmm, q);
             y[h] = patch_color(px, q[0], q[1], 0.2f * ppmm).y;
         }
         const float open = smooth01((gap[c] / ppmm - 1.5f) / 1.5f);   // a dark opening is not a line
         for (int h = 0; h <= kSeam; ++h) {
-            const float dark = (0.5f * (y[h] + y[h + 12]) - y[h + 6]) / std::max(0.5f * (y[h] + y[h + 12]), 8.f);
-            const float d = (float)(h - kSeam / 2) * kStep;
-            cost[c][h] = -3.f * (1.f - open) * dark + 0.03f * d * d * (1.f + 8.f * open);
+            const float around = std::max(0.5f * (y[h] + y[h + 12]), 8.f), here = middle + (float)(h - kSeam / 2) * kStep * ppmm;
+            const float net = (here - seam[c]) / ppmm, mm = (here - ark) / ppmm;
+            const float d2 = open > 0.f ? net * net : std::min(net * net, mm * mm + 0.5f);
+            cost[c][h] = -3.f * (1.f - open) * (1.f - y[h + 6] / around) + 0.03f * d2 * (1.f + 8.f * open);
         }
     }
-    best_path(cost, limit, shape, 0.06f, path);
-    for (int c = 0; c < kCols; ++c) seam[c] += (path[c] - (float)(kSeam / 2)) * kStep * ppmm;
+    best_path(cost, limit, shape, 0.03f, path);
+    for (int c = 0; c < kCols; ++c) {
+        const float found = shift[c] + (path[c] - (float)(kSeam / 2)) * kStep * ppmm;
+        // A mouth drawn well off its place takes its borders along.
+        const float off = found - seam[c];
+        shift[c] = off - std::clamp(off, -2.f * ppmm, 2.f * ppmm);
+        seam[c] = found;
+    }
+    for (int c = 0; c < kCols; ++c) {
+        float carry = 0.f;
+        for (int k = -4; k <= 4; ++k) carry += shift[std::clamp(c + k, 0, kCols - 1)] / 9.f;
+        for (int l = 0; l < 2; ++l) line[0][l][c] += carry;
+    }
 
     // An open mouth: the net's inner lines lag behind it. From them the opening
     // grows over what is plainly no lip — teeth, grayer than the wearer's skin,
     // and the dark behind them — so neither is ever painted.
     {
-        Chroma lit;
-        for (int c = kCols / 3; c < kCols * 2 / 3; ++c)
-            for (int l = 0; l < 2; ++l) {
-                float q[2];
-                at(X[c], line[0][l][c] + (l ? 3.f : -3.f) * ppmm, q);
-                lit = lit + patch_color(px, q[0], q[1], 0.4f * ppmm) * (1.f / (float)(2 * (kCols * 2 / 3 - kCols / 3)));
-            }
-        auto no_lip = [&](Chroma m) { return m.r < 0.72f * lit.r || m.y < 0.42f * lit.y; };
-        // A narrow opening with nothing but lip in it is the net's mistake.
-        float seen = 0.f, looked = 0.f;
-        for (int c = 0; c < kCols; ++c) {
-            if (gap[c] < 0.5f * ppmm) continue;
-            float q[2];
-            at(X[c], seam[c], q);
-            looked += 1.f;
-            bool open = false;
-            for (int k = -3; k <= 3; ++k)
-                open |= no_lip(patch_color(px, q[0] + vx * (float)k * 0.4f * ppmm, q[1] + vy * (float)k * 0.4f * ppmm, 0.15f * ppmm));
-            seen += open ? 1.f : 0.f;
-        }
-        float real = std::max(smooth01(seen / std::max(looked, 1.f) / 0.3f),
-                                    smooth01((*std::max_element(gap, gap + kCols) / ppmm - 3.f) / 1.5f));
-        const bool parted = looked > 0.f;
-        if (parted) for (float& g : gap) g *= real;
         float edge[2][kCols];
+        // A mouth just opening shows only a red dark, wider than the line between
+        // closed lips and well below the lower lip's own brightness.
+        const bool unsure = real < 0.5f;
+        float lip_luma = 0.f;
+        for (int c = kCols * 3 / 10; c < kCols * 7 / 10; ++c) {
+            float q[2];
+            at(X[c], seam[c] + 0.75f * (line[0][1][c] - seam[c]), q);
+            lip_luma += patch_color(px, q[0], q[1], 0.3f * ppmm).y / (float)(kCols * 7 / 10 - kCols * 3 / 10);
+        }
+        const float dark = unsure ? std::min(0.62f * lit.y, 0.75f * lip_luma) : 0.f;
         for (int l = 0; l < 2; ++l) {
             const float dir = l ? 1.f : -1.f;
             for (int c = 0; c < kCols; ++c) {
@@ -579,10 +560,12 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
                     float q[2];
                     at(X[c], from + dir * (d + 0.5f * kStep) * ppmm, q);
                     const Chroma m = patch_color(px, q[0], q[1], 0.15f * ppmm);
-                    if (no_lip(m)) grown = d + kStep;
+                    if (no_lip(m) || m.y < dark) grown = d + kStep;
                     else if (d > grown + 0.75f) break;
                 }
-                edge[l][c] = grown * ppmm;
+                // Past the front teeth the cheek's shadow looks the same.
+                const float t = X[c] / W;
+                edge[l][c] = grown * ppmm * smooth01((std::min(t, 1.f - t) - 0.08f) / 0.15f);
             }
             for (int pass = 0; pass < 2; ++pass) {
                 float was = edge[l][0];
@@ -593,8 +576,8 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
                 }
             }
         }
-        // Lips the net calls closed are open only where something wide shows.
-        if (!parted) {
+        // Lips that look closed so far are open only where something wide shows.
+        if (unsure) {
             float wide = 0.f;
             for (int c = kCols / 4; c < kCols * 3 / 4; ++c)
                 wide += edge[0][c] + edge[1][c] > 1.3f * ppmm ? 1.f / (float)(kCols * 3 / 4 - kCols / 4) : 0.f;
@@ -608,26 +591,22 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
 
     // True millimetres in from the nearer corner, along the seam.
     float along[kCols];
-    float prev[3];
-    for (int c = 0; c < kCols; ++c) {
-        float q[2];
-        at(X[c], seam[c], q);
-        const V3 v = point3d(q[0], q[1]);
-        const float p[3] = {v.x, v.y, v.z};
-        along[c] = c ? along[c - 1] + lip_step_mm(prev, p) : 0.f;
-        std::copy(p, p + 3, prev);
-    }
+    MouthRuler ruler;
+    for (int i = 0; i < 17; ++i) ruler.set(i, (mesh[i][0] - A[0]) * ux + (mesh[i][1] - A[1]) * uy, rim[i], rim[i ? i - 1 : 0]);
+    for (int c = 0; c < kCols; ++c) along[c] = ruler.at(X[c]) - ruler.at(0.f);
     auto inward = [&](int c) { return std::min(along[c], along[kCols - 1] - along[c]); };
 
     const float open = *std::max_element(gap, gap + kCols) / ppmm;
     float lip_y[2][kCols];                                // borders, heights over the corner line
     for (int l = 0; l < 2; ++l) {
         const float dir = l ? 1.f : -1.f;
-        // This lip's color against its skin, from the middle of the mouth.
+        // This lip's color against its skin, from the middle of the mouth. The net's
+        // border may lie on skin, so lip is what is next to the seam.
         Chroma lip, skin;
         float n = 0.f;
         for (int c = kCols * 3 / 10; c < kCols * 7 / 10; ++c) {
-            const float from = line[1][l][c], h = std::fabs(line[0][l][c] - from);
+            const float from = seam[c] + dir * 0.5f * gap[c];
+            const float h = std::clamp(dir * (line[0][l][c] - from), 2.f * ppmm, (l ? 9.f : 5.f) * ppmm);
             for (float k : {0.35f, 0.5f, 0.65f}) {
                 float q[2];
                 at(X[c], from + dir * h * k, q);
@@ -642,6 +621,7 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
         const float clear = smooth01((std::sqrt(apart2) - 0.012f) / 0.03f);
         // An upper lip blends into the skin above it; the landmarks know its bow.
         const float pull = l ? 0.01f : 0.12f;
+        static float gain[kCols][kMaxSteps];              // lip inside a border here, skin beyond it
         for (int c = 0; c < kCols; ++c) {
             const float base = seam[c] + dir * 0.5f * gap[c];
             // The reach is square to the seam; columns cut a steep one at a slant.
@@ -675,12 +655,32 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
             float inside = 0.f, beyond = 0.f;
             for (int h = 0; h < 12; ++h) beyond += is_lip[h];
             for (int h = 0; h <= limit[c]; ++h) {
-                const float d = (float)h - want;
-                cost[c][h] = -0.25f * clear * (inside - beyond) + (pull + 0.05f * (1.f - clear)) * d * d;
+                gain[c][h] = inside - beyond;
                 inside += is_lip[h];
                 beyond += is_lip[h + 12 < kRows ? h + 12 : kRows - 1] - is_lip[h];
             }
         }
+        // The net knows the bow of the upper lip but not how tall it is: on a still
+        // face its line wanders by millimetres. The pixels set one height for all of it.
+        if (l == 0) {
+            float best = 1e30f, tall = 1.f;
+            for (float k = 0.5f; k < 1.31f; k += 0.02f) {
+                float v = 0.f;
+                for (int c = kCols / 5; c < kCols * 4 / 5; ++c) {
+                    const float h = std::min(shape[c] * k, (float)limit[c]);
+                    const int h0 = std::min((int)h, std::max(limit[c] - 1, 0)), h1 = std::min(h0 + 1, limit[c]);
+                    v -= gain[c][h0] + (gain[c][h1] - gain[c][h0]) * (h - (float)h0);
+                }
+                v = 0.25f * clear * v + 12.f * (k - 1.f) * (k - 1.f);
+                if (v < best) { best = v; tall = k; }
+            }
+            for (float& h : shape) h *= tall;
+        }
+        for (int c = 0; c < kCols; ++c)
+            for (int h = 0; h <= limit[c]; ++h) {
+                const float d = (float)h - shape[c];
+                cost[c][h] = -0.25f * clear * gain[c][h] + (pull + 0.05f * (1.f - clear)) * d * d;
+            }
         best_path(cost, limit, shape, l ? 1.2f : 4.f, path);
         // Borders bend, they do not kink.
         for (int pass = 0; pass < (l ? 3 : 5); ++pass) {
@@ -692,8 +692,15 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
             }
         }
         // Toward its corners a lip only thins.
-        for (int c = kCols * 3 / 10; c > 0; --c) path[c - 1] = std::min(path[c - 1], path[c]);
-        for (int c = kCols * 7 / 10; c + 1 < kCols; ++c) path[c + 1] = std::min(path[c + 1], path[c]);
+        constexpr int kThin = kCols * 3 / 10;
+        for (int end = 0; end < 2; ++end) {
+            auto from_corner = [&](int k) -> float& { return path[end ? kCols - 1 - k : k]; };
+            const float full = from_corner(kThin);
+            for (int k = kThin; k > 0; --k) {
+                from_corner(k - 1) = std::min(from_corner(k - 1), from_corner(k));
+                if (l == 0) from_corner(k - 1) = std::min(from_corner(k - 1), full * std::pow((float)(k - 1) / (float)kThin, 0.65f));
+            }
+        }
         for (int c = 0; c < kCols; ++c)
             lip_y[l][c] = seam[c] + dir * (0.5f * gap[c] + path[c] * kStep * ppmm);
     }
@@ -783,16 +790,17 @@ void measure_features(ARKitFace3D* f, const Cam& cam, const ArkitPixels& px, ToF
         for (int l = 0; l < 2; ++l)
             for (int j = 0; j < kMpLipPts; ++j)
                 to_frame(kMpLips[ring][l][mirrored ? kMpLipPts - 1 - j : j], mp[ring][l][j]);
-    float mesh_seam[17][2];
+    float mesh_seam[17][2], rim[17][3];
     for (int i = 0; i < 17; ++i) {
         // The lower rim has more points; take its counterpart by position along it.
         const float at_lower = (float)i / 16.f * 20.f;
         const int j = std::min((int)at_lower, 19);
         const V3 lo = vert(*f, kArkitMouthLower[j]) + (vert(*f, kArkitMouthLower[j + 1]) - vert(*f, kArkitMouthLower[j])) * (at_lower - (float)j);
-        cam.to_px((vert(*f, kArkitMouthUpper[i]) + lo) * 0.5f, mesh_seam[i][0], mesh_seam[i][1]);
+        const V3 m = (vert(*f, kArkitMouthUpper[i]) + lo) * 0.5f;
+        rim[i][0] = m.x; rim[i][1] = m.y; rim[i][2] = m.z;
+        cam.to_px(m, mesh_seam[i][0], mesh_seam[i][1]);
     }
-    place_mouth(px, mp, mesh_seam, 17, ppmm);
-    fit_lips(px, mp, ppmm, [&](float x, float y) { return lift(cam, x, y, surface(x, y)); }, lip);
+    fit_lips(px, mp, ppmm, mesh_seam, rim, lip);
     for (int l = 0; l < 2; ++l)
         for (int j = 0; j < kLipPts; ++j) store(lip[0][l][j], f->lips.outer[l][j]);
     for (int l = 0; l < 2; ++l)

@@ -13,7 +13,7 @@
     "outer": {"color": "#6a443e", "amount": 0.55, "reach_mm": 4.5},
     "lower": {"color": "#d9aea4", "amount": 0.6, "finish": "glitter", "height_mm": 3},
     "inner": {"color": "#ffe2d8", "amount": 0.9, "finish": "glitter", "size_mm": 5},
-    "sparkle": 1.0,
+    "sparkle": 0.6,
     "blend_mm": 3.2
   },
   "liner": {"amount": 0.95, "thickness_mm": 0.8, "wing_mm": 4.5, "wing_angle": 26},
