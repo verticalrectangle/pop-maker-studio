@@ -1669,7 +1669,11 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
     float t_anim    = state.playhead;
 
     // ── Pass 1: BG clips (ImGui draw list) + Video clips (→ scene FBO) ────────
-    scene_begin((int)w, (int)h);
+    // The scene is composited at device resolution, so the preview stays sharp
+    // when the interface is scaled.
+    const ImVec2 density = ImGui::GetIO().DisplayFramebufferScale;
+    const float pix_w = roundf(w * density.x), pix_h = roundf(h * density.y);
+    scene_begin((int)pix_w, (int)pix_h);
     script_clip_gc(state);
 
     // Pre-walk: identify every video clip that will be decoded this frame
@@ -1841,7 +1845,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
 
             int bg_slot = ti % MAX_BG_SLOTS;
             uintptr_t tex = bg_render_to_texture(cl.text.c_str(), bg_slot,
-                (int)w, (int)h, t_anim, cl.bg_speed, cl.bg_intensity,
+                (int)pix_w, (int)pix_h, t_anim, cl.bg_speed, cl.bg_intensity,
                 cl.bg_c1, cl.bg_c2, cl.bg_c3);
             if (tex) {
                 float px    = cl.eval_prop("pos_x",    state.playhead);
@@ -1850,8 +1854,8 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                 float sy    = cl.eval_prop("scale_y",  state.playhead);
                 float rot   = cl.eval_prop("rotation", state.playhead);
                 float alpha = cl.eval_prop("opacity",  state.playhead);
-                float cx = px * w, cy = py * h;
-                float hw = w * sx * 0.5f, hh = h * sy * 0.5f;
+                float cx = px * pix_w, cy = py * pix_h;
+                float hw = pix_w * sx * 0.5f, hh = pix_h * sy * 0.5f;
                 float rad = rot * 3.14159265f / 180.f;
                 auto t0bg = std::chrono::steady_clock::now();
                 scene_add_layer(tex, cx, cy, hw, hh, cosf(rad), sinf(rad), alpha);
@@ -1882,8 +1886,8 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
             // unit scale reads as "fit the shape's bbox into a square centred
             // on pos". This matches how Background clips scale (w*sx, h*sy)
             // but keeps the shape's aspect from distorting on non-square canvases.
-            float base = (w < h) ? w : h;
-            float cx = px * w, cy = py * h;
+            float base = (pix_w < pix_h) ? pix_w : pix_h;
+            float cx = px * pix_w, cy = py * pix_h;
             float hw = base * sx * 0.5f, hh = base * sy * 0.5f;
             float rad = rot * 3.14159265f / 180.f;
 
@@ -1895,18 +1899,18 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
             if (ti == (int)state.tracks.size() - 1) ++s_tess_frame;  // first track each frame
             uint64_t content = shape_tess_content_hash(
                 path, stroke_len, width_mul, style.stroke_width,
-                (int)w, (int)h, cx, cy, hw, hh, cosf(rad), sinf(rad),
+                (int)pix_w, (int)pix_h, cx, cy, hw, hh, cosf(rad), sinf(rad),
                 mirror_fold, mirror_refl);
             ShapeTessKey tkey{ti, cl.start, content};
             float fill_alpha = 0.f;
             auto t0sh = std::chrono::steady_clock::now();
             const ShapeGeometry* geomp = shape_tessellate_cached(
                 s_tess, s_tess_frame, tkey, path, stroke_len, width_mul,
-                style.stroke_width, (int)w, (int)h, cx, cy, hw, hh,
+                style.stroke_width, (int)pix_w, (int)pix_h, cx, cy, hw, hh,
                 cosf(rad), sinf(rad), mirror_fold, mirror_refl, fill_alpha);
             perf::record(perf::S_SHAPES, std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - t0sh).count());
-            scene_add_shape(*geomp, style, alpha, fill_alpha, (int)w, (int)h);
+            scene_add_shape(*geomp, style, alpha, fill_alpha, (int)pix_w, (int)pix_h);
         }
 
         // ── Script clip ────────────────────────────────────────────────────────
@@ -1921,7 +1925,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
             std::vector<ScriptError> serr;
             auto st0 = std::chrono::steady_clock::now();
             unsigned tex = script_clip_texture(state, cl, script_clip_key(ti, ci), state.playhead,
-                                               cw, ch, (int)w, (int)h, false, serr);
+                                               cw, ch, (int)pix_w, (int)pix_h, false, serr);
             perf::record(perf::S_SCRIPT, std::chrono::duration<double, std::milli>(
                                              std::chrono::steady_clock::now() - st0).count());
             if (!tex) continue;
@@ -1932,7 +1936,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
             float rot   = cl.eval_prop("rotation", state.playhead);
             float alpha = cl.eval_prop("opacity",  state.playhead);
             float rad = rot * 3.14159265f / 180.f;
-            scene_add_layer(tex, px * w, py * h, w * sx * 0.5f, h * sy * 0.5f,
+            scene_add_layer(tex, px * pix_w, py * pix_h, pix_w * sx * 0.5f, pix_h * sy * 0.5f,
                             cosf(rad), sinf(rad), alpha);
         }
 
@@ -2067,8 +2071,8 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                     }
                     float bg_soft = cl_ptr->bg_remove_softness;
                     VideoInfo vi_g = video_info(slot);
-                    int bw = (vi_g.width  > 0) ? vi_g.width  : (int)w;
-                    int bh = (vi_g.height > 0) ? vi_g.height : (int)h;
+                    int bw = (vi_g.width  > 0) ? vi_g.width  : (int)pix_w;
+                    int bh = (vi_g.height > 0) ? vi_g.height : (int)pix_h;
 
                     // At most ONE RemoveBackground may apply across both loops: stacking
                     // the cutout multiplies alpha by the mask twice (mask^2) -> eroded,
@@ -2125,8 +2129,8 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                 // Runtime FX (hot-reload custom effect)
                 if (cl_ptr && !cl_ptr->runtime_fx_id.empty()) {
                     VideoInfo vi_r = (slot >= 0) ? video_info(slot) : VideoInfo{};
-                    int rw = (vi_r.width  > 0) ? vi_r.width  : (int)w;
-                    int rh = (vi_r.height > 0) ? vi_r.height : (int)h;
+                    int rw = (vi_r.width  > 0) ? vi_r.width  : (int)pix_w;
+                    int rh = (vi_r.height > 0) ? vi_r.height : (int)pix_h;
                     tex = runtime_fx_apply(cl_ptr->runtime_fx_id, tex, rw, rh,
                                           cl_ptr->runtime_fx_params,
                                           cl_ptr->eval_prop("runtime_fx_amount", t_anim), t_anim);
@@ -2138,8 +2142,8 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                 // fallback — use the cached/async observation instead.
                 if (cl_ptr && cl_ptr->face_filter != 0 && slot >= 0) {
                     VideoInfo vi_f = video_info(slot);
-                    int fwd = (vi_f.width  > 0) ? vi_f.width  : (int)w;
-                    int fhd = (vi_f.height > 0) ? vi_f.height : (int)h;
+                    int fwd = (vi_f.width  > 0) ? vi_f.width  : (int)pix_w;
+                    int fhd = (vi_f.height > 0) ? vi_f.height : (int)pix_h;
                     tex = face_filter_apply_take(*cl_ptr, (double)src_t,
                                                  tex, slot, fwd, fhd,
                                                  /*sync_track=*/false,
@@ -2162,18 +2166,18 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                                      state.crop_edit_clip  >= 0 &&
                                      state.crop_edit_clip  < (int)track.clips.size() &&
                                      &track.clips[state.crop_edit_clip] == cl_ptr);
-                float fit_w = w, fit_h = h;
+                float fit_w = pix_w, fit_h = pix_h;
                 if (vi.width > 0 && vi.height > 0) {
                     // Fit box follows the CROPPED region's aspect — the crop
                     // sub-rect fills the same role the full frame used to.
                     float vid_asp = editing_crop
                         ? (float)vi.width / (float)vi.height
                         : cl_ptr->cropped_aspect(vi.width, vi.height);
-                    float can_asp = w / h;
-                    if (vid_asp > can_asp) { fit_w = w; fit_h = w / vid_asp; }
-                    else                   { fit_h = h; fit_w = h * vid_asp; }
+                    float can_asp = pix_w / pix_h;
+                    if (vid_asp > can_asp) { fit_w = pix_w; fit_h = pix_w / vid_asp; }
+                    else                   { fit_h = pix_h; fit_w = pix_h * vid_asp; }
                 }
-                float cx = px * w, cy = py * h;  // canvas-relative (not ImGui-space)
+                float cx = px * pix_w, cy = py * pix_h;  // canvas-relative (not ImGui-space)
                 float hw = fit_w * sx * 0.5f, hh = fit_h * sy * 0.5f;
                 float rad = rot * 3.14159265f / 180.f;
                 float cos_r = cosf(rad), sin_r = sinf(rad);
@@ -2193,7 +2197,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                         hw *= sf; hh *= sf;
                         if (cfx.zoom_shake > 0.f) {
                             float tf = floorf(t_anim * 60.f);
-                            float sa = cfx.zoom_shake * punch * w * 0.025f;
+                            float sa = cfx.zoom_shake * punch * pix_w * 0.025f;
                             cx += sinf(tf * 127.1f) * sa;
                             cy += cosf(tf * 311.7f) * sa;
                         }
@@ -2333,11 +2337,11 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                 float sy  = cb.eval_prop("scale_y",  state.playhead);
                 float rot = cb.eval_prop("rotation", state.playhead);
                 float alpha = cb.eval_prop("opacity", state.playhead);
-                float fit_w = w, fit_h = h;
-                float va = (float)cam_cw / (float)cam_ch, ca = w / h;
-                if (va > ca) { fit_w = w; fit_h = w / va; }
-                else         { fit_h = h; fit_w = h * va; }
-                float cx = px * w, cy = py * h;
+                float fit_w = pix_w, fit_h = pix_h;
+                float va = (float)cam_cw / (float)cam_ch, ca = pix_w / pix_h;
+                if (va > ca) { fit_w = pix_w; fit_h = pix_w / va; }
+                else         { fit_h = pix_h; fit_w = pix_h * va; }
+                float cx = px * pix_w, cy = py * pix_h;
                 float hw = fit_w * sx * 0.5f, hh = fit_h * sy * 0.5f;
                 float rad = rot * 3.14159265f / 180.f;
                 float cs = cosf(rad), sn = sinf(rad);
@@ -2367,7 +2371,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
         // of always drawing on top.
         {
             auto t0t = std::chrono::steady_clock::now();
-            scene_add_text_layer(state, state.playhead, ti, (int)w, (int)h);
+            scene_add_text_layer(state, state.playhead, ti, (int)pix_w, (int)pix_h);
             perf::record(perf::S_TEXT, std::chrono::duration<double, std::milli>(
                 std::chrono::steady_clock::now() - t0t).count());
         }
@@ -2381,7 +2385,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
             if (ea.any_color || ea.any_blur || ea.any_vignette || ea.any_text ||
                 cfx.any_cfx || cfx.any_gen_fx) {
                 auto t0c = std::chrono::steady_clock::now();
-                scene_apply_fx((int)w, (int)h, ea, cfx, t_anim);
+                scene_apply_fx((int)pix_w, (int)pix_h, ea, cfx, t_anim);
                 perf::record(perf::S_COMPOSITE, std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - t0c).count());
             }

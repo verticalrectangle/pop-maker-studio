@@ -137,7 +137,7 @@ bool button(const char* label, const ButtonOpts& o) {
     float w = o.width > 0.f ? o.width : o.width < 0.f ? ImGui::GetContentRegionAvail().x : std::ceil(content + pad * 2.f);
     ImRect bb(win->DC.CursorPos, win->DC.CursorPos + ImVec2(w, o.height));
     ImGui::ItemSize(bb.GetSize(), (o.height - ImGui::GetFontSize()) * 0.5f);
-    bool off = o.disabled || (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
+    bool off = o.disabled || (GImGui->CurrentItemFlags & ImGuiItemFlags_Disabled);
     Press p = press(bb, id, o.disabled || o.busy);
     float h = anim(id, p.hovered && !off);
 

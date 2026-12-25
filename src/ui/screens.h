@@ -8,6 +8,7 @@ void ui_setup(AppState& state);
 // Model files some features need, and whether they are in the models folder.
 struct ModelStatus { const char* feature; const char* file; bool installed; };
 const std::vector<ModelStatus>& optional_models();
+bool speech_ready();                                   // lyrics, subtitles and vocal separation can run
 
 // ── Home / launcher ───────────────────────────────────────────────────────────
 void ui_home(AppState& state);                         // recent-projects front page

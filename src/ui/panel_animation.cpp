@@ -1,3 +1,5 @@
+#include "screens.h"
+#include "panel_media.h"
 #include "studio_types.h"
 #include "studio_shared.h"
 #include "panel_animation.h"
@@ -128,6 +130,16 @@ static void typo_params_get4(const Clip& c, const char* key, float v[4], const f
     } catch (...) {}
 }
 
+void make_lyric_video(AppState& state, const std::string& media) {
+    std::string style = active_typography_preset(state);
+    if (style.empty()) style = "flash";
+    state.pipeline_on_done = [style](AppState& st) {
+        std::string err;
+        if (!lay_typography_script(st, style, {}, err) && !err.empty()) kit::toast(kit::Note::Error, err);
+    };
+    kick_pipeline(state, media, PipelineMode::Both);
+}
+
 void panel_typography(AppState& state, float /*w*/) {
     kit::gap(8.f);
 
@@ -139,8 +151,23 @@ void panel_typography(AppState& state, float /*w*/) {
         if (active == kTypoJsPresets[i].id) { active_name = kTypoJsPresets[i].name; break; }
 
     if (state.words_cache.empty()) {
-        kit::empty_state(ico::text_aa, "No lyrics yet",
-                         "Styles apply to lyrics. Right-click a song or video in the timeline and choose Make lyric video.");
+        // The first song in the project, else the first video.
+        const Clip* media = nullptr;
+        for (const Track& t : state.tracks)
+            for (const Clip& c : t.clips)
+                if (!media && c.clip_type == ClipType::Audio && !c.text.empty()) media = &c;
+        for (const Track& t : state.tracks)
+            for (const Clip& c : t.clips)
+                if (!media && c.clip_type == ClipType::Video && !c.text.empty() && !is_image_path(c.text)) media = &c;
+        const char *hint, *action = nullptr;
+        if (transcribe_running())  hint = "Listening for the lyrics. The styles appear here when they are ready.";
+        else if (!speech_ready())  hint = "Styles need the lyrics of a song. Finding them needs extra files; see Settings.", action = "Open settings";
+        else if (!media)           hint = "Add a song or a video with singing first.";
+        else                       hint = "Styles need the lyrics of your song. They can be found from the audio.", action = "Make lyric video";
+        if (kit::empty_state(ico::text_aa, "No lyrics yet", hint, action)) {
+            if (speech_ready()) make_lyric_video(state, media->text);
+            else                state.show_settings_modal = true;
+        }
         return;
     }
 
