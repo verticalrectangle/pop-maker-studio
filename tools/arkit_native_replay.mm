@@ -448,7 +448,7 @@ static int run_synth(const std::string& out) {
         pms_submit_arkit_face_3d(g_e, &v[0][0], m, view, proj, nullptr, nullptr, b, &light,
                                  nullptr, t, 1, W, H);
         pms_submit_camera_frame(g_e, pb, 0, t);
-        t += 0.2;   // > the vertex filter's reset gap: each pose renders unfiltered
+        t += 0.5;   // longer than any filter remembers: each pose renders on its own
     };
     arkit_eyes_set_mode(ArkitEyesMode::Off);   // flat skin: no eyelids to measure
     auto pose = [&](const Frame& fr) {
