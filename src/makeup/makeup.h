@@ -15,6 +15,9 @@
 #include <vector>
 
 struct ARKitFace3D;   // arkit_face.h
+#ifdef __OBJC__
+@protocol MTLDevice, MTLCommandBuffer, MTLTexture;
+#endif
 
 namespace makeup {
 
@@ -51,8 +54,8 @@ const std::vector<SectionDesc>& schema();
 json schema_json();                    // the same, for IPC and Swift
 
 // ── Library ──────────────────────────────────────────────────────────────────
-// Built-in looks ship in models/face/arkit/ and are read-only; saving an
-// edited built-in creates a user look. User looks live in the app data dir.
+// Built-in looks are models/face/arkit/*.json, compiled into the engine, and
+// read-only; saving an edited built-in creates a user look. User looks live in the app data dir.
 struct LookInfo {
     std::string id, name;
     bool        builtin = false;
@@ -100,7 +103,7 @@ std::vector<Handle> handles(const ARKitFace3D& face, const std::string& look_id,
 // The merge patch that moves the handle (dx, dy) px, inside the settings' ranges.
 json drag(const Handle& h, const std::string& look_id, float dx, float dy);
 
-// ── GL backend (desktop) ─────────────────────────────────────────────────────
+// ── Rendering ────────────────────────────────────────────────────────────────
 struct RenderOptions {
     float  amount   = 1.f;             // 0..2, 1 = as designed
     float  split    = -1.f;            // 0..1: bare face left of this x; < 0 off
@@ -112,12 +115,30 @@ struct RenderOptions {
                                        // that show different looks do not undo each other's work
 };
 
-// Draws `look_id` over src_tex (camera pixels, top row first, sRGB bytes) into
+// GL backend (desktop). Draws `look_id` over src_tex (camera pixels, top row first, sRGB bytes) into
 // dst_tex (RGBA8, w × h, same orientation). Saves and restores GL state.
 // False with a static reason in *status when nothing was drawn.
 bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h,
                const ARKitFace3D& face, const std::string& look_id,
                const RenderOptions& opt, const char** status);
 void gl_shutdown();
+
+#ifdef __OBJC__
+// Metal backend (iOS; macOS for its tests). warm_up compiles the shaders and
+// measures the canonical head on a background thread, so the first frame with
+// makeup does not wait for them.
+void metal_warm_up(id<MTLDevice> device);
+// Encodes `look_id` over `src` into `dst` (both BGRA8Unorm camera pixels, same
+// size, not the same texture). False, with nothing encoded and a static reason
+// in *status, when nothing is drawn: "no_face", "look_missing", "pso_failed".
+bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst,
+                  const ARKitFace3D& face, const std::string& look_id,
+                  const RenderOptions& opt, const char** status);
+// What makeup costs on this device: median and p95 over the last 120 frames.
+// cpu_ms is this call, bake_ms the part of it that repaints masks (only frames
+// that did), gpu_ms from the first makeup pass to the end of the last, absent
+// where the GPU cannot time passes.
+json metal_stats();
+#endif
 
 }  // namespace makeup

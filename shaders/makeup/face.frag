@@ -21,7 +21,7 @@ layout(location = 0) out vec4 o_color;
 // Cells never get smaller than the pixels, so flakes glint instead of flicker;
 // between two cell sizes they cross-fade.
 float flakes(vec2 mm, float size, float px_mm, vec3 N, vec3 V) {
-    float want = max(size, 2.2 * px_mm), octave = max(log2(want / size), 0.0), k = fract(octave);
+    float want = max(size, 1.9 * px_mm), octave = max(log2(want / size), 0.0), k = fract(octave);
     vec3 L1 = normalize(f.light_dir.xyz + V), L2 = normalize(normalize(vec3(0.0, 0.35, 1.0)) + V);
     float sum = 0.0;
     for (int i = 0; i < 2; ++i) {
@@ -31,9 +31,12 @@ float flakes(vec2 mm, float size, float px_mm, vec3 N, vec3 V) {
         vec2 h = hash22(id), g = hash22(id + ivec2(7919, 104729));
         vec2 off = fract(q) - 0.5 - (h - 0.5) * 0.35;
         float disc = 1.0 - smoothstep(0.14, 0.42, length(off));
-        vec3 n = normalize(N + vec3(g - 0.5, 0.0) * 1.3);
-        float glint = f.light_dir.w * pow(max(dot(n, L1), 0.0), 90.0) + 0.6 * pow(max(dot(n, L2), 0.0), 90.0);
-        sum += disc * glint * (0.5 + 0.8 * h.x) * (i == 0 ? 1.0 - k : k);
+        vec3 n = normalize(N + vec3(g - 0.5, 0.0) * 0.9);
+        float a1 = max(dot(n, L1), 0.0), a2 = max(dot(n, L2), 0.0);
+        // Most flakes only twinkle dimly; the few turned just right flash.
+        float glint = 0.55 * (f.light_dir.w * pow(a1, 10.0) + 0.6 * pow(a2, 10.0)) * h.y
+                    + f.light_dir.w * pow(a1, 40.0) * 1.3 + 0.8 * pow(a2, 40.0);
+        sum += disc * glint * (0.35 + 0.9 * h.x * h.x) * (i == 0 ? 1.0 - k : k);
     }
     return sum;
 }

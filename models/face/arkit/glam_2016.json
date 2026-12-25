@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "name": "2016 Glam",
+  "tags": ["glam", "bold", "matte"],
+  "base": {"coverage": 0.8, "smooth": 0.5, "concealer": 0.9, "brighten": 0.45, "even": 0.4, "finish": -0.3},
+  "contour": {"amount": 0.55, "bronzer": 0.1, "jaw": 0.8, "nose": 0.7, "forehead": 0.6},
+  "blush": {"color": "#d68c80", "amount": 0.2, "shape": "draped"},
+  "highlight": {"amount": 0.85, "color": "#ffdfc4", "nose": 0.4, "cupids_bow": 0.7, "brow_bone": 0.6},
+  "shadow": {
+    "amount": 1.0,
+    "lid": {"color": "#e0aa92", "amount": 0.85, "finish": "shimmer", "height_mm": 6.5},
+    "crease": {"color": "#9c6a58", "amount": 0.85, "height_mm": 11},
+    "outer": {"color": "#5a3730", "amount": 0.6, "reach_mm": 5},
+    "lower": {"color": "#80564a", "amount": 0.6, "height_mm": 3},
+    "inner": {"color": "#ffdccb", "amount": 0.9},
+    "blend_mm": 2.8
+  },
+  "liner": {"amount": 1.0, "thickness_mm": 1.4, "wing_mm": 7, "wing_angle": 30},
+  "lashes": {"amount": 1.0, "length_mm": 10.5, "density": 0.8, "curl": 55, "flare": 0.45, "lower": 0.6, "lower_mm": 3},
+  "brows": {"amount": 0.65},
+  "lips": {"color": "#a96a66", "amount": 1.0, "finish": "matte", "liner": 0.7, "liner_color": "#784441", "overline_mm": 0.6}
+}

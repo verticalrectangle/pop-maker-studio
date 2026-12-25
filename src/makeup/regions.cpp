@@ -448,16 +448,20 @@ unsigned Regions::bake(const Look& L) {
         paint(kLids, 2, lids.eyes, [&](const Texel& q) {
             float t;
             const float d2 = seg_d2(wing, q.p, t);
-            float v = bump(d2 * iw2) * (1.f - 0.45f * t);
+            const float thin = 1.f / (1.f - 0.6f * t);     // a brushed-out point, not a block
+            float v = bump(d2 * iw2 * thin * thin) * (1.f - t * (0.35f + 0.65f * t));
             v = unite(v, 0.8f * step(0.4f, 0.08f, q.t_up) * (1.f - step(h - blend, h + blend, q.d_up)));
             return v * step(-1.2f, 1.6f, q.above) * lid_field(q);
         });
         dirty |= 1u << kLids;
     }
-    if (changed(kLowerL, {sh.zone[kLower].size_mm, blend})) {
+    if (changed(kLowerL, {sh.zone[kLower].size_mm, blend, sh.puff})) {
         const float h = sh.zone[kLower].size_mm, f = 0.5f * blend;
         paint(kLids, 3, lids.eyes, [&](const Texel& q) {
-            return (1.f - step(0.25f * h, h + f, q.d_lo)) * step(-0.4f, 0.5f, q.below)
+            const float fold = q.d_lo - (h + f + 1.4f);     // where a full lower lid turns under
+            const float v = unite(1.f - step(0.25f * h, h + f, q.d_lo),
+                                  0.8f * sh.puff * bump(fold * fold * (fold < 0.f ? 1.4f : 0.5f)) * step(0.f, 0.15f, q.t_lo));
+            return v * step(-0.4f, 0.5f, q.below)
                  * (1.f - step(0.45f, 0.95f, q.t_lo)) * (1.f - step(0.f, 4.f, q.past)) * step(1.f, 6.f, q.edge);
         });
         dirty |= 1u << kLids;

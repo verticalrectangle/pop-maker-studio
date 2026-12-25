@@ -3,11 +3,20 @@
 // (tools/transpile_makeup.py). Only vec4 and mat4 live in uniform blocks, and
 // gl_FragCoord counts from the image's top left on both: the GL backend renders
 // top row first, as Metal does.
+// hfloat, hvec3 and hvec4 are half precision on Metal: colors in linear light, no
+// positions, distances or anything that can pass 65504.
 #ifdef VULKAN
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#define hfloat float16_t
+#define hvec3 f16vec3
+#define hvec4 f16vec4
 #define BLOCK(n) layout(std140, set = 0, binding = n) uniform
 #define TEXTURE(n) layout(set = 0, binding = n) uniform sampler2D
 #define VARYING(n) layout(location = n)
 #else
+#define hfloat float
+#define hvec3 vec3
+#define hvec4 vec4
 #define BLOCK(n) layout(std140) uniform
 #define TEXTURE(n) uniform sampler2D
 #define VARYING(n)
@@ -53,6 +62,9 @@ BLOCK(0) Frame {
 } f;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+#ifdef VULKAN
+hfloat luma(hvec3 c) { return dot(c, hvec3(0.2126, 0.7152, 0.0722)); }
+#endif
 vec3 to_lin(vec3 c) {
     c = clamp(c, 0.0, 1.0);
     return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, vec3(lessThanEqual(c, vec3(0.04045))));

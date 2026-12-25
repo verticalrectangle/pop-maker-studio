@@ -123,6 +123,8 @@ std::vector<SectionDesc> build_schema() {
         num("shadow.outer.reach_mm", "Outer reach", 0.f, 14.f, 5.f, "mm", kAdvanced),
         choice("shadow.outer.finish", "Outer corner finish", shadow_finish, 0, kAdvanced),
         num("shadow.lower.height_mm", "Lower lid height", 1.f, 7.f, 2.6f, "mm", kAdvanced),
+        pct("shadow.lower.puff", "Under-eye puff", 0.f, kAdvanced,
+            "A soft line below the lower lid that makes it look fuller."),
         choice("shadow.lower.finish", "Lower lid finish", shadow_finish, 0, kAdvanced),
         num("shadow.inner.size_mm", "Inner corner size", 1.5f, 7.f, 3.5f, "mm", kAdvanced),
         choice("shadow.inner.finish", "Inner corner finish", shadow_finish, 2, kAdvanced),
@@ -136,9 +138,10 @@ std::vector<SectionDesc> build_schema() {
         color("liner.color", "Color", "#17100f"),
         num("liner.thickness_mm", "Thickness", 0.2f, 3.f, 0.7f, "mm"),
         num("liner.wing_mm", "Wing length", 0.f, 14.f, 3.f, "mm"),
-        num("liner.wing_angle", "Wing angle", 0.f, 50.f, 22.f, "°"),
+        num("liner.wing_angle", "Wing angle", -25.f, 50.f, 22.f, "°", false, "Below 0 the wing drops, for a doll eye."),
         pct("liner.lower", "Lower liner", 0.f),
         pct("liner.waterline", "Waterline", 0.f),
+        num("liner.inner_point_mm", "Inner corner point", 0.f, 5.f, 0.f, "mm", kAdvanced),
         num("liner.inner_mm", "Inner thickness", 0.f, 1.5f, 0.15f, "mm", kAdvanced),
         pct("liner.softness", "Smudge", 0.1f, kAdvanced),
         num("liner.offset_mm", "Height on the lid", -0.5f, 1.5f, 0.f, "mm", kAdvanced),
@@ -520,12 +523,12 @@ Look resolve(const json& d) {
         z.finish = (Finish)pick((p + "finish").c_str());
         return z;
     };
-    L.shadow = {f("shadow.amount"), f("shadow.blend_mm"), f("shadow.opacity"), f("shadow.sparkle"),
+    L.shadow = {f("shadow.amount"), f("shadow.blend_mm"), f("shadow.opacity"), f("shadow.sparkle"), f("shadow.lower.puff"),
                 {zone("lid", "height_mm"), zone("crease", "height_mm"), zone("outer", "reach_mm"),
                  zone("lower", "height_mm"), zone("inner", "size_mm")}};
     L.liner = {f("liner.amount"), f("liner.inner_mm"), f("liner.thickness_mm"), f("liner.wing_mm"),
                f("liner.wing_angle"), f("liner.softness"), f("liner.offset_mm"),
-               f("liner.lower"), f("liner.lower_mm"), f("liner.waterline"),
+               f("liner.lower"), f("liner.lower_mm"), f("liner.waterline"), f("liner.inner_point_mm"),
                c("liner.color"), c("liner.waterline_color")};
     L.lashes = {f("lashes.amount"), f("lashes.length_mm"), f("lashes.inner"), f("lashes.density"),
                 f("lashes.curl"), f("lashes.flare"), f("lashes.wisp"), f("lashes.clump"),

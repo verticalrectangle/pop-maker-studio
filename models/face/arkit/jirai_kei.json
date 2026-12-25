@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "name": "Jirai Kei",
+  "tags": ["soft", "doll", "blush"],
+  "base": {"coverage": 0.6, "smooth": 0.45, "concealer": 0.6, "brighten": 0.2, "even": 0.35, "lift": 0.04},
+  "blush": {"color": "#dd8a92", "amount": 0.35, "shape": "under-eye", "softness": 1.0, "size": 1.2},
+  "highlight": {"amount": 0.3, "color": "#ffeae4", "nose": 0.7},
+  "shadow": {
+    "amount": 0.85,
+    "lid": {"color": "#d1959a", "amount": 0.6, "finish": "shimmer"},
+    "crease": {"color": "#b97a7f", "amount": 0.55},
+    "outer": {"color": "#8a4750", "amount": 0.55},
+    "lower": {"color": "#b9545f", "amount": 0.6, "height_mm": 3.8},
+    "inner": {"color": "#ffdcd6", "amount": 0.7}
+  },
+  "liner": {"amount": 0.95, "color": "#24100f", "thickness_mm": 0.8, "wing_mm": 4, "wing_angle": 0},
+  "lashes": {"amount": 0.95, "length_mm": 9, "density": 0.55, "curl": 50, "clump": 0.6, "lower": 0.75, "lower_mm": 3.2},
+  "brows": {"amount": 0.2},
+  "lips": {"color": "#a94758", "amount": 0.8, "finish": "satin", "blur": 0.45, "ombre": 0.7, "ombre_color": "#7c1c30"}
+}

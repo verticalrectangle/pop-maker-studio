@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "name": "Clean",
+  "tags": ["everyday", "natural", "dewy"],
+  "base": {"coverage": 0.25, "smooth": 0.25, "concealer": 0.5, "even": 0.2, "finish": 0.35},
+  "blush": {"color": "#e0948a", "amount": 0.24, "shape": "apples", "softness": 0.85, "nose": 0.15},
+  "highlight": {"amount": 0.25},
+  "shadow": {
+    "amount": 0.35,
+    "lid": {"color": "#d2a59b", "amount": 0.5, "finish": "satin"},
+    "crease": {"color": "#bb9283", "amount": 0.5},
+    "outer": {"color": "#a57d6e", "amount": 0.3},
+    "lower": {"color": "#bb9283", "amount": 0.15}
+  },
+  "lashes": {"amount": 0.6, "color": "#1f1613", "length_mm": 6.5, "density": 0.3, "curl": 50, "lower": 0.2},
+  "brows": {"amount": 0.3},
+  "lips": {"color": "#c87a78", "amount": 0.4, "finish": "gloss", "shine": 0.6, "match": 0.35}
+}

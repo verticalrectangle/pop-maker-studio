@@ -135,39 +135,66 @@ Vec4 stroke_point(const Camera& cam, V3 c, V3 across, float width, V3 n, float o
     return {0.5f * (a.x + b.x), 0.5f * (a.y + b.y), half, opacity * step(-0.05f, 0.25f, cam.facing(c, n))};
 }
 
+// The point of the upper liner past the inner corner: toward the nose and a
+// little down, tapering to nothing.
+void inner_tip(const Camera& cam, const Eye& e, const Look& L, float w, Vec4* out) {
+    const LidFrame f = lid_frame(e, true, 0.96f);
+    const V3 axis = normalize(e.upper.p[e.upper.n - 1] - e.upper.p[0]);   // outer → inner corner
+    const V3 dir = normalize(axis + V3{0.f, -0.35f, 0.f});
+    for (int i = 0; i < 3; ++i) {
+        const float s = 1.f - (float)i / 3.f, len = L.liner.inner_point_mm * 1e-3f;
+        const V3 across = normalize(cross(f.n, dir));
+        out[i] = stroke_point(cam, f.p + f.away * (0.35f * w) + dir * (len * s), across, w * (1.f - s), f.n,
+                              len > 0.f ? 1.f : 0.f);
+    }
+}
+
+// Where a wing at the look's angle points: along the temple, which falls away
+// beside the eyeball.
+struct Wing { V3 skin_n, axis, dir; };
+Wing wing_of(const Eye& e, V3 lid_n, const Look& L) {
+    Wing w;
+    w.axis = normalize(e.upper.p[0] - e.upper.p[e.upper.n - 1]);          // inner → outer corner
+    w.skin_n = normalize(lid_n + V3{0.f, 0.f, 0.6f});
+    const V3 d = w.axis * std::cos(L.liner.wing_angle * kDeg) + V3{0.f, std::sin(L.liner.wing_angle * kDeg), 0.f};
+    w.dir = normalize(d - w.skin_n * dot(d, w.skin_n));
+    return w;
+}
+
 // Upper liner: along the lash line from the inner corner to just short of the
 // outer one (where the rim turns down into the lower lid), its lower edge a
 // hair below the lash roots; then a wing that leaves in the lash line's own
 // direction and bends to the look's angle — one stroke, so they never cross.
 void upper_stroke(const Camera& cam, const Eye& e, const Look& L, Vec4 (&out)[kStrokePts]) {
-    constexpr int kLine = 14, kWing = kStrokePts - kLine;
+    constexpr int kTip = 3, kLine = 13, kWing = kStrokePts - kTip - kLine;
     constexpr float kEnd = 0.1f, kOverlap = 0.15e-3f;
     const float w_in = L.liner.inner_mm * 1e-3f, w_out = L.liner.outer_mm * 1e-3f;
+    // A drawn point keeps the ink on through the inner corner; without one it fades out.
+    const float pointed = step(0.f, 1.5f, L.liner.inner_point_mm);
     auto width = [&](float t) {
-        return mix(w_out, w_in, step(0.1f, 0.95f, t)) * (1.f - 0.75f * step(0.8f, 1.f, t)) + kOverlap;
+        return mix(w_out, w_in, step(0.1f, 0.95f, t)) * (1.f - 0.75f * (1.f - pointed) * step(0.8f, 1.f, t)) + kOverlap;
     };
     LidFrame f;
     for (int i = 0; i < kLine; ++i) {
         const float t = 0.96f - (0.96f - kEnd) * (float)i / (float)(kLine - 1);
         f = lid_frame(e, true, t);
         const float w = width(t);
-        out[i] = stroke_point(cam, f.p + f.away * (0.5f * w - kOverlap + L.liner.offset_mm * 1e-3f),
-                              f.away, w, f.n, 1.f - step(0.72f, 0.96f, t));
+        out[kTip + i] = stroke_point(cam, f.p + f.away * (0.5f * w - kOverlap + L.liner.offset_mm * 1e-3f),
+                              f.away, w, f.n, 1.f - (1.f - pointed) * step(0.72f, 0.96f, t));
     }
+    inner_tip(cam, e, L, width(0.96f), out);
     const float w0 = width(kEnd), len = std::max(L.liner.wing_mm * 1e-3f, 1.2e-3f);
     const V3 a = f.p + f.away * (0.5f * w0 - kOverlap + L.liner.offset_mm * 1e-3f);
-    const V3 axis = normalize(e.upper.p[0] - e.upper.p[e.upper.n - 1]);   // inner → outer corner
-    // The wing lies on the temple, which falls away beside the eyeball.
-    const V3 skin_n = normalize(f.n + V3{0.f, 0.f, 0.6f});
-    auto on_skin = [&](V3 d) { return normalize(d - skin_n * dot(d, skin_n)); };
-    const V3 lead = on_skin(f.tan * -1.f + axis);
-    const V3 dir = on_skin(axis * std::cos(L.liner.wing_angle * kDeg) + V3{0.f, std::sin(L.liner.wing_angle * kDeg), 0.f});
+    const Wing wing = wing_of(e, f.n, L);
+    const V3 skin_n = wing.skin_n, dir = wing.dir;
+    V3 lead = f.tan * -1.f + wing.axis;
+    lead = normalize(lead - skin_n * dot(lead, skin_n));
     const V3 c = a + lead * (0.4f * len), tip = a + dir * len;
     for (int j = 1; j <= kWing; ++j) {
         const float s = (float)j / (float)kWing;
         const V3 q = a * ((1.f - s) * (1.f - s)) + c * (2.f * (1.f - s) * s) + tip * (s * s);
         const V3 along = normalize((c - a) * (1.f - s) + (tip - c) * s);
-        out[kLine - 1 + j] = stroke_point(cam, q, cross(skin_n, along), w0 * std::pow(1.f - s, 0.8f), skin_n,
+        out[kTip + kLine - 1 + j] = stroke_point(cam, q, cross(skin_n, along), w0 * std::pow(1.f - s, 0.8f), skin_n,
                                           1.f - 0.35f * s * s);
     }
 }
@@ -205,6 +232,8 @@ struct LashRow {
     float root;                    // m
     float lift, curl, flare;       // rad
     float wisp, clump, t0, t1;
+    V3    wing;                    // the outermost lashes lean along a drawn wing …
+    float lean;                    // … this much, or two wings would show
 };
 
 constexpr int kSeg = 7;
@@ -233,6 +262,8 @@ void lash_row(std::vector<FlatVertex>& out, const Camera& cam, const Eye& e, boo
         float len = mix(R.len_outer, R.len_inner, step(0.25f, 1.f, t)) * (0.72f + 0.28f * step(0.f, 0.28f, t));
         len *= (1.f + R.wisp * (0.75f * rnd2(cs) + 0.35f * rnd2(sd + 1u))) * (0.92f + 0.16f * rnd(sd + 5u));
         if (rnd(sd + 6u) < 0.18f) len *= 0.55f;               // new growth
+        const float lean = R.lean * step(0.3f, 0.02f, t);
+        len *= 1.f - 0.3f * lean;
         const float lift = R.lift + 0.12f * rnd2(sd + 2u), curl = R.curl * (0.85f + 0.3f * rnd(sd + 7u));
         const float fan = mix(R.flare + 0.12f, -0.28f, std::pow(t, 0.75f)) + 0.1f * rnd2(sd + 4u);
         Strand S;
@@ -245,6 +276,7 @@ void lash_row(std::vector<FlatVertex>& out, const Camera& cam, const Eye& e, boo
             const float ang = lift + curl * std::pow(s, 1.25f);
             V3 d = f.n * std::cos(ang) + f.away * std::sin(ang);
             d = normalize(d - f.tan * std::tan(fan * (0.6f + 0.6f * s)));
+            if (lean > 0.f) d = normalize(d * (1.f - lean) + (R.wing + f.n * (0.35f * (1.f - s))) * lean);
             S.p[j] = S.p[j - 1] + d * (len / (float)kSeg);
         }
         tips[(size_t)ci] = tips[(size_t)ci] + S.p[kSeg];
@@ -288,19 +320,16 @@ void lash_row(std::vector<FlatVertex>& out, const Camera& cam, const Eye& e, boo
 }
 
 // ── Lips ─────────────────────────────────────────────────────────────────────
-// One lip edge resampled on screen into kLipSide points, corner to corner.
-void lip_edge(const Camera& cam, const V3* p, int n, Vec4* out, bool reversed) {
-    V3 px[36];
-    n = std::min(n, 36);
-    for (int i = 0; i < n; ++i) {
-        const Camera::Px q = cam.project(p[i]);
-        px[i] = {q.x, q.y, 0.f};
-    }
-    for (int k = 0; k < kLipSide; ++k) {
-        const float s = (float)k / (float)(kLipSide - 1) * (float)(n - 1);
-        const int i = std::min((int)s, n - 2);
-        const V3 q = catmull(px[std::max(i - 1, 0)], px[i], px[i + 1], px[std::min(i + 2, n - 1)], s - (float)i);
-        out[reversed ? kLipSide - 1 - k : k] = {q.x, q.y, 0.f, 0.f};
+// A mesh loop resampled by arc length into the columns ARKitLips uses.
+void loop_line(const std::vector<int>& ids, const float (*pos)[3], V3 (&out)[kLipPts]) {
+    std::vector<float> s(ids.size(), 0.f);
+    for (size_t i = 1; i < ids.size(); ++i) s[i] = s[i - 1] + length(v3(pos[ids[i]]) - v3(pos[ids[i - 1]]));
+    size_t i = 0;
+    for (int j = 0; j < kLipPts; ++j) {
+        const float at = s.back() * lip_column(j);
+        while (i + 2 < ids.size() && s[i + 1] < at) ++i;
+        const float t = std::clamp((at - s[i]) / std::max(s[i + 1] - s[i], 1e-9f), 0.f, 1.f);
+        out[j] = v3(pos[ids[i]]) * (1.f - t) + v3(pos[ids[i + 1]]) * t;
     }
 }
 
@@ -375,7 +404,7 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     }
     light = normalize(light);
     u.light_dir = {light.x, light.y, light.z, gain};
-    u.lens = {lens, 0.f, 0.f, 0.f};
+    u.lens = {lens, f.blur_px > 0.f ? std::max(f.blur_px * H / (float)std::max(f.h, 1), 0.6f) : lens, 0.f, 0.f};
     const Camera::Px d0 = cam.project({0.f, 0.f, 0.05f}), d1 = cam.project({0.f, -0.01f, 0.05f});
     u.down = {(d1.x - d0.x) * 0.1f, (d1.y - d0.y) * 0.1f, 0.f, opt.overlay ? 1.f : 0.f};
 
@@ -392,7 +421,7 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     for (int z = 0; z < kShadowZones; ++z) {
         const ShadowZone& s = L.shadow.zone[z];
         u.shadow[z] = rgbw(s.color, L.shadow.amount * s.amount);
-        static const float kFx[4][3] = {{0.f, 0.f, 0.3f}, {0.35f, 0.f, 0.3f}, {1.f, 0.5f, 0.28f}, {0.5f, 2.f, 0.55f}};
+        static const float kFx[4][3] = {{0.f, 0.f, 0.3f}, {0.35f, 0.f, 0.3f}, {1.f, 0.5f, 0.28f}, {0.5f, 2.f, 0.36f}};
         const float* fx = kFx[(int)s.finish];
         u.shadow_fx[z] = {fx[0], fx[1] * L.shadow.sparkle, fx[2], L.shadow.opacity};
     }
@@ -444,15 +473,17 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
 
     if (L.lashes.amount > 0.f && !opt.overlay) {
         const auto& a = L.lashes;
-        const LashRow up = {(int)std::lround(mix(45.f, 190.f, a.density)), (int)std::lround(mix(16.f, 34.f, a.density)),
+        LashRow up = {(int)std::lround(mix(45.f, 190.f, a.density)), (int)std::lround(mix(16.f, 34.f, a.density)),
                             a.length_mm * 1e-3f, a.length_mm * a.inner_ratio * 1e-3f, a.thickness_mm * 1e-3f,
-                            -8.f * kDeg, (a.curl + 18.f) * kDeg, a.flare, a.wisp, a.clump, 0.01f, 0.95f};
+                            -8.f * kDeg, (a.curl + 18.f) * kDeg, a.flare, a.wisp, a.clump, 0.01f, 0.95f, {}, 0.f};
         const float lo = a.lower;
         const LashRow low = {(int)std::lround(mix(0.f, 70.f, lo)), (int)std::lround(mix(4.f, 16.f, lo)),
                              a.lower_mm * 1e-3f, a.lower_mm * 0.55e-3f, a.thickness_mm * 0.5e-3f,
-                             22.f * kDeg, 14.f * kDeg, 0.6f * a.flare, 0.5f, 0.5f, 0.04f, 0.78f};
+                             22.f * kDeg, 14.f * kDeg, 0.6f * a.flare, 0.5f, 0.5f, 0.04f, 0.78f, {}, 0.f};
         for (int e = 0; e < 2; ++e) {
             lash_row(flat, cam, eye[e], false, low, lens, flip, 21u + (uint32_t)e);
+            up.wing = wing_of(eye[e], lid_frame(eye[e], true, 0.1f).n, L).dir;
+            up.lean = 0.85f * step(1.5f, 5.f, L.liner.wing_mm) * std::min(L.liner.amount, 1.f);
             lash_row(flat, cam, eye[e], true, up, lens, flip, 11u + (uint32_t)e);
         }
         u.lash.w = a.amount * std::min(amount, 1.f);
@@ -476,19 +507,53 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     }
 
     // ── Lips: the measured contour; ARKit's mouth loops without one. ──
-    for (int ring = 0; ring < 2; ++ring)
-        for (int l = 0; l < 2; ++l) {
-            V3 p[36];
-            int n = 0;
-            if (f.lips.measured) {
-                for (const auto& q : ring == 0 ? f.lips.outer[l] : f.lips.inner[l]) p[n++] = v3(q);
-            } else {
-                const HeadTopology& T = head_topology();
-                for (int v : (l == 0 ? T.upper_lip : T.lower_lip)[ring == 0 ? 1 : 0])
-                    if (n < 36) p[n++] = v3(pos[v]);
+    V3 outer[2][kLipPts], inner[2][kLipPts];
+    for (int l = 0; l < 2; ++l) {
+        if (f.lips.measured) {
+            for (int j = 0; j < kLipPts; ++j) {
+                outer[l][j] = v3(f.lips.outer[l][j]);
+                inner[l][j] = v3(f.lips.inner[l][j]);
             }
-            lip_edge(cam, p, n, (ring == 0 ? u.lip_outer : u.lip_inner) + l * kLipSide, l == 1);
+        } else {
+            const HeadTopology& T = head_topology();
+            loop_line((l == 0 ? T.upper_lip : T.lower_lip)[1], pos, outer[l]);
+            loop_line((l == 0 ? T.upper_lip : T.lower_lip)[0], pos, inner[l]);
         }
+    }
+    // Vermilion thins to nothing at the corners, and a border seen at a slant is
+    // a guess: whatever measured the lips, doubt takes paint away.
+    float along[kLipPts] = {};
+    auto seam = [&](int j) { return (inner[0][j] + inner[1][j]) * 0.5f; };
+    float open = 0.f;
+    for (int j = 1; j < kLipPts; ++j) open = std::max(open, std::hypot(inner[1][j].x - inner[0][j].x, inner[1][j].y - inner[0][j].y) * 1e3f);
+    for (int j = 1; j < kLipPts; ++j) {
+        const V3 a = seam(j - 1), b = seam(j);
+        along[j] = along[j - 1] + lip_step_mm(&a.x, &b.x);
+    }
+    const Camera::Px m0 = cam.project(seam(0)), m1 = cam.project(seam(kLipPts - 1));
+    const float mouth_w = std::max(std::hypot(m1.x - m0.x, m1.y - m0.y), 1e-3f);
+    const float mouth_x = (m1.x - m0.x) / mouth_w, mouth_y = (m1.y - m0.y) / mouth_w;
+    for (int j = 0; j < kLipPts; ++j) {
+        const float in = std::min(along[j], along[kLipPts - 1] - along[j]);
+        const float turn = lip_turn(seam(j).x);
+        const float slant = step(0.2f, 0.65f, cam.facing(seam(j), {std::sin(turn), 0.f, std::cos(turn)}));
+        // The reach is square to the seam; columns cut a steep one at a slant.
+        const Camera::Px s0 = cam.project(seam(std::max(j - 1, 0))), s1 = cam.project(seam(std::min(j + 1, kLipPts - 1)));
+        const float run = (s1.x - s0.x) * mouth_x + (s1.y - s0.y) * mouth_y, rise = (s1.y - s0.y) * mouth_x - (s1.x - s0.x) * mouth_y;
+        const float oblique = std::min(std::hypot(run, rise) / std::max(std::fabs(run), 1e-3f), 2.f);
+        for (int l = 0; l < 2; ++l) {
+            Camera::Px o = cam.project(outer[l][j]);
+            const Camera::Px n = cam.project(inner[l][j]);
+            const float mm = std::hypot(o.x - n.x, o.y - n.y) / ppmm;
+            const float keep = std::min(mm * (0.55f + 0.45f * slant), lip_reach_mm(l == 0, in, open) * oblique) / std::max(mm, 1e-3f);
+            o.x = n.x + (o.x - n.x) * keep;
+            o.y = n.y + (o.y - n.y) * keep;
+            const int k = l * kLipSide + (l ? kLipSide - 1 - j : j);
+            // z: how much product holds here; w: mm along the lip, for its unevenness.
+            u.lip_outer[k] = {o.x, o.y, step(0.2f, 4.5f, in) * (0.8f + 0.2f * slant), along[j] + (l ? 100.f : 0.f)};
+            u.lip_inner[k] = {n.x, n.y, 0.f, 0.f};
+        }
+    }
     float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
     for (const Vec4& p : u.lip_outer) {
         bx0 = std::min(bx0, p.x); bx1 = std::max(bx1, p.x);

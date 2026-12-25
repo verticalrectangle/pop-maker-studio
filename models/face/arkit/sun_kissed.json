@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "name": "Sun-Kissed",
+  "tags": ["everyday", "warm", "freckles"],
+  "base": {"coverage": 0.2, "smooth": 0.25, "concealer": 0.45, "finish": 0.35},
+  "contour": {"bronzer": 0.32, "bronzer_color": "#ca9a8a"},
+  "blush": {"color": "#d9847c", "amount": 0.3, "shape": "sun-kissed", "nose": 0.75, "size": 1.25, "softness": 0.8},
+  "highlight": {"amount": 0.35, "color": "#ffdcb4", "nose": 0.6},
+  "shadow": {
+    "amount": 0.55,
+    "lid": {"color": "#cc9d88", "amount": 0.6, "finish": "satin"},
+    "crease": {"color": "#b98875", "amount": 0.5},
+    "outer": {"color": "#99705f", "amount": 0.3},
+    "lower": {"color": "#b98875", "amount": 0.2}
+  },
+  "lashes": {"amount": 0.65, "color": "#241713", "length_mm": 7, "density": 0.3, "curl": 50, "lower": 0.25},
+  "brows": {"amount": 0.2},
+  "lips": {"color": "#c56f66", "amount": 0.5, "finish": "gloss", "shine": 0.8, "match": 0.5},
+  "freckles": {"amount": 0.7, "color": "#a56f52", "density": 1.0, "size_mm": 0.7, "spread": 0.3, "pattern": 23}
+}

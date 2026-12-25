@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "name": "Gyaru",
+  "tags": ["playful", "doll", "bold"],
+  "base": {"coverage": 0.55, "smooth": 0.45, "concealer": 0.8, "brighten": 0.4, "even": 0.3, "finish": 0.1},
+  "contour": {"amount": 0.3, "bronzer": 0.15, "nose": 1.0, "jaw": 0.5, "bronzer_color": "#c99684"},
+  "blush": {"color": "#e2929a", "amount": 0.32, "shape": "apples", "up_mm": 4, "size": 1.15},
+  "highlight": {"amount": 0.55, "color": "#fff0e2", "nose": 1.0},
+  "shadow": {
+    "amount": 0.9,
+    "lid": {"color": "#e8b8ae", "amount": 0.7, "finish": "shimmer"},
+    "crease": {"color": "#9a7060", "amount": 0.7, "height_mm": 10.5},
+    "outer": {"color": "#5e3f35", "amount": 0.6},
+    "lower": {"color": "#8a6253", "amount": 0.6, "height_mm": 3.6},
+    "inner": {"color": "#ffdfd4", "amount": 0.8, "size_mm": 4.5},
+    "blend_mm": 3
+  },
+  "liner": {"amount": 1.0, "thickness_mm": 1.3, "wing_mm": 5, "wing_angle": 0, "waterline": 0.6, "waterline_color": "#f3e6de", "lower": 0.4},
+  "lashes": {"amount": 1.0, "length_mm": 10, "density": 0.7, "curl": 58, "clump": 0.6, "flare": 0.4, "lower": 0.95, "lower_mm": 4},
+  "brows": {"amount": 0.2},
+  "lips": {"color": "#c98982", "amount": 0.85, "finish": "gloss", "shine": 1.0, "liner": 0.3, "liner_color": "#a9695f", "match": 0.4}
+}

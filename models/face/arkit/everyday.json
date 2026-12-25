@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Everyday",
-  "tags": ["natural", "soft"],
+  "tags": ["everyday", "natural"],
   "base": {"coverage": 0.4, "smooth": 0.35, "concealer": 0.6, "even": 0.2, "finish": 0.15},
   "contour": {"amount": 0.15, "bronzer": 0.25},
   "blush": {"color": "#dd9690", "amount": 0.28, "shape": "apples", "softness": 0.8},

@@ -5,6 +5,7 @@
 // arkit_eyes.cpp moves the mesh's eye rims onto the eyelids measured on that
 // frame's pixels and finds the lips and brows there; the makeup renderer
 // (src/makeup) draws ARKit's mesh with ARKit's own camera.
+#include <cmath>
 #include "generated/arkit_face_mesh.h"  // ARKIT_NPTS, ARKIT_NTRI, k_arkit_uv/tris
 
 static constexpr int ARKIT_NBLEND = 52;
@@ -32,6 +33,11 @@ inline constexpr int kArkitLower[2][14] = {
     {1101, 1102, 1103, 1104, 1105, 1106, 1107, 1108, 1085, 1086, 1087, 1088, 1089, 1090},
     {1069, 1068, 1067, 1066, 1065, 1064, 1063, 1062, 1061, 1084, 1083, 1082, 1081, 1080}};
 
+// The mouth opening's rim, person's right corner → left.
+inline constexpr int kArkitMouthUpper[17] = {393, 250, 251, 252, 253, 254, 255, 256, 24, 691, 690, 689, 688, 687, 686, 685, 823};
+inline constexpr int kArkitMouthLower[21] = {393, 249, 404, 305, 248, 247, 275, 290, 274, 265, 25,
+                                             700, 709, 725, 710, 682, 683, 740, 834, 684, 823};
+
 // Per-frame eye state; eye index as above.
 struct ARKitEyes {
     bool  have_xform = false;      // ARFaceAnchor eye transforms were submitted
@@ -45,12 +51,35 @@ struct ARKitEyes {
 // The wearer's lips and brows on this frame, from the same landmark run as the
 // eyelids: anchor space (m), filtered over time, ready to be drawn with the
 // frame's own matrices. Every line runs from the person's right to their left.
-constexpr int kLipPts = 11, kBrowPts = 5;
+constexpr int kLipPts = 20, kBrowPts = 5;
+// The mouth bends around the teeth: how far (rad) it faces outward at anchor
+// x (m), and the length (mm) of a step along it from a to b. The depth under a
+// single pixel of the mouth is too rough to measure either.
+inline float lip_turn(float x) { return std::fmax(-0.8f, std::fmin(x / 0.025f * 0.6f, 0.8f)); }
+inline float lip_step_mm(const float a[3], const float b[3]) {
+    return std::hypot(b[0] - a[0], b[1] - a[1]) * 1e3f / std::cos(lip_turn(0.5f * (a[0] + b[0])));
+}
+// Where column j lies between the corners of the mouth, 0..1: twice as close
+// together at the corners, where the lips change fastest.
+inline float lip_column(int j) {
+    const float t = (float)j / (float)(kLipPts - 1);
+    return t - 0.33f * std::sin(6.2831853f * t) / 6.2831853f;
+}
 struct ARKitLips {
     bool  measured = false;
-    float outer[2][kLipPts][3] = {};   // [upper, lower] vermilion border; corners shared
+    // [upper, lower]; point j of all four lines lies in the same column across
+    // the mouth, columns closer together toward the corners.
+    float outer[2][kLipPts][3] = {};   // vermilion border; corners shared
     float inner[2][kLipPts][3] = {};   // where the lips meet the mouth opening
 };
+// How far (mm) a lip border may sit from the seam `d` mm in from the corner of
+// the mouth. Vermilion thins to nothing there: the lower lip hugs the seam for
+// the last centimetre, the upper one leaves it in a flat wedge. An open mouth
+// (`open` mm at its widest) pulls the lower lip round the corner.
+inline float lip_reach_mm(bool upper, float d, float open) {
+    return upper ? 0.2f + 0.33f * d + 0.012f * d * d
+                 : 0.15f + 0.12f * d + 0.05f * d * d + 0.55f * std::fmin(std::fmax(open - 0.4f, 0.f), 2.f) * std::fmin(d, 8.f);
+}
 struct ARKitBrows {
     bool  measured = false;
     float line[2][2][kBrowPts][3] = {};  // [person's right, left][upper, lower edge]
@@ -69,6 +98,8 @@ struct ARKitFace3D {
     ARKitEyes eyes;
     ARKitLips lips;
     ARKitBrows brows;
+    float blur_px = 0.f;          // how soft the sharpest edges of the face are on this
+                                  // frame (Gaussian sigma, px); 0 = not measured
     int   w = 0, h = 0;           // viewport the projection targets
 };
 

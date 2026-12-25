@@ -18,7 +18,7 @@ PREFIX="$($BREW --prefix)"
 CMAKE="$(command -v cmake || echo "$HOME/tools/cmake-3.31.4-macos-universal/CMake.app/Contents/bin/cmake")"
 NINJA="$(command -v ninja || echo "$HOME/tools/ninja")"
 
-git submodule update --init --depth 1 vendor/imgui
+[ -f vendor/imgui/imgui.h ] || git submodule update --init --depth 1 vendor/imgui
 
 # Stale CMake caches (e.g. from a different generator) break reconfiguration.
 rm -rf build-mac
@@ -44,9 +44,9 @@ if [[ "${1:-}" == "--run" ]]; then
     export PMS_ASSET_ROOT="${PMS_ASSET_ROOT:-$HOME/dev/pms-ios/Engine/EngineAssets}"
     export PMS_SHADER_DIR="${PMS_SHADER_DIR:-$HOME/dev/pms-ios/Shaders/msl}"
     if [ -d "$PMS_ASSET_ROOT" ]; then
-        echo "running: arkit-native-replay synth (E-Girl on the canonical head)"
+        echo "running: arkit-native-replay synth (every built-in look on the canonical head)"
         rm -rf /tmp/pms-arkit-synth && mkdir -p /tmp/pms-arkit-synth
-        ./build-mac/arkit-native-replay synth /tmp/pms-arkit-synth egirl
+        ./build-mac/arkit-native-replay synth /tmp/pms-arkit-synth
         echo "running: metal-render-test (assets=$PMS_ASSET_ROOT, shaders=$PMS_SHADER_DIR)"
         ./build-mac/metal-render-test
     else
