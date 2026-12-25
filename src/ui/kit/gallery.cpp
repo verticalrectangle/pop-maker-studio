@@ -144,6 +144,7 @@ void gallery() {
     if (section("Transform")) {
         prop("Opacity", &op, {.max = 100.f, .def = 1.f, .fmt = "%.0f%%", .scale = 100.f, .key = Key::Off});
         prop("Position", &px_, {.min = -1.f, .max = 1.f, .fmt = "%.2f", .key = Key::Animated});
+        prop("Several", &sz, {.min = 0.1f, .max = 4.f, .def = 1.f, .mixed = true});
         prop("Size", &sz, {.min = 0.1f, .max = 4.f, .def = 1.f, .key = Key::On});
         prop("Rotation", &rot, {.min = -180.f, .max = 180.f, .fmt = "%.0f°"});
         prop("Speed", &sp, {.min = 0.1f, .max = 10.f, .def = 1.f, .fmt = "%.2f×", .log = true});
@@ -154,7 +155,7 @@ void gallery() {
     static bool shadow = true;
     static float col[4] = {0.71f, 0.66f, 1.f, 0.8f}, col2[3] = {0.95f, 0.45f, 0.3f};
     if (section("Shadow", true, &shadow)) {
-        color_field("Color", col, true);
+        color_field("Color", col, {.alpha = true, .key = Key::Off});
         color_field("Fill", col2);
         prop_label("Font");
         select("f2", &sel, fonts_);

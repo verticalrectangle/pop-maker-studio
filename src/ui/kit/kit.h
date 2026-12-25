@@ -23,6 +23,7 @@ void init();                 // fonts and ImGui style; once, after the backends
 void begin_frame();          // right after ImGui::NewFrame()
 void end_frame();            // before ImGui::Render(): toasts, texture upkeep
 bool animating();            // something is mid-transition, keep drawing
+void keep_awake();           // call every frame while a picture moves on its own
 void shutdown();             // stops the thumbnail workers
 
 // ── Text ─────────────────────────────────────────────────────────────────────
@@ -148,6 +149,7 @@ struct Prop {
     Key key = Key::None;
     const char* tip = nullptr;
     const char* id = nullptr;                   // when the label repeats in a panel
+    bool mixed = false;                         // several clips that disagree: shows "Mixed" until edited
 };
 struct PropEvent {
     bool changed = false;                       // value moved this frame
@@ -179,9 +181,17 @@ bool input_text(const char* id, std::string* s, const char* hint = nullptr, int 
 bool search(const char* id, std::string* query, const char* hint, float width = 0.f, bool focus = false);
 
 // ── Colour ───────────────────────────────────────────────────────────────────
-struct ColorEvent { bool changed = false; bool committed = false; };
-// Swatch + hex, opens the picker. `rgb` has 3 floats, or 4 with `alpha`.
-ColorEvent color_field(const char* label, float* rgb, bool alpha = false);
+struct ColorEvent { bool changed = false; bool committed = false; bool reset = false; bool key_toggle = false; };
+struct ColorOpts {
+    bool alpha = false;                         // `rgb` has 4 floats instead of 3
+    Key key = Key::None;
+    const float* def = nullptr;                 // enables reset when there is nothing to key
+    const char* tip = nullptr;
+};
+// Swatch + hex, opens the picker. With `key` or `def` it ends where value rows
+// do and uses the same right-hand column.
+ColorEvent color_field(const char* label, float* rgb, const ColorOpts& o);
+inline ColorEvent color_field(const char* label, float* rgb, bool alpha = false) { return color_field(label, rgb, ColorOpts{.alpha = alpha}); }
 // Swatch only, for rows of several colours and as ImGui::ColorEdit drop-in.
 bool color_swatch(const char* id, float* rgb, bool alpha = false, float size = metric::row_small);
 // The picker body, for custom popovers.
@@ -228,6 +238,8 @@ void card_end(const CardEvent& e, const Card& c);
 // Add button for hand-built cards: call after the card item, which needs
 // ImGui::SetNextItemAllowOverlap() before it.
 bool card_add(ImVec2 card_min, float card_w, int uid, bool card_hovered);
+// Favourite star, top left; stays visible while `on`. Same rules as card_add().
+bool card_star(ImVec2 card_min, int uid, bool on, bool card_hovered);
 
 // Equal columns of at least `min_w`. cell_w() is the resulting width.
 struct Grid {
