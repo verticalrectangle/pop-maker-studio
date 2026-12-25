@@ -113,10 +113,19 @@ void app_frame(AppState& state) {
     // matches the audio position this cycle, not last cycle's.
     if (state.playing) {
         float pos;
-        if (!audio_loading() && audio_is_playing()) {
+        static bool s_no_sound = false;   // the wall clock keeps time
+        const AudioClock clock = audio_clock();
+        if (clock == AudioClock::Running) {
+            if (s_no_sound) audio_seek(state.playhead);   // the device came late: join in where we are
+            s_no_sound = false;
             pos = audio_position() - audio_latency();
             if (pos < 0.f) pos = 0.f;
+        } else if (clock == AudioClock::Starting) {
+            pos = state.playhead;
+            state.play_start_pos  = pos;
+            state.play_start_wall = std::chrono::steady_clock::now();
         } else {
+            s_no_sound = true;
             using namespace std::chrono;
             double elapsed = duration<double>(steady_clock::now() - state.play_start_wall).count();
             if (elapsed < 0.0) elapsed = 0.0;

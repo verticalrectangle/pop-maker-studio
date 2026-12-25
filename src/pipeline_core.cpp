@@ -761,11 +761,6 @@ void import_file(AppState& state, const std::string& path) {
         state.video_path   = path;
         state.video_loaded = true;
 
-        // Probe duration without touching the audio engine.
-        // audio_load() calls audio_shutdown() internally which stops the device
-        // and leaves it uninitialized if the video has no audio stream — killing
-        // any music track that was already playing.  Use dedicated probe helpers
-        // instead and just ensure the device is alive.
         {
             float vprobed = video_probe_duration(path);
             if (vprobed > 0.f) {
@@ -816,23 +811,11 @@ void import_file(AppState& state, const std::string& path) {
         }
     } else {
         state.audio_path = path;
-        // Probe duration synchronously first (same approach as add_clip_to_track).
-        // audio_load() is async — calling audio_duration() immediately after returns
-        // 0 or a stale value from the previously loaded file, which would set the
-        // clip's end to 4 s and break zoom-to-fit for long audio tracks.
-        {
-            AudioMeta meta{};
-            if (audio_probe(path, meta) && meta.duration_secs > 0.f)
-                state.duration = meta.duration_secs;
-            else {
-                // Fallback: start async load and wait for a duration reading.
-                // audio_load probes the header quickly even though decode is async.
-                audio_load(path);
-                state.duration = audio_duration();
-            }
-        }
-        audio_load(path);          // async — starts device and begins decode
-        audio_source_ensure(path); // also load into per-clip buffer for clip playback
+        AudioMeta meta{};
+        if (audio_probe(path, meta) && meta.duration_secs > 0.f)
+            state.duration = meta.duration_secs;
+        audio_init();
+        audio_source_ensure(path);
 
         // Add Audio track
         Track* at = nullptr;

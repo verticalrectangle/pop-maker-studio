@@ -1,22 +1,28 @@
 #pragma once
 #include "audio_fx.h"
 #include "keyframe.h"
+#include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
-#include <cstdint>
 
-void  audio_init();
-void  audio_shutdown();
-bool  audio_load(const std::string& path);  // async — probe+enqueue decode in background
-bool  audio_loading();                       // true while background decode is in progress
+// The output device is opened, started and stopped on a thread of its own: none
+// of these waits for the sound server.
+void  audio_init();               // open the output, if it is not
+void  audio_reset();              // stop, leave the mic, drop the loop, back to 0
+void  audio_shutdown();           // audio_reset() and close the output, for good
+bool  audio_loading();            // true while a source is being decoded
 void  audio_play();
 void  audio_pause();
 void  audio_seek(float seconds);
 void  audio_set_volume(float v);  // main-buffer gain (0–2)
-float audio_duration();
 float audio_position();
 float audio_latency();
-bool  audio_is_playing();
+
+// Whether audio_position() moves after audio_play(). Starting: the device is
+// about to run. None: there is no sound, keep time without it.
+enum class AudioClock { Running, Starting, None };
+AudioClock audio_clock();
 
 // ── Loop region (cycle playback for the record brick) ─────────────────────────
 // While set, the master clock wraps from end back to start; audio_position()
@@ -119,12 +125,18 @@ bool audio_monitor_chain_active();
 bool     audio_perf_mode();
 uint32_t audio_perf_xruns();
 
-// ── Processed-audio lookups (export bake) ─────────────────────────────────────
-// Copy out the preview system's buffers so the exporter can bake audio FX
-// without re-decoding/re-processing: raw decoded PCM for `path`, or the
-// FX-processed buffer for (path, fx_hash). false = not cached/ready.
-bool audio_source_cached(const std::string& path, std::vector<float>& out);
-bool audio_fx_cached(const std::string& path, uint64_t fx_hash, std::vector<float>& out);
+// The decoded audio of a source: interleaved stereo f32 @ 44100 Hz, `size`
+// floats. Backed by a cache file, so it costs memory only where it is read.
+struct AudioPcm {
+    const float* data = nullptr;
+    size_t       size = 0;
+    AudioPcm() = default;
+    AudioPcm(const AudioPcm&) = delete;
+    AudioPcm& operator=(const AudioPcm&) = delete;
+    ~AudioPcm();
+};
+// Null while it is being decoded and when it was never asked for.
+std::shared_ptr<const AudioPcm> audio_source_pcm(const std::string& path);
 
 // Decode audio file metadata without full load
 struct AudioMeta {

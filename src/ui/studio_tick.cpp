@@ -209,8 +209,8 @@ void studio_tick(AppState& state) {
                 add_clip_to_track(state, s_tl_hover_track, dp, drop_ct, /*reveal=*/false);
                 if (state.audio_path.empty()) {
                     state.audio_path = dp;
-                    audio_load(dp);
-                    if (state.duration <= 0.f) state.duration = audio_duration();
+                    AudioMeta meta;
+                    if (state.duration <= 0.f && audio_probe(dp, meta)) state.duration = meta.duration_secs;
                 }
                 s_drop_flash_track = s_tl_hover_track;
             } else {
@@ -410,21 +410,7 @@ void studio_tick(AppState& state) {
         noise_reduce_poll(state);
         if (was_running && !state.noise_reduce_running && !state.noise_reduce_output.empty()) {
             state.audio_path = state.noise_reduce_output;
-            audio_load(state.audio_path);
         }
-    }
-
-    // Audio just finished loading while playing — start from current playhead
-    {
-        static bool s_was_loading = false;
-        bool loading = audio_loading();
-        if (s_was_loading && !loading && state.playing) {
-            state.play_start_pos  = state.playhead;
-            state.play_start_wall = std::chrono::steady_clock::now();
-            audio_seek(state.playhead);
-            audio_play();
-        }
-        s_was_loading = loading;
     }
 
     // Extract audio done → add Audio track directly below the source video track

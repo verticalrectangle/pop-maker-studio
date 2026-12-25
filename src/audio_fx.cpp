@@ -616,15 +616,13 @@ static std::string piper_cache_dir() {
     return app_models_dir() + "/piper";
 }
 
-std::vector<float> process_audio_fx_segments(const std::vector<float>& raw,
+std::vector<float> process_audio_fx_segments(std::vector<float> out,
                                              const std::vector<AudioFXSegment>& segs,
                                              float sample_rate,
                                              const std::atomic<uint64_t>* cancel_gen,
                                              uint64_t my_gen)
 {
-    if (raw.empty()) return raw;
-    std::vector<float> out = raw;
-    const long n_frames = (long)(raw.size() / 2);
+    const long n_frames = (long)(out.size() / 2);
 
     for (const auto& seg : segs) {
         if (!seg.fx.any_active()) continue;
@@ -635,9 +633,8 @@ std::vector<float> process_audio_fx_segments(const std::vector<float>& raw,
         if (f1 - f0 < 64) continue;
 
         // Pre-roll warms detectors/delay lines so the window start isn't a
-        // cold transient; it's processed but discarded. Slice from `out`, not
-        // `raw`, so stacked segments over the same range CHAIN (autotune →
-        // reverb) instead of the last one replacing the others.
+        // cold transient; it's processed but discarded. Segments over the same
+        // range chain (autotune → reverb): each reads what the last one wrote.
         long pre = std::min<long>(f0, (long)sample_rate);
         std::vector<float> slice(out.begin() + (size_t)(f0 - pre) * 2,
                                  out.begin() + (size_t)f1 * 2);

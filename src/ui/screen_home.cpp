@@ -90,7 +90,7 @@ void enter_new_project(AppState& state) {
     // the setup screen would reappear, and enter the editor.
     bool mr = state.models_ready, ms = state.models_skipped;
     transcribe_cancel(); history_clear();
-    audio_shutdown(); audio_clips_clear(); video_close();
+    audio_reset(); audio_clips_clear(); video_close();
     state = AppState{};
     state.models_ready = mr; state.models_skipped = ms;
     state.splash_timer = 0.f;
@@ -117,14 +117,13 @@ static void restore_recovery(AppState& state) {
     } catch (...) {}
     bool mr = state.models_ready, ms = state.models_skipped;
     transcribe_cancel(); history_clear();
-    audio_shutdown(); audio_clips_clear(); video_close();
+    audio_reset(); audio_clips_clear(); video_close();
     state = std::move(loaded);
     state.models_ready = mr; state.models_skipped = ms;
     state.project_path = orig;   // may be empty → Save will prompt for a location
     state.splash_timer = 0.f;
     state.in_studio    = true;
     audio_init();
-    if (!state.audio_path.empty()) audio_load(state.audio_path.c_str());
     queue_video_slot_opens(state);
     for (auto& tr : state.tracks)
         for (auto& cl : tr.clips)

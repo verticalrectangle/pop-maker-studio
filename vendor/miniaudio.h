@@ -42854,8 +42854,15 @@ static ma_thread_result MA_THREADCALL ma_worker_thread(void* pData)
             break;
         }
 
-        /* A function somewhere is waiting for the device to have stopped for real so we need to signal an event to allow it to continue. */
-        ma_device__set_state(pDevice, ma_device_state_stopped);
+        /*
+        A function somewhere is waiting for the device to have stopped for real so we need to signal an event to allow it to continue.
+
+        Local change (Pop Maker Studio): upstream sets the state unconditionally here. When the data loop ended by itself, the device
+        can be uninitialized right after the check above; overwriting that state leaves this thread waiting for work forever, and
+        ma_device_uninit() waiting for this thread.
+        */
+        ma_atomic_device_state_compare_and_swap(&pDevice->state, ma_device_state_started, ma_device_state_stopped);
+        ma_atomic_device_state_compare_and_swap(&pDevice->state, ma_device_state_stopping, ma_device_state_stopped);
         ma_event_signal(&pDevice->stopEvent);
     }
 

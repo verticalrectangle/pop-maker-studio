@@ -123,7 +123,7 @@ std::vector<float> process_audio_fx(const std::vector<float>& raw,
 // Windowed variant: each segment processes with ~1 s of pre-roll (detectors
 // and delay lines are warm at the window start) and crossfades into the dry
 // signal at both edges. Returns {} when cancelled.
-std::vector<float> process_audio_fx_segments(const std::vector<float>& raw,
+std::vector<float> process_audio_fx_segments(std::vector<float> pcm,
                                              const std::vector<AudioFXSegment>& segs,
                                              float sample_rate = 44100.f,
                                              const std::atomic<uint64_t>* cancel_gen = nullptr,

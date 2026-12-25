@@ -16,9 +16,13 @@ extern "C" {
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 
+#include "paths.h"
+
 #include <vector>
 #include <thread>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <mutex>
 #include <functional>
 #include <algorithm>
@@ -31,22 +35,16 @@ extern "C" {
 
 #include <unistd.h>
 #include <signal.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/types.h>
 #include <fcntl.h>
 
-// ── Main audio buffer (background music / stems) ──────────────────────────────
+// ── Transport ─────────────────────────────────────────────────────────────────
 
-static ma_device        g_device;
-static ma_device_config g_device_cfg;
-static bool             g_device_init = false;
-
-static std::vector<float>   g_samples;           // interleaved stereo f32 @ 44100 Hz
-static std::atomic<size_t>  g_read_pos{0};
-static float                g_duration  = 0.f;
+static std::atomic<size_t>  g_read_pos{0};       // master clock: frame * 2 @ 44100 Hz
 static float                g_volume    = 1.f;
-
-static std::atomic<bool> g_loading{false};
 
 // ── Loop region ───────────────────────────────────────────────────────────────
 // Bounds are in g_read_pos units (interleaved floats: frame*2) so the callback
@@ -67,6 +65,7 @@ static std::atomic<uint64_t> g_loop_cycles{0};
 static ma_device         g_duplex;
 static bool              g_duplex_init = false;
 static bool              g_cap_init    = false;  // perf mode active (either backend)
+static std::atomic<bool> g_perf_owns{false};     // the duplex device mixes; the normal one stays silent
 static bool              g_perf_pw     = false;  // native PipeWire backend in use
 static std::atomic<bool> g_monitor_on{false};
 static std::atomic<bool> g_vmic_on{false};
@@ -167,27 +166,17 @@ static std::atomic<bool>     g_transport{false};
 
 // ── Per-clip source buffers ───────────────────────────────────────────────────
 
+AudioPcm::~AudioPcm() { if (data) munmap(const_cast<float*>(data), size * sizeof(float)); }
+
 struct SrcBuf {
     std::string path;
-    // Set exactly once when the decode lands and immutable afterwards, so
-    // ClipInfo snapshots can hold the shared_ptr and read lock-free.
-    std::shared_ptr<std::vector<float>> samples;  // interleaved stereo f32 @ 44100
-    bool        ready = false;
+    // Set once, when the decode lands, and immutable afterwards, so ClipInfo
+    // snapshots can hold the shared_ptr and read lock-free. Null until then,
+    // and for good when the file has no readable audio.
+    std::shared_ptr<const AudioPcm>    samples;
+    std::shared_ptr<std::atomic<bool>> cancel;   // set when nothing wants the decode anymore
 };
-
-// ── Processed FX cache ────────────────────────────────────────────────────────
-// Keyed by (path, fx_hash). Shared_ptr so ClipInfo can hold a stable pointer.
-
-struct FXBuf {
-    std::vector<float>    samples;
-    std::atomic<bool>     ready{false};
-    std::atomic<uint64_t> gen{0};   // generation counter for cancellation
-};
-
-static std::mutex                                        g_fx_mutex;
-static std::map<std::pair<std::string,uint64_t>, std::shared_ptr<FXBuf>> g_fx_cache;
-
-// ─────────────────────────────────────────────────────────────────────────────
+static std::atomic<int> g_decoding{0};
 
 struct ClipInfo {
     int   track = 0;
@@ -196,7 +185,7 @@ struct ClipInfo {
     float volume, pan;
     float fade_in, fade_out;
     PropTrack vol_keys, pan_keys;   // empty = use the static volume/pan
-    std::shared_ptr<const std::vector<float>> buf;  // raw PCM; null = not loaded
+    std::shared_ptr<const AudioPcm> buf;            // null = not loaded
     AudioFXChain* chain = nullptr;  // live FX (DAW-style); owned by g_chain_reg
 };
 
@@ -269,10 +258,6 @@ static std::vector<SnapBrick> g_bus_bricks;
 // Shared by the playback-only callback and the duplex callback. No
 // allocations; the only lock is the snapshot pointer swap (bounded).
 static void mix_master(float* out, ma_uint32 frameCount) {
-    if (g_loading.load()) {
-        memset(out, 0, (size_t)frameCount * 2 * sizeof(float));
-        return;
-    }
     size_t pos  = g_read_pos.load(std::memory_order_relaxed);
     size_t need = (size_t)frameCount * 2;
     const bool transport = g_transport.load(std::memory_order_relaxed);
@@ -349,8 +334,7 @@ static void mix_master(float* out, ma_uint32 frameCount) {
             // chain latency so the post-chain audio lands back on the grid.
             float tb = t + (ob >= 0 ? snap->bricks[ob].lat_s : 0.f);
             if (tb < cl.tl_start || tb >= cl.tl_end) return;
-            const std::vector<float>* buf_ptr = cl.buf ? cl.buf.get() : nullptr;
-            if (!buf_ptr || buf_ptr->empty()) return;
+            if (!cl.buf) return;
             // Source SAMPLE position in double, built directly from the integer
             // master frame — NOT float src_t*44100. When in_point*44100 lands on
             // or near an integer (in_point 0, or any take trimmed to a "round"
@@ -365,8 +349,8 @@ static void mix_master(float* out, ma_uint32 frameCount) {
                             + (frame - (double)cl.tl_start * 44100.0) * (double)cl.speed;
             if (src_samp < 0.0) return;
             size_t sp = (size_t)src_samp * 2;
-            if (sp + 1 >= buf_ptr->size()) return;
-            float sl = (*buf_ptr)[sp], sr2 = (*buf_ptr)[sp+1];
+            if (sp + 1 >= cl.buf->size) return;
+            float sl = cl.buf->data[sp], sr2 = cl.buf->data[sp+1];
             float src_t = (float)(src_samp * (1.0 / 44100.0));   // seconds, for FX windows
             // Live FX, pre-fader — same FXUnits the export bake runs. frame_idx
             // is the integer master frame, so contiguous playback never trips the
@@ -435,6 +419,10 @@ LoudnessSnapshot audio_master_meter() { return g_master_meter.snapshot(); }
 
 static void data_callback(ma_device*, void* pOutput, const void*, ma_uint32 frameCount) {
     float* out = (float*)pOutput;
+    if (g_perf_owns.load(std::memory_order_relaxed)) {
+        memset(out, 0, (size_t)frameCount * 2 * sizeof(float));
+        return;
+    }
     mix_master(out, frameCount);
     apply_fade_in(out, frameCount);
     if (g_transport.load(std::memory_order_relaxed))
@@ -568,97 +556,128 @@ static void duplex_callback(ma_device*, void* pOutput, const void* pInput, ma_ui
     perf_output_block((float*)pOutput, frameCount);
 }
 
-// ── Device init/shutdown ──────────────────────────────────────────────────────
+// ── Output device ─────────────────────────────────────────────────────────────
+// Opening, starting, stopping and closing a device take long when the sound
+// server is missing, and may never return when it is stuck. One thread does all
+// of it and owns the device; everyone else says what they want and carries on.
 
-static void init_device() {
+namespace {
+struct Output {
+    std::mutex              m;
+    std::condition_variable changed;
+    uint64_t asks  = 0;       // raised to open the device, or to look for one again
+    bool     run   = false;
+    bool     quit  = false;
+    bool     alive = false;   // the thread exists
+};
+}
+// Never freed: the thread may outlive static destruction.
+static Output& g_out = *new Output;
+static ma_device           g_device;               // output thread only
+static std::atomic<bool>   g_out_running{false};
+static std::atomic<float>  g_out_latency{0.f};
+static std::atomic<double> g_out_asked{0.0};       // when playback last asked for sound
+
+static void device_notification(const ma_device_notification* n) {
+    if (n->type == ma_device_notification_type_started) g_out_running.store(true);
+    if (n->type == ma_device_notification_type_stopped) g_out_running.store(false);
+}
+
+static bool open_device() {
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
-    cfg.playback.format   = ma_format_f32;
-    cfg.playback.channels = 2;
-    cfg.sampleRate        = 44100;
-    cfg.dataCallback      = data_callback;
-    if (ma_device_init(nullptr, &cfg, &g_device) == MA_SUCCESS) {
-        g_device_cfg  = cfg;
-        g_device_init = true;
+    cfg.playback.format      = ma_format_f32;
+    cfg.playback.channels    = 2;
+    cfg.sampleRate           = 44100;
+    cfg.dataCallback         = data_callback;
+    cfg.notificationCallback = device_notification;
+    if (ma_device_init(nullptr, &cfg, &g_device) != MA_SUCCESS) return false;
+    const ma_uint32 rate = g_device.playback.internalSampleRate;
+    g_out_latency.store(rate ? (float)g_device.playback.internalPeriodSizeInFrames / (float)rate : 0.f);
+    return true;
+}
+
+static void output_main() {
+    uint64_t seen = 0;
+    bool open = false, running = false;
+    auto close_device = [&] {
+        ma_device_stop(&g_device);
+        ma_device_uninit(&g_device);
+        g_out_running.store(false);
+        open = running = false;
+    };
+    for (;;) {
+        bool run, asked;
+        {
+            std::unique_lock<std::mutex> lk(g_out.m);
+            g_out.changed.wait(lk, [&] { return g_out.quit || g_out.asks != seen || (open && g_out.run != running); });
+            if (g_out.quit) break;
+            asked = g_out.asks != seen;
+            seen  = g_out.asks;
+            run   = g_out.run;
+        }
+        // Playing again after the device went away, or while there is none and
+        // miniaudio only pretends: look for a real one.
+        if (asked && open && run &&
+            ((running && !ma_device_is_started(&g_device)) || g_device.pContext->backend == ma_backend_null))
+            close_device();
+        if (asked && !open) open = open_device();
+        if (!open || run == running) continue;
+        if (run) {
+            g_fade_pos.store(0, std::memory_order_relaxed);
+            if (ma_device_start(&g_device) == MA_SUCCESS) running = true;
+            else close_device();
+        } else {
+            ma_device_stop(&g_device);
+            running = false;
+        }
     }
+    if (open) close_device();
+    std::lock_guard<std::mutex> lk(g_out.m);
+    g_out.alive = false;
+    g_out.changed.notify_all();
+}
+
+static void output_want(bool run, bool ask) {
+    std::lock_guard<std::mutex> lk(g_out.m);
+    if (g_out.quit) return;
+    if (!g_out.alive && ask) {
+        g_out.alive = true;
+        std::thread(output_main).detach();
+    }
+    g_out.run = run;
+    if (ask) ++g_out.asks;
+    g_out.changed.notify_all();
 }
 
 void audio_init() {
-    if (!g_device_init) init_device();
+    std::lock_guard<std::mutex> lk(g_out.m);
+    if (g_out.alive) return;
+    g_out.alive = true;
+    ++g_out.asks;
+    std::thread(output_main).detach();
+}
+
+void audio_reset() {
+    g_transport.store(false, std::memory_order_relaxed);  // so capture_stop won't restart playback
+    output_want(false, false);
+    audio_capture_stop();
+    audio_clear_loop();
+    g_read_pos.store(0, std::memory_order_relaxed);
 }
 
 void audio_shutdown() {
-    g_transport.store(false, std::memory_order_relaxed);  // so capture_stop won't restart playback
-    if (g_device_init) {
-        ma_device_stop(&g_device);
-        ma_device_uninit(&g_device);
-        g_device_init = false;
-    }
-    audio_capture_stop();
-    audio_clear_loop();
-    g_samples.clear();
-    g_read_pos.store(0, std::memory_order_relaxed);
-    g_duration = 0.f;
+    audio_reset();
+    // A stuck sound server must not keep the app from closing.
+    std::unique_lock<std::mutex> lk(g_out.m);
+    g_out.quit = true;
+    g_out.changed.notify_all();
+    if (g_out.changed.wait_for(lk, std::chrono::milliseconds(500), [] { return !g_out.alive; }))
+        g_out.quit = false;   // audio_init() may start over
 }
 
-// ── Main audio load ───────────────────────────────────────────────────────────
-
-bool audio_loading() { return g_loading.load(); }
-
-bool audio_load(const std::string& path) {
-    audio_shutdown();
-    g_loading.store(true);
-
-    // Probe container duration synchronously (fast — header only).
-#if PMS_HAS_FFMPEG
-    {
-        AVFormatContext* fc = nullptr;
-        if (avformat_open_input(&fc, path.c_str(), nullptr, nullptr) == 0) {
-            if (fc->duration != AV_NOPTS_VALUE)
-                g_duration = (float)fc->duration / (float)AV_TIME_BASE;
-            avformat_close_input(&fc);
-        }
-    }
-#endif
-
-    std::thread([path]() {
-        static const char* TMP = "/tmp/pms_audio_decode.raw";
-        const char* args[] = {
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-y", "-i", path.c_str(),
-            "-vn", "-ar", "44100", "-ac", "2", "-f", "f32le", TMP,
-            nullptr
-        };
-        pid_t pid = fork();
-        if (pid == 0) {
-            int dn = open("/dev/null", O_WRONLY);
-            if (dn >= 0) { dup2(dn, STDOUT_FILENO); dup2(dn, STDERR_FILENO); close(dn); }
-            execvp("ffmpeg", const_cast<char**>(args));
-            _exit(127);
-        }
-        if (pid < 0) { g_loading.store(false); return; }
-        int wstat = 0;
-        waitpid(pid, &wstat, 0);
-        if (!WIFEXITED(wstat) || WEXITSTATUS(wstat) != 0) {
-            g_loading.store(false); return;
-        }
-        FILE* f = fopen(TMP, "rb");
-        if (!f) { g_loading.store(false); return; }
-        fseek(f, 0, SEEK_END);
-        long sz = ftell(f); rewind(f);
-        if (sz > 0) {
-            g_samples.resize((size_t)sz / sizeof(float));
-            fread(g_samples.data(), sizeof(float), g_samples.size(), f);
-        }
-        fclose(f);
-        g_duration = (float)g_samples.size() / 2.f / 44100.f;
-        g_read_pos.store(0, std::memory_order_relaxed);
-
-        if (!g_device_init) init_device();
-
-        g_loading.store(false);
-    }).detach();
-
-    return true;
+AudioClock audio_clock() {
+    if (g_cap_init || g_out_running.load()) return AudioClock::Running;
+    return mono_now() - g_out_asked.load() < 0.5 ? AudioClock::Starting : AudioClock::None;
 }
 
 void audio_play() {
@@ -673,10 +692,8 @@ void audio_play() {
         }
         return;
     }
-    if (g_device_init && !ma_device_is_started(&g_device)) {
-        g_fade_pos.store(0, std::memory_order_relaxed);
-        ma_device_start(&g_device);
-    }
+    g_out_asked.store(mono_now());
+    output_want(true, true);
 }
 
 void audio_pause() {
@@ -684,25 +701,16 @@ void audio_pause() {
     // Perf mode keeps the duplex device alive — the mic stays audible while
     // the timeline is paused (mix_master idles on !transport).
     if (g_cap_init) return;
-    if (g_device_init) ma_device_stop(&g_device);
+    output_want(false, false);
 }
 void audio_set_volume(float v) { g_volume = (v < 0.f) ? 0.f : (v > 4.f) ? 4.f : v; }
 
 void audio_seek(float seconds) {
-    if (g_loading.load()) return;
     if (seconds < 0.f) seconds = 0.f;
-    // g_read_pos is the master TIMELINE clock — clips mix at their own positions
-    // (g_samples isn't the mix; it's just the loaded master-audio buffer), and the
-    // timeline can extend PAST that buffer when a video/lyric clip sits later than
-    // the master audio's length. Do NOT clamp the seek to g_samples.size(); the
-    // timeline end is enforced upstream (last_playable_time / end-of-project
-    // auto-stop). Clamping here pinned playback at the master audio's length, so
-    // pressing play past that point snapped the playhead back to it.
+    // The end of the timeline is enforced upstream (last_playable_time and the
+    // end-of-project stop), not here.
     g_read_pos.store((size_t)(seconds * 44100.f) * 2, std::memory_order_relaxed);
 }
-
-float audio_duration()   { return g_duration; }
-bool  audio_is_playing() { return g_device_init && ma_device_is_started(&g_device); }
 
 float audio_position() {
     return (float)(g_read_pos.load(std::memory_order_relaxed) / 2) / 44100.f;
@@ -713,11 +721,9 @@ float audio_latency() {
     if (g_cap_init && g_perf_pw) return audio_pw_period_s();
 #endif
     // Whichever device currently owns the output.
-    const ma_device* dev = g_cap_init && g_duplex_init ? &g_duplex
-                         : g_device_init               ? &g_device : nullptr;
-    if (!dev) return 0.f;
-    ma_uint32 period = dev->playback.internalPeriodSizeInFrames;
-    ma_uint32 rate   = dev->playback.internalSampleRate;
+    if (!g_cap_init || !g_duplex_init) return g_out_latency.load();
+    ma_uint32 period = g_duplex.playback.internalPeriodSizeInFrames;
+    ma_uint32 rate   = g_duplex.playback.internalSampleRate;
     if (rate == 0) return 0.f;
     return (float)period / (float)rate;
 }
@@ -824,6 +830,7 @@ bool audio_capture_start() {
     g_xruns.store(0, std::memory_order_relaxed);
     g_last_cb_time = 0.0;
     g_fade_pos.store(0, std::memory_order_relaxed);
+    g_perf_owns.store(true);
 
 #ifdef HAVE_PIPEWIRE
     // Native PipeWire stream pair first — it gets the real 128-frame quantum
@@ -833,8 +840,7 @@ bool audio_capture_start() {
         if (g_cap_sel >= 0 && g_cap_sel < (int)g_cap_dev_ids.size())
             target = g_cap_dev_ids[(size_t)g_cap_sel].pulse;  // pulse name == pw node name
         if (audio_pw_start(perf_input_block, perf_output_block, target)) {
-            if (g_device_init && ma_device_is_started(&g_device))
-                ma_device_stop(&g_device);
+            output_want(false, false);
             g_perf_pw  = true;
             g_cap_init = true;
             return true;
@@ -858,19 +864,19 @@ bool audio_capture_start() {
         // Some routes refuse small periods — retry at the backend default
         // before giving up (still beats the old two-device path).
         cfg.periodSizeInFrames = 0;
-        if (ma_device_init(ctx, &cfg, &g_duplex) != MA_SUCCESS) return false;
+        if (ma_device_init(ctx, &cfg, &g_duplex) != MA_SUCCESS) { g_perf_owns.store(false); return false; }
     }
     g_duplex_init = true;
 
     if (ma_device_start(&g_duplex) != MA_SUCCESS) {
         ma_device_uninit(&g_duplex);
         g_duplex_init = false;
+        g_perf_owns.store(false);
         return false;
     }
     // Output handoff: the duplex device owns the mix now. g_read_pos is
     // shared, so playback continues from the same master-clock position.
-    if (g_device_init && ma_device_is_started(&g_device))
-        ma_device_stop(&g_device);
+    output_want(false, false);
     g_cap_init = true;
     return true;
 }
@@ -890,13 +896,11 @@ void audio_capture_stop() {
         g_duplex_init = false;
     }
     g_cap_init = false;
+    g_perf_owns.store(false);
     // Hand the output back to the normal device if the transport is rolling.
     if (g_transport.load(std::memory_order_relaxed)) {
-        if (!g_device_init) init_device();
-        if (g_device_init && !ma_device_is_started(&g_device)) {
-            g_fade_pos.store(0, std::memory_order_relaxed);
-            ma_device_start(&g_device);
-        }
+        g_out_asked.store(mono_now());
+        output_want(true, true);
     }
 }
 
@@ -1082,59 +1086,82 @@ bool audio_probe(const std::string& path, AudioMeta& meta) {
 
 // ── Clip-based audio ──────────────────────────────────────────────────────────
 
+bool audio_loading() { return g_decoding.load() > 0; }
+
+// Decodes the audio of `path` into a file without a name in the media cache and
+// maps it: the kernel holds the parts being played and drops the rest, where an
+// hour of audio is 1.3 GB. Not in /tmp, which is often memory itself.
+static std::shared_ptr<const AudioPcm> decode_source(const std::string& path, const std::atomic<bool>& cancel) {
+    std::string name = media_cache_dir() + "/pcm-XXXXXX";
+    const int fd = mkostemp(name.data(), O_CLOEXEC);
+    if (fd < 0) { perror("[audio] cache file"); return nullptr; }
+    unlink(name.c_str());
+
+    const char* args[] = {
+        "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path.c_str(),
+        "-vn", "-ar", "44100", "-ac", "2", "-f", "f32le", "pipe:1", nullptr
+    };
+    const pid_t pid = fork();
+    if (pid == 0) {
+        const int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) dup2(dn, STDERR_FILENO);
+        dup2(fd, STDOUT_FILENO);
+        execvp("ffmpeg", const_cast<char**>(args));
+        _exit(127);
+    }
+    int st = -1;
+    if (pid > 0)
+        while (waitpid(pid, &st, WNOHANG) == 0) {
+            if (cancel.load() || g_shutdown.load()) kill(pid, SIGKILL);
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    struct stat info{};
+    std::shared_ptr<AudioPcm> pcm;
+    if (pid > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0 && fstat(fd, &info) == 0 && info.st_size >= (off_t)(2 * sizeof(float))) {
+        void* map = mmap(nullptr, (size_t)info.st_size, PROT_READ, MAP_SHARED, fd, 0);
+        if (map != MAP_FAILED) {
+            pcm = std::make_shared<AudioPcm>();
+            pcm->data = static_cast<const float*>(map);
+            pcm->size = (size_t)info.st_size / sizeof(float);
+        }
+    }
+    close(fd);
+    return pcm;
+}
+
 void audio_source_ensure(const std::string& path) {
     if (path.empty()) return;
+    auto cancel = std::make_shared<std::atomic<bool>>(false);
     {
         std::lock_guard<std::mutex> lk(g_clip_mutex);
         for (auto& b : g_src_bufs)
             if (b.path == path) return;
-        g_src_bufs.push_back({path, {}, false});
+        g_src_bufs.push_back({path, {}, cancel});
     }
-    std::thread([path]() {
-        // Path- and process-derived temp file: concurrent loads (and other
-        // running instances) never share one.
-        std::string tmp = "/tmp/pms_ca_" +
-                          std::to_string(std::hash<std::string>{}(path)) + "_" +
-                          std::to_string((long)getpid()) + ".raw";
-        const char* args[] = {
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-y", "-i", path.c_str(),
-            "-vn", "-ar", "44100", "-ac", "2", "-f", "f32le", tmp.c_str(),
-            nullptr
-        };
-        pid_t pid = fork();
-        if (pid == 0) {
-            int dn = open("/dev/null", O_WRONLY);
-            if (dn >= 0) { dup2(dn, STDOUT_FILENO); dup2(dn, STDERR_FILENO); close(dn); }
-            execvp("ffmpeg", const_cast<char**>(args));
-            _exit(127);
+    g_decoding.fetch_add(1);
+    std::thread([path, cancel]() {
+        auto pcm = decode_source(path, *cancel);
+        {
+            std::lock_guard<std::mutex> lk(g_clip_mutex);
+            for (auto& b : g_src_bufs)
+                if (b.cancel == cancel) { b.samples = std::move(pcm); break; }
         }
-        if (pid < 0) return;
-        int st = 0; waitpid(pid, &st, 0);
-        if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) { unlink(tmp.c_str()); return; }
-
-        FILE* f = fopen(tmp.c_str(), "rb");
-        if (!f) return;
-        fseek(f, 0, SEEK_END);
-        long sz = ftell(f); rewind(f);
-        auto buf = std::make_shared<std::vector<float>>();
-        if (sz > 0) {
-            buf->resize((size_t)sz / sizeof(float));
-            fread(buf->data(), sizeof(float), buf->size(), f);
-        }
-        fclose(f);
-        // The decode is held in memory from here on; /tmp is often tmpfs.
-        unlink(tmp.c_str());
-
-        std::lock_guard<std::mutex> lk(g_clip_mutex);
-        for (auto& b : g_src_bufs) {
-            if (b.path == path) {
-                b.samples = std::move(buf);
-                b.ready   = true;
-                break;
-            }
-        }
+        g_decoding.fetch_sub(1);
     }).detach();
+}
+
+// Asks the kernel for what is about to play, so that the audio callback does
+// not wait for the disk after a long pause or a seek.
+static void read_ahead(const ClipInfo& c) {
+    const double t = (double)(g_read_pos.load(std::memory_order_relaxed) / 2) / 44100.0;
+    if (!c.buf || t < c.tl_start - 2.0 || t >= c.tl_end) return;
+    static const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+    const double src  = std::max(0.0, c.in_point + (t - c.tl_start) * c.speed);
+    const size_t size = c.buf->size * sizeof(float);
+    const size_t from = (size_t)(src * 44100.0) * 2 * sizeof(float) / page * page;
+    if (from >= size) return;
+    const size_t two_seconds = (size_t)(2.0 * 44100.0 * std::max(1.f, c.speed)) * 2 * sizeof(float);
+    madvise((char*)c.buf->data + from, std::min(two_seconds, size - from), MADV_WILLNEED);
 }
 
 // Build ClipInfos for one snapshot half. Caller holds g_clip_mutex (for
@@ -1153,8 +1180,9 @@ static void clips_fill(std::vector<ClipInfo>& out, const std::vector<AudioClipDe
         ci.fade_in  = d.fade_in;  ci.fade_out = d.fade_out;
         ci.vol_keys = d.vol_keys; ci.pan_keys = d.pan_keys;
         for (auto& b : g_src_bufs) {
-            if (b.path == d.path && b.ready) { ci.buf = b.samples; break; }
+            if (b.path == d.path) { ci.buf = b.samples; break; }
         }
+        read_ahead(ci);
 
         // Live FX (DAW-style): one stateful chain per clip, rebuilt when the
         // effective segment set changes. Voice convert stays on its offline
@@ -1241,29 +1269,17 @@ void video_audio_clips_update(const std::vector<AudioClipDesc>& descs) {
     snapshot_publish(std::move(filled), true);
 }
 
-bool audio_source_cached(const std::string& path, std::vector<float>& out) {
+std::shared_ptr<const AudioPcm> audio_source_pcm(const std::string& path) {
     std::lock_guard<std::mutex> lk(g_clip_mutex);
-    for (auto& b : g_src_bufs) {
-        if (b.path == path && b.ready && b.samples && !b.samples->empty()) {
-            out = *b.samples;
-            return true;
-        }
-    }
-    return false;
-}
-
-bool audio_fx_cached(const std::string& path, uint64_t fx_hash, std::vector<float>& out) {
-    std::lock_guard<std::mutex> lk(g_fx_mutex);
-    auto it = g_fx_cache.find(std::make_pair(path, fx_hash));
-    if (it == g_fx_cache.end()) return false;
-    if (!it->second->ready.load(std::memory_order_acquire)) return false;
-    out = it->second->samples;
-    return true;
+    for (auto& b : g_src_bufs)
+        if (b.path == path) return b.samples;
+    return nullptr;
 }
 
 void audio_clips_clear() {
     {
         std::lock_guard<std::mutex> lk(g_clip_mutex);
+        for (auto& b : g_src_bufs) b.cancel->store(true);
         g_src_bufs.clear();
         // Snapshot is replaced below, so the audio thread can't be handed a
         // dying chain after this point; the grace list covers in-flight blocks.
@@ -1271,12 +1287,6 @@ void audio_clips_clear() {
             if (slot.chain) g_chain_retire.push_back({slot.chain, mono_now()});
         g_chain_reg.clear();
     }
-    {
-        std::lock_guard<std::mutex> lk(g_snap_mutex);
-        g_snap = std::make_shared<ClipSnapshot>();
-    }
-    std::lock_guard<std::mutex> lk2(g_fx_mutex);
-    // Bump generation on all in-flight jobs so they self-cancel, then evict.
-    for (auto& [k, fb] : g_fx_cache) fb->gen.fetch_add(1);
-    g_fx_cache.clear();
+    std::lock_guard<std::mutex> lk(g_snap_mutex);
+    g_snap = std::make_shared<ClipSnapshot>();
 }

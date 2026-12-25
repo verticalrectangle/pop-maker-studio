@@ -109,7 +109,7 @@ bool open_project_path(AppState& state, const std::string& path) {
     bool mr = state.models_ready, ms = state.models_skipped;
     transcribe_cancel(); history_clear();
     lap("transcribe/history");
-    audio_shutdown(); audio_clips_clear(); video_close();
+    audio_reset(); audio_clips_clear(); video_close();
     lap("audio/video teardown");
     state = std::move(loaded);
     state.models_ready = mr; state.models_skipped = ms;
@@ -117,9 +117,6 @@ bool open_project_path(AppState& state, const std::string& path) {
     state.splash_timer = 0.f;
     state.in_studio    = true;
     audio_init();
-    lap("audio_init");
-    if (!state.audio_path.empty()) audio_load(state.audio_path.c_str());
-    lap("audio_load kick");
     // Slots open incrementally in the studio frame (progress bar) — opening
     // them here synchronously froze the app for seconds on media-heavy projects.
     queue_video_slot_opens(state);

@@ -115,7 +115,7 @@ std::string render_platform_check(const AppState& state) {
 #include <fcntl.h>
 #include <cstdarg>
 
-#include "audio.h"             // audio_source_cached / audio_fx_cached (FX bake)
+#include "audio.h"             // audio_source_pcm (FX bake)
 #include "engine_seams.h"
 
 namespace fs = std::filesystem;
@@ -132,9 +132,7 @@ static std::string        g_font_path;
 // PCM in memory; ffmpeg knows nothing about that. For export parity, a clip
 // with an effective FX chain gets its source pre-rendered to a processed WAV
 // that substitutes the ffmpeg input. Full-source bake, so ss/to/itsoffset
-// math is untouched. Reuses the preview's caches when warm (the usual case —
-// hearing the FX in preview is what computed them); cold paths decode and
-// process synchronously at export start.
+// math is untouched. Uses the preview's decoded source when there is one.
 
 static bool write_wav_f32(const std::string& path, const float* smp, size_t n) {
     FILE* f = fopen(path.c_str(), "wb");
@@ -201,13 +199,10 @@ static std::string bake_audio_fx_wav(const std::string& src,
     if (fs::exists(out_path)) return out_path;
 
     std::vector<float> pcm;
-    if (!audio_fx_cached(src, fxh, pcm)) {           // preview already processed?
-        if (!audio_source_cached(src, pcm) &&        // raw PCM cached?
-            !decode_to_pcm(src, pcm))                // cold: decode now
-            return "";
-        pcm = process_audio_fx_segments(pcm, segs, 44100.f);
-        if (pcm.empty()) return "";
-    }
+    if (auto have = audio_source_pcm(src)) pcm.assign(have->data, have->data + have->size);
+    else if (!decode_to_pcm(src, pcm)) return "";
+    pcm = process_audio_fx_segments(std::move(pcm), segs, 44100.f);
+    if (pcm.empty()) return "";
     if (!write_wav_f32(out_path, pcm.data(), pcm.size())) return "";
     return out_path;
 }
