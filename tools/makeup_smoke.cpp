@@ -260,7 +260,7 @@ static void test_masks() {
 }
 
 // ── Renderer ─────────────────────────────────────────────────────────────────
-constexpr int W = 720, H = 960;
+constexpr int W = 1080, H = 1440;     // the phone's picture
 using Pixels = std::vector<uint8_t>;
 
 static ARKitFace3D head(float yaw_deg, bool blink) {
@@ -495,8 +495,8 @@ static Box bounds(const ARKitFace3D& f, float y0, float y1, float xmax, int pad)
         if (c[1] < y0 || c[1] > y1 || std::fabs(c[0]) > xmax) continue;
         const float* v = f.verts[i];
         const float* m = f.model;
-        const float x = m[0] * v[0] + m[8] * v[2], z = m[2] * v[0] + m[10] * v[2] + m[14];
-        const int px = (int)((f.proj[0] * x / -z * 0.5f + 0.5f) * W), py = (int)((0.5f - f.proj[5] * v[1] / -z * 0.5f) * H);
+        const float x = m[0] * v[0] + m[8] * v[2] + m[12], y = v[1] + m[13], z = m[2] * v[0] + m[10] * v[2] + m[14];
+        const int px = (int)((f.proj[0] * x / -z * 0.5f + 0.5f) * W), py = (int)((0.5f - f.proj[5] * y / -z * 0.5f) * H);
         b.x0 = std::min(b.x0, px - pad); b.x1 = std::max(b.x1, px + pad);
         b.y0 = std::min(b.y0, py - pad); b.y1 = std::max(b.y1, py + pad);
     }
@@ -559,7 +559,7 @@ static void test_renderer() {
         for (float yaw : {0.f, 25.f, -35.f}) {
             const ARKitFace3D f = head(yaw, false);
             const Pixels p = draw(f, l.id);
-            const Box face = bounds(f, -100.f, 100.f, 100.f, 14);   // far lashes pass the silhouette
+            const Box face = bounds(f, -100.f, 100.f, 100.f, W / 50);   // far lashes pass the silhouette
             const int stray = differ(p, skin, face, true, 0);
             expect(stray == 0, l.name + ": pigment outside the face at yaw " + std::to_string((int)yaw) + ", " +
                                std::to_string(stray) + " px");
@@ -582,6 +582,58 @@ static void test_renderer() {
     opt.amount = 0.f;
     expect(differ(draw(open, "egirl"), skin, everything, false, 1) == 0, "amount 0 changes the picture");
     opt.amount = 1.f;
+
+    // Live: the wearer's mean colors settle over time and never step.
+    opt.still = false;
+    auto show = [&](float light) {
+        Pixels lit = skin;
+        for (size_t i = 0; i < lit.size(); ++i) if (i % 4 != 3) lit[i] = (uint8_t)((float)lit[i] * light);
+        glBindTexture(GL_TEXTURE_2D, tex[0]);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, lit.data());
+    };
+    auto cheek = [&](const ARKitFace3D& f, const Pixels& p) {
+        const Box b = bounds(f, -24.f, 0.f, 32.f, 0);
+        std::array<double, 3> sum{};
+        for (int y = b.y0; y < b.y1; ++y)
+            for (int x = b.x0; x < b.x0 + 30; ++x)
+                for (size_t c = 0; c < 3; ++c) sum[c] += p[((size_t)y * W + (size_t)x) * 4 + c];
+        for (double& v : sum) v /= 30.0 * (b.y1 - b.y0);
+        return sum;
+    };
+    auto apart = [](const std::array<double, 3>& a, const std::array<double, 3>& b) {
+        return std::max({std::fabs(a[0] - b[0]), std::fabs(a[1] - b[1]), std::fabs(a[2] - b[2])});
+    };
+    std::array<double, 3> last{};
+    opt.solo = "base";
+    for (int i = 0; i < 160; ++i) {                     // a head at arm's length drifting across the picture
+        ARKitFace3D f = open;
+        f.model[12] = (float)(i - 80) * 6e-4f;
+        f.model[13] = (float)(i - 80) * 4e-4f;
+        f.model[14] = -0.6f;
+        opt.time_s = 10.0 + i / 30.0;
+        const auto now = cheek(f, draw(f, "goth"));
+        if (i) expect(apart(now, last) < 0.6, "makeup changes color while the skin does not, frame " + std::to_string(i) + ": " + std::to_string(apart(now, last)));
+        last = now;
+    }
+    opt.solo.clear();
+    expect(draw(open, "goth") == draw(open, "goth"), "the same frame drawn twice differs");
+    opt.still = true;
+    show(0.8f);
+    const auto dim = cheek(open, draw(open, "goth"));
+    show(1.f);
+    opt.still = false;
+    auto live = [&](double t) { opt.time_s = t; return cheek(open, draw(open, "goth")); };
+    live(20.0);
+    show(0.8f);
+    live(20.03);
+    for (int i = 0; i < 60; ++i) last = live(20.07 + i / 30.0);
+    expect(apart(last, dim) < 1.0, "makeup does not settle in new light: " + std::to_string(apart(last, dim)));
+    show(1.f);
+    live(30.0);
+    show(0.8f);
+    expect(apart(live(31.0), dim) < 0.1, "a face that came back wears the old light");
+    show(1.f);
+    opt.still = true;
 
     const char* status = "";
     expect(!makeup::gl_render(tex[0], tex[1], W, H, open, "nope", opt, &status) && !std::strcmp(status, "look_missing"),
