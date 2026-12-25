@@ -133,6 +133,7 @@ void project_go_home(AppState& state) {
         s.playing = false;
         audio_pause();
         s.in_studio = false;
+        recovery_clear();   // saved or let go on purpose
     });
 }
 

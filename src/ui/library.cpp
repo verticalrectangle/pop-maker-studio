@@ -465,7 +465,7 @@ static void text_panel(AppState& s) {
     extern ImFont* g_font_black;
     if (type_card("title", "Add text", g_font_black, 26.f, 84.f, "TEXT_STYLE", (int)AnimStyle::None, "Text")) library_add_text(s);
     gap(space::xs);
-    text_wrapped(Text::Caption, "Fonts, colors and animations are under Style once the text is selected.", color::text_3);
+    text_wrapped(Text::Caption, "Select the text to change its words, position, color and effects.", color::text_3);
 }
 static void lyrics_panel(AppState& s) {
     if (type_card("lyric", "Add a lyric line", fonts.semibold, 20.f, 64.f, "LYRIC_BRICK", 0, "Lyric line")) library_add_lyric(s);

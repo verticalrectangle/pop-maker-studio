@@ -247,7 +247,7 @@ void pexels_search(PexelsKind kind, const std::string& query,
                    const PexelsFilters& f, int page, PexelsSearch& s) {
     std::string key = pexels_key();
     if (key.empty()) {
-        s.error = "No Pexels API key — add one in File → Settings";
+        s.error = "No Pexels key. Add one in Settings, under Stock media.";
         s.status.store(PexelsSearch::Status::Error, std::memory_order_release);
         return;
     }

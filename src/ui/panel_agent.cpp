@@ -203,7 +203,7 @@ static void draw_row_wrapped(int row, const std::string& d, ImU32 col) {
                 float x0 = pos.x + ImGui::CalcTextSize(p, base + a).x;
                 float x1 = pos.x + ImGui::CalcTextSize(p, base + b).x;
                 dl->AddRectFilled({x0, pos.y}, {x1, pos.y + line_h},
-                                  IM_COL32(0x3d, 0x59, 0xa1, 150));
+                                  kit::fade(kit::color::accent, 0.35f));
             }
         }
 
@@ -219,10 +219,8 @@ static void draw_row_wrapped(int row, const std::string& d, ImU32 col) {
 }
 
 void draw_agent_log(AppState& state, float panel_w, float panel_h) {
-    (void)state;
-
     ImGui::PushFont(kit::fonts.mono, 18.f);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0x16, 0x16, 0x20, 255));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, kit::color::floor);
     // Padding must be pushed before BeginChild to apply to this child.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16.f, 8.f});
     ImGui::BeginChild("##agent_log", {panel_w, panel_h},
@@ -236,12 +234,11 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
     bool mouse_in_detail = false;
 
     if (rows.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_3);
-        ImGui::TextUnformatted("");
-        ImGui::TextWrapped("  Agent ready. It edits this project with the same "
-                           "tools external agents use. Add your API key in "
-                           "File > Settings if you haven't.");
-        ImGui::PopStyleColor();
+        if (agent_key_present()) {
+            kit::empty_state(ico::chat_teardrop_text, "Ask for an edit", "The agent changes the open project for you. Every step can be undone.");
+        } else if (kit::empty_state(ico::chat_teardrop_text, "Connect the agent", "It edits the open project for you and needs an account with a model provider.", "Open settings")) {
+            state.show_settings_modal = true;
+        }
     }
 
     for (int i = 0; i < (int)rows.size(); ++i) {
@@ -254,7 +251,7 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
                 d = "> " + r.text;
                 break;
             case AgentRole::Assistant:
-                col = IM_COL32(0xc0, 0xca, 0xf5, 255);
+                col = kit::color::text;
                 d = r.text;
                 if (r.streaming) d += "\xe2\x96\x8d";  // ▍ caret
                 break;
@@ -280,7 +277,7 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
         ImGui::PushID(i);
         draw_row_wrapped(i, s_disp[(size_t)i], col);
         if (!r.detail.empty() && s_detail_row == i) {
-            ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(0x1e, 0x1e, 0x2c, 255));
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, kit::color::raised);
             ImGui::BeginChild("##detail", {panel_w - 24.f, 140.f},
                               ImGuiChildFlags_Borders);
             ImGui::PushStyleColor(ImGuiCol_Text, kit::color::accent);
@@ -342,7 +339,7 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
             ImGui::OpenPopup("##agent_log_ctx");
         if (kit::menu_begin("##agent_log_ctx")) {
-            ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0x1e, 0x1f, 0x2e, 245));
+            ImGui::PushStyleColor(ImGuiCol_PopupBg, kit::color::overlay);
             if (kit::menu_item(ico::copy, "Copy", "Ctrl+C", sel_has())) {
                 std::string t = sel_text();
                 if (!t.empty()) ImGui::SetClipboardText(t.c_str());
@@ -526,7 +523,7 @@ void draw_agent_input(AppState& state, float panel_w) {
         ImGui::OpenPopup("##agent_in_ctx");
     }
     if (kit::menu_begin("##agent_in_ctx")) {
-        ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0x1e, 0x1f, 0x2e, 245));
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, kit::color::overlay);
         const int len = (int)strlen(s_input);
         int a = std::clamp(s_ctx_sel0, 0, len);
         int b = std::clamp(s_ctx_sel1, 0, len);

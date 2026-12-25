@@ -307,8 +307,9 @@ Grid::Grid(float min_w, float gap, float avail) : gap_(gap) {
 }
 
 void Grid::next() {
-    if (i_ > 0 && i_ % cols_) ImGui::SameLine(x0_ + (float)(i_ % cols_) * (w_ + gap_));
-    else ImGui::SetCursorPosX(x0_);
+    if (i_ > 0 && i_ % cols_) ImGui::SameLine();
+    // Not SameLine(x): inside a group that offset counts from the group.
+    ImGui::SetCursorPosX(x0_ + (float)(i_ % cols_) * (w_ + gap_));
     ++i_;
 }
 

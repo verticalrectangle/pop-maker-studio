@@ -892,7 +892,7 @@ static void worker_turn() {
     std::string api_key = key_lookup();
     if (api_key.empty()) {
         row_add(AgentRole::Error,
-                "No API key. Add one in File \xe2\x86\x92 Settings.");
+                "No API key. Add one in Settings, under Agent.");
         s_running = false;
         return;
     }

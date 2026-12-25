@@ -45,7 +45,7 @@ void autosave_tick(AppState& state, float dt) {
     if (accum < INTERVAL) return;
     accum = 0.f;
 
-    if (!project_has_content(state)) return;
+    if (!project_has_content(state) || !project_dirty(state)) return;
     int pos = history_pos();
     if (pos == last_pos) return;         // nothing changed since the last write
 
