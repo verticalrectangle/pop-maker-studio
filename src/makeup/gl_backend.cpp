@@ -65,9 +65,10 @@ struct Program {
     }
 };
 
+struct Programs { Program tone, prep, blur, copy, face, liner, lash, lips; };
+
+// One RenderOptions::slot.
 struct Context {
-    bool ok = false;
-    Program tone, prep, blur, copy, face, liner, lash, lips;
     GLuint mesh_vao = 0, flat_vao = 0, empty_vao = 0;
     GLuint pos = 0, nrm = 0, fixed = 0, index = 0, flat = 0, frame_ubo = 0, pass_ubo = 0;
     GLuint fbo = 0, depth = 0;
@@ -78,7 +79,9 @@ struct Context {
     Regions regions;
     uint64_t baked = 0;          // revision the masks belong to
 };
-std::unique_ptr<Context> g;
+constexpr int kSlots = 3;
+std::unique_ptr<Programs> g_programs;
+std::unique_ptr<Context> g_slot[kSlots];
 bool g_failed = false;
 
 // Everything the passes touch, put back on scope exit: the caller is in the
@@ -189,19 +192,21 @@ void attribute(GLuint buffer, GLuint slot, int n, int stride, size_t offset) {
     glVertexAttribPointer(slot, n, GL_FLOAT, GL_FALSE, stride, (const void*)offset);
 }
 
-bool init(Context& c) {
-    bool ok = c.tone.build("tone", kShaderMeshVert, kShaderToneFrag, {"u_src"});
-    ok &= c.prep.build("prep", kShaderMeshVert, kShaderPrepFrag, {"u_src", "u_tone", "u_skin_map"});
-    ok &= c.blur.build("blur", kShaderScreenVert, kShaderBlurFrag, {"u_src"});
-    ok &= c.copy.build("copy", kShaderScreenVert, kShaderCopyFrag, {"u_src"});
-    ok &= c.face.build("face", kShaderMeshVert, kShaderFaceFrag,
+bool build(Programs& p) {
+    bool ok = p.tone.build("tone", kShaderMeshVert, kShaderToneFrag, {"u_src"});
+    ok &= p.prep.build("prep", kShaderMeshVert, kShaderPrepFrag, {"u_src", "u_tone", "u_skin_map"});
+    ok &= p.blur.build("blur", kShaderScreenVert, kShaderBlurFrag, {"u_src"});
+    ok &= p.copy.build("copy", kShaderScreenVert, kShaderCopyFrag, {"u_src"});
+    ok &= p.face.build("face", kShaderMeshVert, kShaderFaceFrag,
                        {"u_src", "u_prep", "u_blur", "u_wide", "u_tone", "u_aux",
                         "u_skin_map", "u_lid_map", "u_glow_map", "u_freckles"});
-    ok &= c.liner.build("liner", kShaderFlatVert, kShaderLinerFrag, {"u_blur", "u_wide", "u_tone"});
-    ok &= c.lash.build("lash", kShaderFlatVert, kShaderLashFrag, {});
-    ok &= c.lips.build("lips", kShaderFlatVert, kShaderLipsFrag, {"u_src", "u_wide", "u_tone", "u_aux"});
-    if (!ok) return false;
+    ok &= p.liner.build("liner", kShaderFlatVert, kShaderLinerFrag, {"u_blur", "u_wide", "u_tone"});
+    ok &= p.lash.build("lash", kShaderFlatVert, kShaderLashFrag, {});
+    ok &= p.lips.build("lips", kShaderFlatVert, kShaderLipsFrag, {"u_src", "u_wide", "u_tone", "u_aux"});
+    return ok;
+}
 
+void init(Context& c) {
     glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT, &c.ubo_align);
     glGenFramebuffers(1, &c.fbo);
     glGenRenderbuffers(1, &c.depth);
@@ -228,7 +233,6 @@ bool init(Context& c) {
         const bool one = a == Regions::kFreckles;
         c.masks[a] = make_tex(n, n, one ? GL_R8 : GL_RGBA8, one ? GL_RED : GL_RGBA, GL_UNSIGNED_BYTE, one);
     }
-    return true;
 }
 
 void resize(Context& c, int w, int h) {
@@ -289,11 +293,14 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     if (!snap) { say("look_missing"); return false; }
     if (g_failed) { say("gl_failed"); return false; }
     const StateGuard guard;
-    if (!g) {
-        g = std::make_unique<Context>();
-        if (!init(*g)) { g_failed = true; g.reset(); say("gl_failed"); return false; }
+    if (!g_programs) {
+        g_programs = std::make_unique<Programs>();
+        if (!build(*g_programs)) { g_failed = true; g_programs.reset(); say("gl_failed"); return false; }
     }
-    Context& c = *g;
+    const Programs& prog = *g_programs;
+    auto& held = g_slot[std::clamp(opt.slot, 0, kSlots - 1)];
+    if (!held) { held = std::make_unique<Context>(); init(*held); }
+    Context& c = *held;
     resize(c, w, h);
     arkit_eyes_note_used(face.t);
 
@@ -350,14 +357,14 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     // ── What the skin looks like ──
     target(c, {c.tone_t.id}, c.tone_t.w, c.tone_t.h, false);
     glClear(GL_COLOR_BUFFER_BIT);
-    use(c.tone, kTonePass);
+    use(prog.tone, kTonePass);
     bind_textures({src_tex});
     draw_mesh();
     mipmap(c.tone_t);
 
     target(c, {c.prep_t.id, c.aux_t.id}, c.prep_t.w, c.prep_t.h, false);
     glClear(GL_COLOR_BUFFER_BIT);
-    use(c.prep, kPrepPass);
+    use(prog.prep, kPrepPass);
     bind_textures({src_tex, c.tone_t.id, c.masks[Regions::kSkin].id});
     draw_mesh();
     mipmap(c.prep_t);
@@ -368,7 +375,7 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
         {c.prep_t, c.wide_tmp_t, kWideX}, {c.wide_tmp_t, c.wide_t, kWideY}};
     for (const auto& b : blurs) {
         target(c, {b.to.id}, b.to.w, b.to.h, false);
-        use(c.blur, b.pass);
+        use(prog.blur, b.pass);
         bind_textures({b.from.id});
         draw_screen();
     }
@@ -376,13 +383,13 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     // ── The face, then what is drawn over it ──
     target(c, {dst_tex}, w, h, true);
     glClear(GL_DEPTH_BUFFER_BIT);
-    use(c.copy, -1);
+    use(prog.copy, -1);
     bind_textures({src_tex});
     draw_screen();
 
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);                       // folded lids overlap themselves
-    use(c.face, -1);
+    use(prog.face, -1);
     bind_textures({src_tex, c.prep_t.id, c.blur_t.id, c.wide_t.id, c.tone_t.id, c.aux_t.id,
                    c.masks[Regions::kSkin].id, c.masks[Regions::kLids].id, c.masks[Regions::kGlow].id,
                    c.masks[Regions::kFreckles].id});
@@ -393,17 +400,17 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glBindVertexArray(c.flat_vao);
     auto draw_flat = [](FrameBuilder::Range r) { if (r.count) glDrawArrays(GL_TRIANGLES, r.first, r.count); };
-    use(c.liner, -1);
+    use(prog.liner, -1);
     bind_textures({c.blur_t.id, c.wide_t.id, c.tone_t.id});
     draw_flat(f.eyes);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);                     // a turned head hides the far lashes
     glDepthMask(GL_FALSE);
-    use(c.lash, -1);
+    use(prog.lash, -1);
     draw_flat(f.lashes);
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
-    use(c.lips, -1);
+    use(prog.lips, -1);
     bind_textures({src_tex, c.wide_t.id, c.tone_t.id, c.aux_t.id});
     draw_flat(f.lips);
 
@@ -415,16 +422,22 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
 
 void gl_shutdown() {
     g_failed = false;
-    if (!g) return;
-    Context& c = *g;
-    for (Program* p : {&c.tone, &c.prep, &c.blur, &c.copy, &c.face, &c.liner, &c.lash, &c.lips}) glDeleteProgram(p->id);
-    for (GLuint* b : {&c.pos, &c.nrm, &c.fixed, &c.index, &c.flat, &c.frame_ubo, &c.pass_ubo}) glDeleteBuffers(1, b);
-    for (GLuint* v : {&c.mesh_vao, &c.flat_vao, &c.empty_vao}) glDeleteVertexArrays(1, v);
-    for (Tex* t : {&c.tone_t, &c.prep_t, &c.aux_t, &c.tmp_t, &c.blur_t, &c.wide_tmp_t, &c.wide_t}) drop(*t);
-    for (Tex& t : c.masks) drop(t);
-    glDeleteFramebuffers(1, &c.fbo);
-    glDeleteRenderbuffers(1, &c.depth);
-    g.reset();
+    if (g_programs)
+        for (Program* p : {&g_programs->tone, &g_programs->prep, &g_programs->blur, &g_programs->copy,
+                           &g_programs->face, &g_programs->liner, &g_programs->lash, &g_programs->lips})
+            glDeleteProgram(p->id);
+    g_programs.reset();
+    for (auto& held : g_slot) {
+        if (!held) continue;
+        Context& c = *held;
+        for (GLuint* b : {&c.pos, &c.nrm, &c.fixed, &c.index, &c.flat, &c.frame_ubo, &c.pass_ubo}) glDeleteBuffers(1, b);
+        for (GLuint* v : {&c.mesh_vao, &c.flat_vao, &c.empty_vao}) glDeleteVertexArrays(1, v);
+        for (Tex* t : {&c.tone_t, &c.prep_t, &c.aux_t, &c.tmp_t, &c.blur_t, &c.wide_tmp_t, &c.wide_t}) drop(*t);
+        for (Tex& t : c.masks) drop(t);
+        glDeleteFramebuffers(1, &c.fbo);
+        glDeleteRenderbuffers(1, &c.depth);
+        held.reset();
+    }
 }
 
 }  // namespace makeup

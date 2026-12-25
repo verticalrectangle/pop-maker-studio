@@ -35,6 +35,8 @@
 #include "generated/fx_clip_set_dispatch.h"
 #include "generated/fx_type_list.h"
 #include "json.hpp"
+#include <fstream>
+#include <iterator>
 
 static const char* k_gen_fx_names[] = {
 #include "generated/fx_gen_names.h"
@@ -1342,6 +1344,9 @@ static int ipc_autocouple_fx(AppState& state, int ti, int ci) {
 // for agent-driven UI testing; everything runs on the main thread.
 struct InputStep { float x = 0, y = 0; bool has_pos = false; int btn = -1; float wheel = 0; int mouse = 0; };  // btn: 0 down, 1 up; mouse: 0 left, 1 right
 static std::deque<InputStep> g_input_steps;
+
+static MakeupStudioCommands g_makeup_studio;
+void ipc_set_makeup_studio(MakeupStudioCommands f) { g_makeup_studio = std::move(f); }
 
 void ipc_debug_input_tick() {
     if (g_input_steps.empty()) return;
@@ -3082,6 +3087,34 @@ static json dispatch(AppState& state, const std::string& method, const json& par
         const std::string id = params.value("id", "");
         if (!makeup::remove(id)) { err = "cannot delete " + id + ": only your own looks can be deleted"; return {}; }
         return json::object();
+    }
+    if (method == "makeup_import") {
+        std::string text = params.value("text", "");
+        const std::string path = params.value("path", "");
+        if (text.empty()) {
+            std::ifstream in(path, std::ios::binary);
+            if (!in) { err = path.empty() ? "path or text is required" : "cannot read " + path; return {}; }
+            text.assign(std::istreambuf_iterator<char>(in), {});
+        }
+        const std::string id = makeup::import_look(text, &err);
+        if (id.empty()) return {};
+        return json{{"id", id}};
+    }
+    if (method == "makeup_export") {
+        const std::string id = params.value("id", ""), path = params.value("path", "");
+        json look;
+        if (!makeup::get(id, look)) { err = "no look with id " + id; return {}; }
+        std::ofstream out(path, std::ios::trunc);
+        out << look.dump(2) << "\n";
+        out.close();
+        if (!out) { err = "cannot write " + path; return {}; }
+        return json{{"path", path}};
+    }
+    // The desktop studio around them: what is on screen, playback, the phone.
+    if (method == "makeup_studio" || method == "makeup_studio_set" || method == "makeup_studio_undo" ||
+        method == "makeup_studio_redo" || method == "makeup_studio_link" || method == "makeup_studio_snapshot") {
+        if (!g_makeup_studio) { err = "the makeup studio needs the desktop app"; return {}; }
+        return g_makeup_studio(method, params, err);
     }
 
     if (method == "face_debug") {           // tracker status for the record UI / tests

@@ -73,6 +73,7 @@ bool normalize(const json& doc, json& out, std::string* err);
 bool validate(const json& doc, std::string* err);
 Look resolve(const json& normalized);
 void keep_only(Look& look, const std::string& section);   // RenderOptions::solo
+void take_off(Look& look, const std::string& section);
 std::vector<std::string> swatches(const json& normalized);
 
 // ── Library (library.cpp) ────────────────────────────────────────────────────

@@ -35,12 +35,14 @@ static bool has(const std::string& s, const std::string& part) { return s.find(p
 static void test_documents() {
     std::set<std::string> paths;
     for (const auto& s : makeup::schema()) {
-        bool amount = false;
+        bool amount = false, toggle = false;
         for (const auto& p : s.params) {
             expect(paths.insert(p.path).second, std::string("duplicate setting ") + p.path);
             expect(p.def >= p.min && p.def <= p.max, std::string(p.path) + ": default out of range");
             amount |= std::string(p.path) == s.amount;
+            toggle |= std::string(p.path) == s.toggle && p.kind == makeup::ParamKind::Toggle && p.def == 1.f;
         }
+        expect(toggle, std::string(s.id) + ": no on/off switch");
         expect(amount, std::string(s.id) + ": amount is not one of its settings");
     }
 
@@ -69,6 +71,14 @@ static void test_documents() {
            v2["lips"]["finish"] == "gloss" && v2["liner"]["wing_mm"] == 7.0 && v2["lashes"]["length_mm"] == 9.0,
            "migration lost a value: " + v2.dump());
     expect(v2["blush"]["color"] == "#deb7ae", "a layer that matched its old reference skin must match the new one");
+
+    // A switched-off section is not worn, and keeps every value for later.
+    json off = v2;
+    off["lips"]["on"] = false;
+    makeup::normalize(off, off, nullptr);
+    const makeup::Look worn = makeup::resolve(v2), without = makeup::resolve(off);
+    expect(worn.lips.amount > 0.f && without.lips.amount == 0.f && without.liner.amount == worn.liner.amount, "section switch");
+    expect(off["lips"]["amount"] == 0.8 && makeup::swatches(off) != makeup::swatches(v2), "a switched-off section lost its values");
 }
 
 // ── Library, through the levers ──────────────────────────────────────────────
@@ -148,6 +158,32 @@ static void test_library(pms_engine* e) {
     expect(ok(e, "makeup_save", {{"id", "from-phone"}})["id"] == "from-phone", "synced look changed id");
     expect(ok(e, "makeup_get", {{"id", "from-phone"}})["look"]["modified"] == 1000, "synced look lost its time");
     error(e, "makeup_put", {{"id", "../evil"}, {"look", json::object()}});
+    // Look files from elsewhere: only looks, and never over an existing one.
+    const std::string shared = std::string(k_root) + "/shared.json";
+    ok(e, "makeup_export", {{"id", "egirl"}, {"path", shared}});
+    const std::string in1 = ok(e, "makeup_import", {{"path", shared}})["id"], in2 = ok(e, "makeup_import", {{"path", shared}})["id"];
+    expect(in1 != in2 && in1 != "egirl" && info(e, in1)["builtin"] == false && info(e, in1)["dirty"] == true, "import");
+    expect(ok(e, "makeup_get", {{"id", in1}})["look"]["lips"] == ok(e, "makeup_get", {{"id", "egirl"}})["look"]["lips"], "import changed the look");
+    json none;
+    expect(!makeup::saved(in1, none) && makeup::saved("egirl", none), "saved()");
+    for (const char* text : {"", "not json", "[1,2]", "{\"version\":2}", "{\"version\":2,\"name\":\"Song\",\"tracks\":[]}"})
+        expect(has(error(e, "makeup_import", {{"text", text}}), text[0] ? "not a makeup look" : "required"), std::string("imported ") + text);
+    expect(has(error(e, "makeup_import", {{"text", "{\"version\":3,\"lips\":{}}"}}), "newer version"), "future look imported");
+    error(e, "makeup_import", {{"text", std::string(300 << 10, ' ')}});
+    ok(e, "makeup_revert", {{"id", in1}});
+    ok(e, "makeup_revert", {{"id", in2}});
+    expect(info(e, in1).is_null(), "reverting a never-saved look must drop it");
+
+    // A held document renders and is not in the library.
+    std::string why;
+    expect(makeup::hold(":compare", {{"version", 2}, {"lips", {{"amount", 1.0}}}}, &why), why);
+    expect(!makeup::hold("compare", json::object(), &why) && !makeup::hold(":compare", {{"nope", 1}}, &why), "hold() must refuse");
+    expect(makeup::snapshot(":compare") && makeup::snapshot(":compare")->look.lips.amount == 1.f, "held look lost");
+    expect(info(e, ":compare").is_null(), "held look listed");
+
+    // The studio itself is not part of the engine.
+    expect(has(error(e, "makeup_studio", json::object()), "desktop app"), "makeup_studio without a studio");
+
     error(e, "makeup_delete", {{"id", "egirl"}});
     error(e, "makeup_rename", {{"id", "egirl"}, {"name", "Mine"}});
     ok(e, "makeup_delete", {{"id", "from-phone"}});
@@ -249,6 +285,48 @@ static ARKitFace3D head(float yaw_deg, bool blink) {
     std::memcpy(f.view, view, sizeof(view));
     std::memcpy(f.proj, proj, sizeof(proj));
     return f;
+}
+
+// ── On the picture ───────────────────────────────────────────────────────────
+static void test_picture() {
+    std::string err;
+    const ARKitFace3D f = head(6.f, false);
+    makeup::PictureBox face, eyes, lips;
+    expect(makeup::picture_box(f, "face", face) && makeup::picture_box(f, "eyes", eyes) && makeup::picture_box(f, "lips", lips), "boxes");
+    expect(eyes.y1 < lips.y0 && face.y0 < eyes.y0 && face.y1 > lips.y1 && face.x0 < lips.x0 && face.x1 > lips.x1, "boxes out of place");
+    expect(!makeup::picture_box(f, "ears", face) && !makeup::picture_box(ARKitFace3D{}, "face", face), "a box for nothing");
+
+    expect(makeup::put("grab", {{"version", 2}, {"blush", {{"amount", 0.5}}}, {"liner", {{"amount", 1.0}}}}, &err), err);
+    // Dragging puts the point where the pointer is, whatever the pose.
+    const struct { const char *section, *id; float dx, dy; } drags[] = {
+        {"blush", "blush.place", 9.f, -12.f}, {"blush", "blush.size", -8.f, -9.f}, {"liner", "liner.wing", 10.f, -6.f},
+        {"shadow", "shadow.crease", 0.f, -8.f}, {"contour", "contour.place", 0.f, 9.f}};
+    for (const auto& d : drags)
+        for (int side = 0; side < 2; ++side) {
+            auto grab = [&] {
+                for (const auto& h : makeup::handles(f, "grab", d.section)) if (!std::strcmp(h.id, d.id) && h.side == side) return h;
+                fail(std::string(d.id) + ": no handle");
+                return makeup::Handle{};
+            };
+            const makeup::Handle start = grab();
+            const float sx = side ? 1.f : -1.f, tx = start.x + sx * d.dx, ty = start.y + d.dy;
+            for (int i = 0; i < 8; ++i) {
+                const makeup::Handle h = grab();
+                expect(makeup::patch("grab", makeup::drag(h, "grab", tx - h.x, ty - h.y), &err), err);
+            }
+            const makeup::Handle end = grab();
+            // One-setting handles only follow along their own direction.
+            const float off = start.param[1] ? std::hypot(end.x - tx, end.y - ty) : std::fabs(end.y - ty);
+            expect(off < 2.f, std::string(d.id) + " stopped " + std::to_string(off) + " px away");
+        }
+    // The cheek that is turned away has nothing to grab.
+    const auto turned = makeup::handles(head(50.f, false), "grab", "blush");
+    expect(!turned.empty(), "the near cheek lost its handles");
+    for (const auto& h : turned) expect(h.side == turned[0].side, "handles on skin the camera cannot see");
+    for (int i = 0; i < 8; ++i)
+        for (const auto& h : makeup::handles(f, "grab", "blush"))
+            expect(makeup::patch("grab", makeup::drag(h, "grab", 900.f, 900.f), &err), "a drag left the allowed range: " + err);
+    makeup::revert("grab");
 }
 
 struct Box { int x0 = W, y0 = H, x1 = 0, y1 = 0; };
@@ -382,6 +460,7 @@ int main() {
     test_documents();
     test_library(e);
     test_masks();
+    test_picture();
     test_renderer();
     pms_destroy(e);
     fs::remove_all(k_root, ec);

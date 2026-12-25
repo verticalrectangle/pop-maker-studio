@@ -19,6 +19,14 @@ struct HeadTopology {
 };
 const HeadTopology& head_topology();
 
+// Where blush sits on the person's left cheek: a soft ellipse, axes a (outward)
+// and b in mm, turned by `angle` degrees toward the temple.
+struct BlushPatch { float x, y, a, b, angle, nose; };
+BlushPatch blush_patch(const Look& look);
+// The hollow under the left cheekbone that contour follows, ear to mouth corner.
+struct ContourLine { float x0, y0, x1, y1; };
+ContourLine contour_line(const Look& look);
+
 // ── Masks ────────────────────────────────────────────────────────────────────
 class Regions {
 public:

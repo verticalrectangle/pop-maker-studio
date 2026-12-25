@@ -6,6 +6,7 @@ target_sources(pms-engine PRIVATE
     src/makeup/library.cpp
     src/makeup/regions.cpp
     src/makeup/frame.cpp
+    src/makeup/picture.cpp
 )
 set(_makeup_gen ${CMAKE_BINARY_DIR}/makeup)
 file(MAKE_DIRECTORY ${_makeup_gen})
