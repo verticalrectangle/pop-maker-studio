@@ -29,6 +29,7 @@ struct Library {
     bool loaded = false;
     uint64_t counter = 0;
     std::map<std::string, Entry> looks;
+    std::map<std::string, Entry> held;     // hold(): ids start with ':'
 };
 Library& lib() {
     static Library l;
@@ -91,6 +92,11 @@ std::unique_lock<std::mutex> open_library() {
 Entry* find(const std::string& id) {
     auto it = lib().looks.find(id);
     return it == lib().looks.end() ? nullptr : &it->second;
+}
+Entry* find_any(const std::string& id) {
+    if (id.empty() || id[0] != ':') return find(id);
+    auto it = lib().held.find(id);
+    return it == lib().held.end() ? nullptr : &it->second;
 }
 
 void touch(Entry& e) {
@@ -266,9 +272,52 @@ uint64_t revision(const std::string& id) {
     return e ? e->revision : 0;
 }
 
+bool saved(const std::string& id, json& out) {
+    const auto lk = open_library();
+    const Entry* e = find(id);
+    if (!e || e->saved.is_null()) return false;
+    out = e->saved;
+    return true;
+}
+
+bool hold(const std::string& id, const json& doc, std::string* err) {
+    const auto lk = open_library();
+    if (id.size() < 2 || id[0] != ':') return fail(err, "a held look's id starts with ':'");
+    Entry next;
+    if (auto it = lib().held.find(id); it != lib().held.end()) next = it->second;
+    if (!set_live(next, doc, err)) return false;
+    lib().held[id] = std::move(next);
+    return true;
+}
+
+std::string import_look(const std::string& text, std::string* err) {
+    const auto lk = open_library();
+    constexpr size_t kMaxBytes = 256 << 10;
+    if (text.size() > kMaxBytes) { fail(err, "this file is too large to be a look"); return ""; }
+    const json raw = json::parse(text, nullptr, false);
+    const bool v1 = raw.is_object() && raw.contains("masks");
+    const bool sections = raw.is_object() && std::any_of(schema().begin(), schema().end(), [&](const SectionDesc& s) {
+        auto it = raw.find(s.id);
+        return it != raw.end() && it->is_object();
+    });
+    if (!sections && !v1) { fail(err, "this file is not a makeup look"); return ""; }
+    const json version = raw.value("version", json(1));
+    if (!version.is_number_integer() || version.get<int64_t>() > 2) {
+        fail(err, "this look was made with a newer version of the app");
+        return "";
+    }
+    Entry e;
+    if (!normalize(raw, e.live, err)) return "";
+    e.live.erase("modified");      // it becomes this library's own look
+    touch(e);
+    const std::string id = make_id(e.live.at("name").get<std::string>());
+    lib().looks[id] = std::move(e);
+    return id;
+}
+
 std::shared_ptr<const LookSnapshot> snapshot(const std::string& id) {
     const auto lk = open_library();
-    Entry* e = find(id);
+    Entry* e = find_any(id);
     if (!e) return nullptr;
     if (!e->snap) {
         auto s = std::make_shared<LookSnapshot>();

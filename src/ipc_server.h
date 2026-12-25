@@ -1,5 +1,8 @@
 #pragma once
 #include "app.h"
+#include "json.hpp"
+#include <functional>
+#include <string>
 
 // Opens the Unix domain socket and writes the lock file.
 // Call once at app init (after GL is set up so validate_glsl works).
@@ -31,6 +34,13 @@ void ipc_debug_input_tick();
 // the pms_engine C ABI and the headless test target call; the socket server
 // is a thin wrapper over the same dispatch.
 std::string engine_command(AppState& state, const std::string& json_request);
+
+// The makeup_studio* methods act on the desktop studio, which registers itself
+// here; engine-only builds answer them with an error. Runs on the UI thread and
+// fills `err` instead of returning a result when the command is refused.
+using MakeupStudioCommands =
+    std::function<nlohmann::json(const std::string& method, const nlohmann::json& params, std::string& err)>;
+void ipc_set_makeup_studio(MakeupStudioCommands f);
 
 // Live scene-analysis (describe_video) progress for the canvas banner. Returns
 // true while a run is active; fills the counts (any pointer may be null).

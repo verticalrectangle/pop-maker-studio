@@ -5,6 +5,7 @@ target_sources(pms-engine PRIVATE
     src/makeup/library.cpp
     src/makeup/regions.cpp
     src/makeup/frame.cpp
+    src/makeup/picture.cpp
 )
 if(NOT PMS_HEADLESS)
     set(_glsl ${CMAKE_SOURCE_DIR}/shaders/makeup)

@@ -30,6 +30,7 @@ that are pure data, and a studio on the desktop and on the phone.
 | `regions.{h,cpp}` | placement masks baked from a look on the canonical head |
 | `frame.{h,cpp}` | per-frame uniforms and strand/stroke geometry, no GPU calls |
 | `gl_backend.cpp`, `metal_backend.mm` | passes only |
+| `picture.cpp` | where parts of the face are on a frame, and points to drag |
 | `capture.{h,cpp}` | recorded captures: index, decode, append |
 | `link.{h,cpp}` | Studio Link server (desktop) |
 | `link_wire.{h,cpp}` | Studio Link framing, message checks, pairing URI, TLS settings |
@@ -45,6 +46,8 @@ seconds, user looks) and one object per section. `makeup_schema` is the
 reference for every setting. Anything left out takes its default, and every
 section's main amount defaults to 0, so a document only names what it wears.
 
+- `<section>.on` switches a section off without touching its values. The schema
+  names it in `toggle`; editors draw it as the section's switch, not as a row.
 - `%` settings are stored as fractions: `0.4` is shown as 40 %.
 - Colors are how the product reads on light-medium skin (`#deb7ae`). On another
   skin the renderer keeps the product, not the pixel color.
@@ -108,6 +111,13 @@ slots.
 | `makeup_save` | `id`, `name?` | `{id}` |
 | `makeup_rename` | `id`, `name` | `{}` |
 | `makeup_delete` | `id` | `{}` |
+| `makeup_import` | `path` or `text` | `{id}` a new user look, unsaved |
+| `makeup_export` | `id`, `path` | `{path}` |
+| `makeup_studio` | — | everything the desktop studio shows: look, source, view, history, phone |
+| `makeup_studio_set` | any of `open`, `look`, `source`, `frame`, `time`, `condition`, `playing`, `loop`, `frozen`, `zoom`, `compare`, `split`, `bare`, `solo`, `section`, `amount` | the same |
+| `makeup_studio_undo`, `makeup_studio_redo` | — | the same |
+| `makeup_studio_link` | `action`: `start`, `stop`, `forget`, `record_start`, `record_stop` | the same |
+| `makeup_studio_snapshot` | `path`, `before_after?` | `{path, w, h}` |
 
 Errors name the offending path and the accepted range.
 
@@ -153,6 +163,9 @@ The mesh is ARKit's own: the desktop measures the eyelids itself. An `ack`
 covers every frame up to its number. The phone sends the raw
 camera frame, never the made-up one, and keeps at most two unacknowledged
 frames in flight: it drops frames instead of building latency.
+
+When a connection starts the desktop sends its library and its look, and that
+look wins: the phone sends its own only once the wearer changes it.
 
 Look sync: while dragging, senders coalesce to 30 Hz and send the final value.
 Last writer wins; a receiver never echoes a look it received. Saved user looks

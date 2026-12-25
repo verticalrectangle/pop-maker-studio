@@ -42,6 +42,7 @@ struct SectionDesc {
     const char* id;                    // "lips"
     const char* label;                 // "Lips"
     const char* icon;                  // stable icon key; each client maps it
+    const char* toggle;                // path of its on/off switch; off keeps every value
     const char* amount;                // path of the section's main amount
     std::vector<ParamDesc> params;
 };
@@ -71,6 +72,33 @@ std::string save(const std::string& id, const std::string& as_name, std::string*
 bool     rename(const std::string& id, const std::string& name);
 bool     remove(const std::string& id);                    // user looks only
 uint64_t revision(const std::string& id);                  // bumps on every change
+bool     saved(const std::string& id, json& out);          // without the live edits; false when never saved
+// A document outside the library, for rendering only: something to compare
+// with. `id` starts with ':'. Never listed, never saved.
+bool     hold(const std::string& id, const json& doc, std::string* err);
+// Adds a look file as a new user look, unsaved. Lenient about single values,
+// but it has to be a look. Returns its id, "" on failure.
+std::string import_look(const std::string& text, std::string* err);
+
+// ── On the picture ───────────────────────────────────────────────────────────
+// Where things are on a wearer's frame, in its pixels, for editors that zoom
+// to a part of the face and edit placement by hand.
+struct PictureBox { float x0 = 0.f, y0 = 0.f, x1 = 0.f, y1 = 0.f; };
+// part: "face", "eyes", "lips" or "cheeks". False without a face.
+bool picture_box(const ARKitFace3D& face, const std::string& part, PictureBox& out);
+
+// A point to drag, on each side of the face the look paints.
+struct Handle {
+    const char* id;                    // "blush.place"; the same on both sides
+    const char* label;                 // "Position"
+    int   side = 0;                    // 0 the person's right, 1 left, 2 the middle
+    float x = 0.f, y = 0.f;
+    const char* param[2] = {};         // the settings it moves; the second may be null
+    float d[2][2] = {};                // d[k] = picture px moved per unit of param[k]
+};
+std::vector<Handle> handles(const ARKitFace3D& face, const std::string& look_id, const std::string& section);
+// The merge patch that moves the handle (dx, dy) px, inside the settings' ranges.
+json drag(const Handle& h, const std::string& look_id, float dx, float dy);
 
 // ── GL backend (desktop) ─────────────────────────────────────────────────────
 struct RenderOptions {
@@ -80,6 +108,8 @@ struct RenderOptions {
     std::string solo;                  // section id: draw only that section
     double time_s   = 0.0;             // temporal filters; use the frame's time
     bool   still    = false;           // no temporal filtering (scrubbing)
+    int    slot     = 0;               // 0..2: independent sizes, masks and filters, so views
+                                       // that show different looks do not undo each other's work
 };
 
 // Draws `look_id` over src_tex (camera pixels, top row first, sRGB bytes) into

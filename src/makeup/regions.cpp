@@ -305,6 +305,22 @@ const HeadTopology& head_topology() {
     return t;
 }
 
+BlushPatch blush_patch(const Look& L) {
+    static const BlushPatch kShapes[] = {
+        {42.f, -2.f, 14.f, 11.f, 28.f, 0.f},     // apples: outer half of the cheek, lifted
+        {52.f,  7.f, 17.f,  9.f, 46.f, 0.f},     // draped: cheekbone to temple
+        {39.f,  1.f, 15.f,  9.f, 14.f, 0.8f},    // sun-kissed: where the sun lands
+        {36.f,  9.f, 13.f,  6.f, 14.f, 0.15f}};  // under-eye
+    const auto& b = L.blush;
+    const BlushPatch& k = kShapes[(int)b.shape];
+    return {k.x + b.out_mm, k.y + b.up_mm, k.a * b.size, k.b * b.size, k.angle + b.angle, std::max(b.nose, k.nose)};
+}
+
+ContourLine contour_line(const Look& L) {
+    const float up = L.contour.up_mm, tilt = std::tan(L.contour.angle * 3.14159265f / 180.f) * 28.f;
+    return {63.f, -4.f + up + tilt, 41.f, -21.f + up - tilt * 0.3f};
+}
+
 Regions::Regions() : keys_(kLayers) {
     for (Atlas a : {kSkin, kLids, kGlow, kFreckles})
         px_[a].assign((size_t)size(a) * (size_t)size(a) * (a == kFreckles ? 1 : 4), 0);
@@ -360,9 +376,8 @@ unsigned Regions::bake(const Look& L) {
     if (changed(kContour, {L.contour.cheek, L.contour.jaw, L.contour.nose, L.contour.forehead,
                            L.contour.softness_mm, L.contour.up_mm, L.contour.angle})) {
         const auto& c = L.contour;
-        const float up = c.up_mm, tilt = std::tan(c.angle * 3.14159265f / 180.f) * 28.f;
-        // The hollow under the cheekbone, ear toward the mouth corner.
-        const Seg hollow = seg(on_face(63.f, -4.f + up + tilt), on_face(41.f, -21.f + up - tilt * 0.3f));
+        const ContourLine l = contour_line(L);
+        const Seg hollow = seg(on_face(l.x0, l.y0), on_face(l.x1, l.y1));
         const float s = c.softness_mm, is2 = 1.f / (s * s), n = 0.9f + 0.22f * s, in2 = 1.f / (n * n);
         paint(kSkin, 2, C.all, [&](const Texel& q) {
             float t;
@@ -385,16 +400,9 @@ unsigned Regions::bake(const Look& L) {
     if (changed(kBlush, {(float)L.blush.shape, L.blush.size, L.blush.up_mm, L.blush.out_mm,
                          L.blush.angle, L.blush.softness, L.blush.nose})) {
         const auto& b = L.blush;
-        struct Shape { float x, y, a, bb, angle, nose; };
-        static const Shape kShapes[] = {
-            {42.f, -2.f, 14.f, 11.f, 28.f, 0.f},     // apples: outer half of the cheek, lifted
-            {52.f,  7.f, 17.f,  9.f, 46.f, 0.f},     // draped: cheekbone to temple
-            {39.f,  1.f, 15.f,  9.f, 14.f, 0.8f},    // sun-kissed: where the sun lands
-            {36.f,  9.f, 13.f,  6.f, 14.f, 0.15f}};  // under-eye
-        const Shape& k = kShapes[(int)b.shape];
-        const Patch e = patch(on_face(k.x + b.out_mm, k.y + b.up_mm), k.a * b.size, k.bb * b.size,
-                              k.angle + b.angle);
-        const float nose = std::max(b.nose, k.nose);
+        const BlushPatch k = blush_patch(L);
+        const Patch e = patch(on_face(k.x, k.y), k.a, k.b, k.angle);
+        const float nose = k.nose;
         // Softness trades a flatter center for a longer fade.
         const float hard = 1.f - b.softness, widen = 0.75f + 0.5f * b.softness;
         const float iw2 = 1.f / (widen * widen);

@@ -42,10 +42,19 @@ ParamDesc choice(const char* path, const char* label, std::vector<const char*> c
     return p;
 }
 
+ParamDesc toggle(const char* path) {
+    ParamDesc p;
+    p.path = path; p.label = "On";
+    p.kind = ParamKind::Toggle;
+    p.def = 1.f;
+    return p;
+}
+
 std::vector<SectionDesc> build_schema() {
     const std::vector<const char*> shadow_finish = {"matte", "satin", "shimmer", "glitter"};
     std::vector<SectionDesc> s;
-    s.push_back({"base", "Skin", "skin", "base.coverage", {
+    s.push_back({"base", "Skin", "skin", "base.on", "base.coverage", {
+        toggle("base.on"),
         pct("base.coverage", "Coverage", 0.f, false, "Evens out tone and covers marks."),
         pct("base.smooth", "Smoothing", 0.f, false, "Softens blotches. Pores and hairs stay."),
         pct("base.concealer", "Under-eye concealer", 0.f),
@@ -55,7 +64,8 @@ std::vector<SectionDesc> build_schema() {
         pct("base.brighten", "Under-eye brightness", 0.f, kAdvanced),
         num("base.lift", "Brightness", -0.3f, 0.3f, 0.f, "", kAdvanced),
     }});
-    s.push_back({"contour", "Contour and bronzer", "contour", "contour.amount", {
+    s.push_back({"contour", "Contour and bronzer", "contour", "contour.on", "contour.amount", {
+        toggle("contour.on"),
         pct("contour.amount", "Contour", 0.f),
         color("contour.color", "Contour color", "#a98272"),
         pct("contour.bronzer", "Bronzer", 0.f),
@@ -68,7 +78,8 @@ std::vector<SectionDesc> build_schema() {
         num("contour.up_mm", "Cheek height", -10.f, 10.f, 0.f, "mm", kAdvanced),
         num("contour.angle", "Cheek angle", -20.f, 20.f, 0.f, "°", kAdvanced),
     }});
-    s.push_back({"blush", "Blush", "blush", "blush.amount", {
+    s.push_back({"blush", "Blush", "blush", "blush.on", "blush.amount", {
+        toggle("blush.on"),
         pct("blush.amount", "Amount", 0.f),
         color("blush.color", "Color", "#dc8a86"),
         choice("blush.shape", "Shape", {"apples", "draped", "sun-kissed", "under-eye"}, 0),
@@ -80,7 +91,8 @@ std::vector<SectionDesc> build_schema() {
         pct("blush.softness", "Softness", 0.6f, kAdvanced),
         pct("blush.opacity", "Opacity", 0.25f, kAdvanced, "Sheer stain at 0, creamy cover at 100."),
     }});
-    s.push_back({"highlight", "Highlight", "highlight", "highlight.amount", {
+    s.push_back({"highlight", "Highlight", "highlight", "highlight.on", "highlight.amount", {
+        toggle("highlight.on"),
         pct("highlight.amount", "Amount", 0.f),
         color("highlight.color", "Color", "#ffe6cf"),
         pct("highlight.cheekbones", "Cheekbones", 1.f),
@@ -91,7 +103,8 @@ std::vector<SectionDesc> build_schema() {
         num("highlight.roughness", "Shine spread", 0.25f, 0.7f, 0.45f, "", kAdvanced),
         pct("highlight.sheen", "Sheen", 0.5f, kAdvanced, "Glow that shows without direct light."),
     }});
-    s.push_back({"shadow", "Eyeshadow", "eyeshadow", "shadow.amount", {
+    s.push_back({"shadow", "Eyeshadow", "eyeshadow", "shadow.on", "shadow.amount", {
+        toggle("shadow.on"),
         pct("shadow.amount", "Amount", 0.f),
         color("shadow.lid.color", "Lid color", "#c4968a"),
         pct("shadow.lid.amount", "Lid", 0.7f),
@@ -117,7 +130,8 @@ std::vector<SectionDesc> build_schema() {
         pct("shadow.sparkle", "Sparkle", 0.5f, kAdvanced),
         pct("shadow.opacity", "Opacity", 0.35f, kAdvanced),
     }});
-    s.push_back({"liner", "Eyeliner", "liner", "liner.amount", {
+    s.push_back({"liner", "Eyeliner", "liner", "liner.on", "liner.amount", {
+        toggle("liner.on"),
         pct("liner.amount", "Amount", 0.f),
         color("liner.color", "Color", "#17100f"),
         num("liner.thickness_mm", "Thickness", 0.2f, 3.f, 0.7f, "mm"),
@@ -131,7 +145,8 @@ std::vector<SectionDesc> build_schema() {
         num("liner.lower_mm", "Lower thickness", 0.2f, 2.5f, 0.6f, "mm", kAdvanced),
         color("liner.waterline_color", "Waterline color", "#1c1312", kAdvanced),
     }});
-    s.push_back({"lashes", "Lashes", "lashes", "lashes.amount", {
+    s.push_back({"lashes", "Lashes", "lashes", "lashes.on", "lashes.amount", {
+        toggle("lashes.on"),
         pct("lashes.amount", "Amount", 0.f),
         color("lashes.color", "Color", "#120d0d"),
         num("lashes.length_mm", "Length", 4.f, 14.f, 8.f, "mm"),
@@ -145,13 +160,15 @@ std::vector<SectionDesc> build_schema() {
         num("lashes.thickness_mm", "Thickness", 0.05f, 0.3f, 0.16f, "mm", kAdvanced),
         num("lashes.lower_mm", "Lower length", 1.f, 6.f, 2.6f, "mm", kAdvanced),
     }});
-    s.push_back({"brows", "Brows", "brows", "brows.amount", {
+    s.push_back({"brows", "Brows", "brows", "brows.on", "brows.amount", {
+        toggle("brows.on"),
         pct("brows.amount", "Fill", 0.f, false, "Deepens your own brow hair."),
         color("brows.color", "Color", "#6b4d41"),
         pct("brows.tint", "Tint", 0.f, false, "Shifts the hair toward the color."),
         num("brows.reach_mm", "Reach", 0.5f, 5.f, 2.5f, "mm", kAdvanced),
     }});
-    s.push_back({"lips", "Lips", "lips", "lips.amount", {
+    s.push_back({"lips", "Lips", "lips", "lips.on", "lips.amount", {
+        toggle("lips.on"),
         pct("lips.amount", "Cover", 0.f),
         color("lips.color", "Color", "#bd6468"),
         choice("lips.finish", "Finish", {"matte", "satin", "gloss"}, 1),
@@ -168,7 +185,8 @@ std::vector<SectionDesc> build_schema() {
             "At 0 the lips keep their own brightness."),
         pct("lips.smooth", "Smooth lip lines", 0.15f, kAdvanced),
     }});
-    s.push_back({"freckles", "Freckles", "freckles", "freckles.amount", {
+    s.push_back({"freckles", "Freckles", "freckles", "freckles.on", "freckles.amount", {
+        toggle("freckles.on"),
         pct("freckles.amount", "Amount", 0.f),
         color("freckles.color", "Color", "#ab765c"),
         pct("freckles.density", "How many", 0.4f),
@@ -385,6 +403,19 @@ Rgb linear(const std::string& hex) {
 
 }  // namespace
 
+void take_off(Look& L, const std::string& s) {
+    if (s == "base") L.base = {0.f, 0.f, 0.f, L.base.smooth_mm, 0.f, 0.f, 0.f, 0.f};
+    if (s == "contour") L.contour.amount = L.contour.bronzer = 0.f;
+    if (s == "blush") L.blush.amount = 0.f;
+    if (s == "highlight") L.highlight.amount = 0.f;
+    if (s == "shadow") L.shadow.amount = 0.f;
+    if (s == "liner") L.liner.amount = L.liner.lower = L.liner.waterline = 0.f;
+    if (s == "lashes") L.lashes.amount = 0.f;
+    if (s == "brows") L.brows.amount = L.brows.tint = 0.f;
+    if (s == "lips") L.lips.amount = L.lips.liner = 0.f;
+    if (s == "freckles") L.freckles.amount = 0.f;
+}
+
 const std::vector<SectionDesc>& schema() {
     static const std::vector<SectionDesc> s = build_schema();
     return s;
@@ -407,7 +438,7 @@ json schema_json() {
             if (*p.hint) j["hint"] = p.hint;
             params.push_back(std::move(j));
         }
-        sections.push_back({{"id", s.id}, {"label", s.label}, {"icon", s.icon},
+        sections.push_back({{"id", s.id}, {"label", s.label}, {"icon", s.icon}, {"toggle", s.toggle},
                             {"amount", s.amount}, {"params", std::move(params)}});
     }
     return {{"sections", std::move(sections)}};
@@ -505,32 +536,30 @@ Look resolve(const json& d) {
               (Finish)pick("lips.finish"), c("lips.color"), c("lips.liner_color"), c("lips.ombre_color")};
     L.freckles = {f("freckles.amount"), f("freckles.density"), f("freckles.size_mm"), f("freckles.spread"),
                   (int)f("freckles.pattern"), c("freckles.color")};
+    for (const auto& s : schema())
+        if (!d.at(pointer(s.toggle)).get<bool>()) take_off(L, s.id);
     return L;
 }
 
-void keep_only(Look& L, const std::string& s) {
-    if (s != "base") L.base = {0.f, 0.f, 0.f, L.base.smooth_mm, 0.f, 0.f, 0.f, 0.f};
-    if (s != "contour") L.contour.amount = L.contour.bronzer = 0.f;
-    if (s != "blush") L.blush.amount = 0.f;
-    if (s != "highlight") L.highlight.amount = 0.f;
-    if (s != "shadow") L.shadow.amount = 0.f;
-    if (s != "liner") L.liner.amount = L.liner.lower = L.liner.waterline = 0.f;
-    if (s != "lashes") L.lashes.amount = 0.f;
-    if (s != "brows") L.brows.amount = L.brows.tint = 0.f;
-    if (s != "lips") L.lips.amount = L.lips.liner = 0.f;
-    if (s != "freckles") L.freckles.amount = 0.f;
+void keep_only(Look& L, const std::string& section) {
+    for (const auto& s : schema())
+        if (section != s.id) take_off(L, s.id);
 }
 
 std::vector<std::string> swatches(const json& d) {
     std::vector<std::string> out;
+    auto worn = [&](const char* section, const char* amount) {
+        return d.at(pointer(section)).at("on").get<bool>() && d.at(pointer(amount)).get<float>() >= 0.05f;
+    };
     auto add = [&](const char* amount, const char* color) {
-        if (out.size() >= 4 || d.at(pointer(amount)).get<float>() < 0.05f) return;
+        const std::string section(amount, std::string(amount).find('.'));
+        if (out.size() >= 4 || !worn(section.c_str(), amount)) return;
         const std::string hex = d.at(pointer(color)).get<std::string>();
         if (std::find(out.begin(), out.end(), hex) == out.end()) out.push_back(hex);
     };
     add("lips.amount", "lips.color");
     add("blush.amount", "blush.color");
-    if (d.at(pointer("shadow.amount")).get<float>() >= 0.05f) {
+    if (worn("shadow", "shadow.amount")) {
         add("shadow.lid.amount", "shadow.lid.color");
         add("shadow.outer.amount", "shadow.outer.color");
     }
