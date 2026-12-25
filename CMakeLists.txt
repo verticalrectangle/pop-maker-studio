@@ -229,8 +229,6 @@ set(PMS_APP_SOURCES
     src/ui/studio_shared.cpp
     src/ui/canvas.cpp
     src/ui/timeline.cpp
-    src/ui/pipeline_ui.cpp
-    src/ui/panel_clip.cpp
     src/ui/timeline/audio.cpp
     src/ui/timeline/clips.cpp
     src/ui/timeline/drag.cpp
@@ -248,6 +246,14 @@ set(PMS_APP_SOURCES
     src/ui/timeline/snap.cpp
     src/ui/timeline/tracks.cpp
     src/ui/timeline/transitions.cpp
+    src/ui/pipeline_ui.cpp
+    src/ui/inspector.cpp
+    src/ui/inspector_record.cpp
+    src/ui/inspector_shape.cpp
+    src/ui/inspector_text.cpp
+    src/ui/inspector_tools.cpp
+    src/ui/palette_picker.cpp
+    src/ui/panel_clip.cpp
     src/ui/panel_animation.cpp
     src/ui/panel_audio_fx.cpp
     src/ui/panel_fx.cpp

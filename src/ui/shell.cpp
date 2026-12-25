@@ -22,6 +22,7 @@
 #include "../audio.h"
 #include "../bg_remove.h"
 #include "../history.h"
+#include "../ipc_server.h"
 #include "../proxy.h"
 #include "../recorder.h"
 #include "../transcribe.h"
@@ -151,7 +152,7 @@ static void topbar(AppState& state, float W) {
     float r = W - 10.f;
     r -= 92.f;
     ImGui::SetCursorScreenPos({r, y});
-    if (button("Export", {.kind = Kind::Primary, .icon = ico::export_, .width = 92.f, .tip = "Render the video", .shortcut = "Ctrl+E",
+    if (button("Export", {.kind = Kind::Primary, .icon = ico::export_, .width = 92.f, .tip = "Make a video file", .shortcut = "Ctrl+E",
                           .disabled = state.tracks.empty()}))
         state.show_export_modal = true;
     r -= 12.f;
@@ -309,8 +310,9 @@ static void agent_activity(AppState& state, ImVec2 stage, float sw) {
     static std::string s_last;
     std::string now;
     if (!state.agent_log.empty()) {
-        now = state.agent_log.front().method + "  " + state.agent_log.front().detail;
-        std::replace(now.begin(), now.end(), '_', ' ');
+        const std::string& m = state.agent_log.front().method;
+        const bool looks_only = m.starts_with("get_") || m.starts_with("list_");
+        now = looks_only ? s_last : action_words(m);
     }
     if (now != s_last) { s_last = now; s_changed = ImGui::GetTime(); }
     bool show = !now.empty() && ImGui::GetTime() - s_changed < 3.0;
@@ -392,7 +394,7 @@ static void decouple(AppState& state, const HostFx& h) {
         b.start = hc.end;
         b.end = hc.end + std::clamp(len, 0.5f, 2.f);
     }
-    history_push(state, "Decouple effects");
+    history_push(state, "Detach effects");
     s_panel_view = PanelView::Clip;
 }
 
@@ -416,15 +418,19 @@ static void inspector_area(AppState& state) {
     struct Tab { PanelView view; const char* label; };
     Tab list[6];
     int n = 0;
+    const bool many = state.clip_selection.size() > 1;
     if (!sel) list[n++] = {PanelView::Project, "Project"};
+    else if (many) list[n++] = {PanelView::Clip, "Selection"};
     else if (pv_is_override(own)) list[n++] = {own, own == PanelView::OverrideBG ? "Backdrop" : own == PanelView::OverrideAdj ? "Filter" : "Effect"};
     else {
-        list[n++] = {PanelView::Clip, clip_type_name(clip->clip_type)};
-        if (clip->clip_type == ClipType::Text || clip->clip_type == ClipType::Lyrics || clip->clip_type == ClipType::Subtitle)
-            list[n++] = {PanelView::Typography, "Style"};
+        // A lyric video is a script clip; its style matters more than its script.
+        const bool lyric_video = clip->clip_type == ClipType::Script && clip->script_path.starts_with("pms:typography/");
+        if (lyric_video) list[n++] = {PanelView::Typography, "Lyric style"};
+        list[n++] = {PanelView::Clip, lyric_video ? "Layout" : clip->clip_type == ClipType::Video && is_image_path(clip->text) ? "Image" : clip_type_name(clip->clip_type)};
+        if (clip->clip_type == ClipType::Lyrics) list[n++] = {PanelView::Typography, "Lyric video"};
         if (h.video >= 0) list[n++] = {PanelView::HostFX, "Effects"};
         if (h.audio >= 0) list[n++] = {PanelView::HostAudioFX, "Audio"};
-        if (clip->clip_type == ClipType::VideoRecord && !clip->rec_photo) list[n++] = {PanelView::Filters, "Face"};
+        if (clip->clip_type == ClipType::VideoRecord) list[n++] = {PanelView::Filters, "Face"};
     }
     list[n++] = {PanelView::History, "History"};
 
@@ -462,15 +468,15 @@ static void inspector_area(AppState& state) {
             break;
         case PanelView::Project:              panel_project(state, pw); break;
         case PanelView::History:              panel_history(state, pw); break;
-        case PanelView::OverrideFX:           panel_fx_clip(state, pw); break;
-        case PanelView::OverrideAdj:          panel_adjustment(state, pw); break;
+        case PanelView::OverrideFX:
+        case PanelView::OverrideAdj:          panel_fx_clip(state, pw); break;
         case PanelView::OverrideBG:           panel_background(state, pw); break;
         case PanelView::OverrideAudioFX:      panel_audio_fx_clip(state, pw); break;
         case PanelView::OverrideMultiFX:      panel_multifx(state, pw); break;
         case PanelView::OverrideAudioMultiFX: panel_audio_multifx(state, pw); break;
         default:                              panel_clip(state, pw); break;
     }
-    gap(space::xl);
+    ImGui::Dummy({1.f, space::xl});     // an item, so ImGui knows where a panel that placed its last control by hand ends
     ImGui::EndChild();
     ImGui::PopID();
 }
