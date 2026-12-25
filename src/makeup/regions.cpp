@@ -153,8 +153,7 @@ struct Canvas {
     float nose_tip_y = 0.f;
 };
 
-Canvas build_canvas() {
-    constexpr int S = Regions::kSize;
+Canvas build_canvas(int S) {
     Canvas C;
     const auto& T = head_topology();
     std::vector<V3> outline;
@@ -180,8 +179,8 @@ Canvas build_canvas() {
     for (const auto& t : k_arkit_tris) {
         float u[3], v[3];
         for (int k = 0; k < 3; ++k) {          // texel-center space
-            u[k] = k_arkit_uv[t[k]][0] * S - 0.5f;
-            v[k] = k_arkit_uv[t[k]][1] * S - 0.5f;
+            u[k] = k_arkit_uv[t[k]][0] * (float)S - 0.5f;
+            v[k] = k_arkit_uv[t[k]][1] * (float)S - 0.5f;
         }
         const float det = (u[1] - u[0]) * (v[2] - v[0]) - (u[2] - u[0]) * (v[1] - v[0]);
         if (std::fabs(det) < 1e-9f) continue;
@@ -246,9 +245,9 @@ Canvas build_canvas() {
     return C;
 }
 
-const Canvas& canvas() {
-    static const Canvas c = build_canvas();
-    return c;
+const Canvas& canvas(Regions::Atlas a) {
+    static const Canvas soft = build_canvas(Regions::size(Regions::kSkin)), lids = build_canvas(Regions::size(Regions::kLids));
+    return a == Regions::kLids ? lids : soft;
 }
 
 // Front-surface depth of the canonical head at (x, y).
@@ -307,13 +306,13 @@ const HeadTopology& head_topology() {
 }
 
 Regions::Regions() : keys_(kLayers) {
-    for (int a = 0; a < 3; ++a) px_[a].assign((size_t)kSize * kSize * 4, 0);
-    px_[kFreckles].assign((size_t)kFreckleSize * kFreckleSize, 0);
+    for (Atlas a : {kSkin, kLids, kGlow, kFreckles})
+        px_[a].assign((size_t)size(a) * (size_t)size(a) * (a == kFreckles ? 1 : 4), 0);
 }
 
 template <class F>
-void Regions::paint(int atlas, int channel, const std::vector<int>& where, F coverage) {
-    const Canvas& C = canvas();
+void Regions::paint(Atlas atlas, int channel, const std::vector<int>& where, F coverage) {
+    const Canvas& C = canvas(atlas);
     uint8_t* px = px_[atlas].data() + channel;
     for (int i : where) {
         const Texel& q = C.tx[(size_t)i];
@@ -330,7 +329,8 @@ bool Regions::changed(int layer, std::initializer_list<float> key) {
 }
 
 unsigned Regions::bake(const Look& L) {
-    const Canvas& C = canvas();
+    static_assert(size(kGlow) == size(kSkin), "they share a canvas");
+    const Canvas &C = canvas(kSkin), &lids = canvas(kLids);
     unsigned dirty = first_ ? (1u << kAtlases) - 1u : 0u;
 
     if (first_) {
@@ -416,7 +416,7 @@ unsigned Regions::bake(const Look& L) {
     auto above = [](const Texel& q) { return step(-0.6f, 0.5f, q.above); };
     if (changed(kLidL, {sh.zone[kLid].size_mm, blend})) {
         const float h = sh.zone[kLid].size_mm;
-        paint(kLids, 0, C.eyes, [&](const Texel& q) {
+        paint(kLids, 0, lids.eyes, [&](const Texel& q) {
             return (1.f - step(h - blend, h + 0.6f * blend, q.d_up)) * above(q) * lid_field(q)
                  * (1.f - step(0.86f, 1.f, q.t_up)) * step(-0.02f, 0.1f, q.t_up);
         });
@@ -424,7 +424,7 @@ unsigned Regions::bake(const Look& L) {
     }
     if (changed(kCreaseL, {sh.zone[kCrease].size_mm, blend})) {
         const float h = sh.zone[kCrease].size_mm, w = 1.1f + 0.85f * blend, iw2 = 1.f / (w * w);
-        paint(kLids, 1, C.eyes, [&](const Texel& q) {
+        paint(kLids, 1, lids.eyes, [&](const Texel& q) {
             const float d = q.d_up - h * (0.86f + 0.14f * step(0.f, 0.3f, q.t_up));
             const float up = d > 0.f ? 0.7f : 1.f;         // fades longer toward the brow
             return bump(d * d * up * iw2) * above(q) * lid_field(q)
@@ -437,7 +437,7 @@ unsigned Regions::bake(const Look& L) {
         const V3 o = C.outer_corner;
         const Seg wing = seg({o.x - 6.f, o.y + 2.5f, o.z + 2.f}, on_face(o.x + 0.8f * r, o.y + 2.f + 0.55f * r));
         const float w = 1.6f + blend, iw2 = 1.f / (w * w);
-        paint(kLids, 2, C.eyes, [&](const Texel& q) {
+        paint(kLids, 2, lids.eyes, [&](const Texel& q) {
             float t;
             const float d2 = seg_d2(wing, q.p, t);
             float v = bump(d2 * iw2) * (1.f - 0.45f * t);
@@ -448,7 +448,7 @@ unsigned Regions::bake(const Look& L) {
     }
     if (changed(kLowerL, {sh.zone[kLower].size_mm, blend})) {
         const float h = sh.zone[kLower].size_mm, f = 0.5f * blend;
-        paint(kLids, 3, C.eyes, [&](const Texel& q) {
+        paint(kLids, 3, lids.eyes, [&](const Texel& q) {
             return (1.f - step(0.25f * h, h + f, q.d_lo)) * step(-0.4f, 0.5f, q.below)
                  * (1.f - step(0.45f, 0.95f, q.t_lo)) * (1.f - step(0.f, 4.f, q.past)) * step(1.f, 6.f, q.edge);
         });
@@ -510,7 +510,7 @@ unsigned Regions::bake(const Look& L) {
 // Freckles are scattered over the mesh by surface area and stamped through the
 // triangles' own UV frames, so they keep their size in millimetres.
 void Regions::bake_freckles(const Look& L) {
-    constexpr int S = kFreckleSize;
+    constexpr int S = size(kFreckles);
     auto& px = px_[kFreckles];
     std::fill(px.begin(), px.end(), (uint8_t)0);
     const auto& f = L.freckles;

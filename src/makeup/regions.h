@@ -22,13 +22,13 @@ const HeadTopology& head_topology();
 // ── Masks ────────────────────────────────────────────────────────────────────
 class Regions {
 public:
-    static constexpr int kSize = 512;          // RGBA8 atlases, ~0.45 mm per texel
-    static constexpr int kFreckleSize = 1024;  // R8
-    // RGBA channels per atlas.
     enum Atlas { kSkin, kLids, kGlow, kFreckles, kAtlases };
     //   kSkin  base, concealer, contour, blush
     //   kLids  lid, crease, outer corner, lower lid
     //   kGlow  inner corner, highlight, bronzer, skin that catches light
+    // Square, sized by the sharpest thing in them: 1 mm per texel on the
+    // cheeks, 0.35 mm around the eyes, 0.25 mm for freckles. RGBA8; freckles R8.
+    static constexpr int size(Atlas a) { return a == kFreckles ? 1024 : a == kLids ? 512 : 256; }
 
     Regions();
     // Re-bakes what `look` changed. Bit (1 << Atlas) set = that atlas changed;
@@ -37,7 +37,7 @@ public:
     const uint8_t* pixels(Atlas a) const { return px_[a].data(); }
 
 private:
-    template <class F> void paint(int atlas, int channel, const std::vector<int>& where, F coverage);
+    template <class F> void paint(Atlas atlas, int channel, const std::vector<int>& where, F coverage);
     bool changed(int layer, std::initializer_list<float> key);
     void bake_freckles(const Look& look);
 

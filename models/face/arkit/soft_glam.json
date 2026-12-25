@@ -3,8 +3,8 @@
   "name": "Soft Glam",
   "tags": ["glam", "shimmer", "evening"],
   "base": {"coverage": 0.65, "smooth": 0.5, "concealer": 0.8, "brighten": 0.25, "even": 0.3, "finish": 0.1},
-  "contour": {"amount": 0.45, "bronzer": 0.35, "jaw": 0.7, "nose": 0.5},
-  "blush": {"color": "#d98a82", "amount": 0.26, "shape": "draped"},
+  "contour": {"amount": 0.45, "bronzer": 0.15, "jaw": 0.7, "nose": 0.5, "forehead": 0.3},
+  "blush": {"color": "#da8f92", "amount": 0.24, "shape": "draped"},
   "highlight": {"amount": 0.65, "color": "#ffe0bf"},
   "shadow": {
     "amount": 0.9,

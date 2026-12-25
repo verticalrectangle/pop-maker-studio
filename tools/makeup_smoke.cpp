@@ -165,9 +165,9 @@ static void test_masks() {
     };
     // Mask value under a mesh vertex.
     auto at = [](const R& r, R::Atlas a, int channel, int v) {
-        const int x = std::min((int)(k_arkit_uv[v][0] * R::kSize), R::kSize - 1);
-        const int y = std::min((int)(k_arkit_uv[v][1] * R::kSize), R::kSize - 1);
-        return (int)r.pixels(a)[((size_t)y * R::kSize + (size_t)x) * 4 + (size_t)channel];
+        const int x = std::min((int)(k_arkit_uv[v][0] * (float)R::size(a)), R::size(a) - 1);
+        const int y = std::min((int)(k_arkit_uv[v][1] * (float)R::size(a)), R::size(a) - 1);
+        return (int)r.pixels(a)[((size_t)y * (size_t)R::size(a) + (size_t)x) * 4 + (size_t)channel];
     };
     auto vertex = [](float x, float y) {      // front of the head nearest (x, y) mm
         int best = 0;
@@ -197,15 +197,27 @@ static void test_masks() {
     doc["blush"]["color"] = "#ff0000";
     expect(r.bake(look(doc)) == 0, "a color re-baked masks");
     doc["blush"]["up_mm"] = 12.0;
-    const auto t0 = std::chrono::steady_clock::now();
     expect(r.bake(look(doc)) == 1u << R::kSkin, "moving blush must re-bake its atlas alone");
-    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
     expect(at(r, R::kSkin, 3, vertex(44.f, 12.f)) > at(r, R::kSkin, 3, vertex(44.f, -14.f)), "blush did not move up");
     doc["shadow"]["blend_mm"] = 4.0;
     expect(r.bake(look(doc)) == 1u << R::kLids, "eyeshadow blending must re-bake the lids alone");
     doc["freckles"]["density"] = 1.0;
     expect(r.bake(look(doc)) == 1u << R::kFreckles, "freckles must re-bake alone");
-    printf("makeup smoke: blush re-bake %.2f ms\n", ms);
+
+    // What one step of a placement slider costs, for the record.
+    const std::pair<const char*, json> drags[] = {
+        {"contour", {{"contour", {{"softness_mm", 9.0}}}}}, {"blush", {{"blush", {{"size", 1.3}}}}},
+        {"highlight", {{"highlight", {{"size", 1.4}}}}},    {"crease", {{"shadow", {{"crease", {{"height_mm", 12.0}}}}}}},
+        {"eye blending", {{"shadow", {{"blend_mm", 1.0}}}}}, {"freckles", {{"freckles", {{"spread", 1.0}}}}}};
+    printf("makeup smoke: re-bake ms");
+    for (const auto& [name, change] : drags) {
+        doc.merge_patch(change);
+        const makeup::Look l = look(doc);
+        const auto t0 = std::chrono::steady_clock::now();
+        expect(r.bake(l) != 0, std::string(name) + " did not re-bake");
+        printf(", %s %.1f", name, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
+    printf("\n");
 }
 
 // ── Renderer ─────────────────────────────────────────────────────────────────

@@ -223,10 +223,11 @@ bool init(Context& c) {
     attribute(c.flat, 0, 4, sizeof(FlatVertex), offsetof(FlatVertex, clip));
     attribute(c.flat, 1, 4, sizeof(FlatVertex), offsetof(FlatVertex, a));
 
-    for (int a = 0; a < Regions::kFreckles; ++a)
-        c.masks[a] = make_tex(Regions::kSize, Regions::kSize, GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE, false);
-    c.masks[Regions::kFreckles] =
-        make_tex(Regions::kFreckleSize, Regions::kFreckleSize, GL_R8, GL_RED, GL_UNSIGNED_BYTE, true);
+    for (Regions::Atlas a : {Regions::kSkin, Regions::kLids, Regions::kGlow, Regions::kFreckles}) {
+        const int n = Regions::size(a);
+        const bool one = a == Regions::kFreckles;
+        c.masks[a] = make_tex(n, n, one ? GL_R8 : GL_RGBA8, one ? GL_RED : GL_RGBA, GL_UNSIGNED_BYTE, one);
+    }
     return true;
 }
 

@@ -327,7 +327,7 @@ int main(int argc, char** argv) {
                     canvas = Image((2 * l.w) & ~1, l.h & ~1);
                     char cmd[1024];
                     snprintf(cmd, sizeof(cmd), "ffmpeg -v error -y -f rawvideo -pix_fmt rgba -s %dx%d -r %.3f -i - "
-                             "-c:v libx264 -crf 17 -preset fast -pix_fmt yuv420p '%s/%s.mp4'",
+                             "-c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p '%s/%s.mp4'",
                              canvas.w, canvas.h, (double)n / std::max(cap->seconds(), 0.1), out.c_str(), looks[0].second.c_str());
                     video = popen(cmd, "w");
                     if (!video) fail("cannot run ffmpeg");

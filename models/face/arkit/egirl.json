@@ -4,7 +4,7 @@
   "tags": ["playful", "wing", "gloss"],
   "base": {"coverage": 0.3, "smooth": 0.4, "concealer": 0.45, "even": 0.15},
   "contour": {"amount": 0.15},
-  "blush": {"color": "#e39399", "amount": 0.42, "shape": "sun-kissed", "nose": 0.7, "size": 1.05},
+  "blush": {"color": "#e39399", "amount": 0.38, "shape": "sun-kissed", "nose": 0.7, "size": 1.05},
   "highlight": {"amount": 0.35, "nose": 0.8, "cheekbones": 0.6},
   "shadow": {
     "amount": 0.75,
