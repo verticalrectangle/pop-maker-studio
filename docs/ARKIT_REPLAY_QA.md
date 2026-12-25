@@ -77,9 +77,25 @@ same frames. Editing the file and running again needs no rebuild.
 | `--mp4` | the whole capture as video, bare face beside the first look |
 | `--skin X` | darken (−1) or lighten (1) the wearer's skin; a rough test of a look on other complexions |
 | `--time` | GPU and CPU time per frame |
+| `--steady` | no images: does the makeup change color while the skin does not (below) |
 
 Frames are always reached through the ten before them, so the temporal filters
 are in the state the live app would have.
+
+`--steady` draws every frame of the capture, each look and its base alone, and
+compares colors from one frame to the next:
+
+```sh
+./build/makeup-replay ~/arkit_fixtures/<fixture> /tmp/rev goth,soft_glam --steady --verbose
+```
+
+Thirteen patches of skin, both lips and the skin as a whole are averaged in the
+bare and in the made-up picture. Between two frames the made-up color may change
+0.5 of 255 levels more than the bare one (lips 1, lipstick deepens their own
+shading). The limit is 2.5 (lips 4) where the light on the face really changes:
+the bare skin moves by more than 2 levels, or the head turns more than 2°; for
+the lips also when the mouth moves. The table counts both kinds of pairs and
+names the worst; `--verbose` lists every fault. It fails when there is one.
 
 On the Mac, `arkit-native-replay` renders through the whole engine and Metal,
 with the same looks, frame numbers and file names (`--amount`, `--every`,
@@ -169,8 +185,10 @@ correction, and the frame its overlay shows.
 
 Linux: `ninja -C build engine-smoke makeup-smoke`, then run both. `makeup-smoke`
 covers documents, the library, the levers, masks and rendering on a synthetic
-head: no pigment outside the face, a blink moves the eye makeup and not the
-lips, the lip border stays on the skin while the mesh jerks, an empty look changes nothing, GL state restored.
+head: no pigment outside the face, no change of color while the head drifts, new
+light settles, a blink moves the eye makeup and not the lips, the lip border
+stays on the skin while the mesh jerks, an empty look changes nothing, GL state
+restored.
 `tools/transpile_makeup.py --check` compiles the shaders as SPIR-V and says when
 the Metal ones are out of date.
 
