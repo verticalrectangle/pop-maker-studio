@@ -27,15 +27,73 @@ that are pure data, and a studio on the desktop and on the phone.
 | `makeup.h` | public surface |
 | `look.cpp` | registry, document parse / validate / defaults / v1 migration |
 | `library.cpp` | built-in and user looks, live edits, revisions |
-| `regions.cpp` | placement masks baked from a look on the canonical head |
-| `frame.cpp` | per-frame uniforms and strand/stroke geometry, no GPU calls |
+| `regions.{h,cpp}` | placement masks baked from a look on the canonical head |
+| `frame.{h,cpp}` | per-frame uniforms and strand/stroke geometry, no GPU calls |
 | `gl_backend.cpp`, `metal_backend.mm` | passes only |
 | `capture.{h,cpp}` | recorded captures: index, decode, append |
 | `link.{h,cpp}` | Studio Link server (desktop) |
 | `link_wire.{h,cpp}` | Studio Link framing, message checks, pairing URI, TLS settings |
 
-`src/arkit_face.*` (face slot) and `src/arkit_eyes.*` (eyelid measurement)
-keep their roles.
+`src/arkit_face.*` is the face slot. `src/arkit_eyes.*` measures the eyelids,
+lips and brows on each frame's own pixels; everything that has to sit on them
+uses that measurement, not ARKit's mesh.
+
+## Look documents
+
+A look is one JSON object: `version` (2), `name`, `tags`, `modified` (Unix
+seconds, user looks) and one object per section. `makeup_schema` is the
+reference for every setting. Anything left out takes its default, and every
+section's main amount defaults to 0, so a document only names what it wears.
+
+- `%` settings are stored as fractions: `0.4` is shown as 40 %.
+- Colors are how the product reads on light-medium skin (`#deb7ae`). On another
+  skin the renderer keeps the product, not the pixel color.
+- Files are read leniently (unknown keys dropped, numbers clamped); live edits
+  are checked strictly and refused with the path and the accepted range.
+
+**Adding a built-in look:** put `<id>.json` in `models/face/arkit/`, tune it
+with `makeup-replay <capture> <out> <file>.json --sheet`
+(docs/ARKIT_REPLAY_QA.md), run `makeup-smoke`. Nothing else lists looks.
+
+**Adding a setting:** a line in `build_schema()`, a field in `Look` and its line
+in `resolve()` (`look.{h,cpp}`), then the code that uses it. Editors, IPC and
+validation follow the registry.
+
+## Frame
+
+`FrameBuilder::build` turns a face and a look into one uniform block, the
+filtered mesh and a list of screen triangles; `Regions::bake` returns which mask
+atlases changed. A backend runs these passes, all top row first:
+
+| Pass | Target | Draws | Reads |
+|---|---|---|---|
+| tone | 1/8, RGBA16F, mips | mesh | camera |
+| prep | 1/2, 2 × RGBA16F, mips | mesh | camera, tone, skin map |
+| blur ×2 | 1/2, RGBA16F | screen | prep: smoothing size, edge-aware |
+| wide ×2 | 1/8, RGBA16F | screen | prep level 2: ~8 mm |
+| copy | full | screen | camera |
+| face | full, depth less, write | mesh | all of the above, 4 mask atlases |
+| liner | full, blended | `eyes` | blur, wide, tone |
+| lash | full, blended, depth less-equal, no write | `lashes` | — |
+| lips | full, blended | `lips` | camera, wide, tone, prep's second target |
+
+Blending is premultiplied over. The mesh culls back faces. `tone` and `prep`
+clear to zero; their last mip is the wearer's mean skin color and mean lip luma.
+
+- **Skin** splits the photo into pores and hairs, blotches, tone and large-scale
+  light, and evens out only the middle two. Thin dark or light lines (loose
+  hairs) are found by their curvature and left alone. Pixels both darker and
+  grayer than the wearer's skin (hair, frames) take no product.
+- **Pigment** mixes a sheer part that filters light with an opaque part that
+  replaces the skin's color but keeps its shading. `scene_light` puts the scene's
+  tint on every opaque color and shine.
+- **Lips** are a quad shaped by the measured contour, so their edge does not
+  depend on the mesh. The lips' own shading re-lights the product.
+- **Lashes and liner** are screen-space strokes whose edges are as soft as the
+  photo.
+
+`tools/transpile_makeup.py` writes the Metal shaders and documents their resource
+slots.
 
 ## Commands (levers)
 
