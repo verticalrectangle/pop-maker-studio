@@ -24,11 +24,8 @@
 // The net in turn draws a half-closed upper lid too high, where ARKit has it
 // right; there the dark line under the lid's edge picks between the two.
 //
-// The same landmark run locates the lips and brows, which ARKit's mesh only
-// approximates: its mouth loops sit up to a few millimetres off the wearer's
-// vermilion border. The lips are then fitted to the pixels column by column:
-// the seam is the dark line between them, the border is where lip color turns
-// into skin, and near the corners a border keeps to lip_reach_mm.
+// The same landmark run locates the brows, and is one of the witnesses for the
+// lips: arkit_lips.h.
 #include "arkit_face.h"
 #include <cstdint>
 
@@ -42,8 +39,8 @@ struct ArkitPixels {               // CPU view of the face's frame, 8-bit sRGB
 
 // Measure the lids on `px` (the frame `f` was tracked on), move f->verts' eye
 // rims and the lid skin around them onto the real lids, and record the
-// measurement in f->eyes; fill f->lips and f->brows. Leaves f->verts as ARKit's without the model, a
-// confident face, or recent makeup use. One caller thread (the face submit).
+// measurement in f->eyes; fill f->lips and f->brows. Leaves f->verts as ARKit's
+// without the model, a confident face, or recent makeup use. One caller thread (the face submit).
 void arkit_eyes_update(ARKitFace3D* f, const ArkitPixels& px);
 
 // The makeup renderer calls this with the camera time of every frame it draws

@@ -106,10 +106,13 @@ void main() {
     // Lips a little apart show each other's shaded inside, which is still lip. An
     // open mouth is not: nothing the skin wears belongs in there either, so the
     // photo itself shows through. The lower lip rolls inward, red for as far as
-    // it is seen, and the product wears off along it.
-    float gape = smoothstep(3.0, 7.0, low_in.x - up_in.x);
-    float lined = smoothstep(mix(-2.4, -1.0, gape), mix(-1.2, 0.6, gape), seam);
-    if (lower) lined = max(lined, smoothstep(-4.0, -0.5, seam) * smoothstep(0.75, 1.05, redness(soft) / max(redness(local), 0.02)));
+    // it is seen, and the product wears off along it; the red dark behind a
+    // narrow opening takes on what surrounds it.
+    float apart = low_in.x - up_in.x, gape = smoothstep(3.0, 7.0, apart);
+    float flesh = redness(soft) / max(redness(local), 0.02);
+    float lined = smoothstep(mix(-2.4, -1.6, gape), mix(-1.2, -0.2, gape), seam);
+    if (lower) lined = max(lined, smoothstep(-4.0, -0.5, seam) * smoothstep(0.7, 1.0, flesh));
+    lined = max(lined, smoothstep(0.9, 1.2, flesh) * (1.0 - smoothstep(0.55, 0.85, shade)) * (1.0 - smoothstep(6.0, 11.0, apart)));
     lined *= 1.0 - tooth;
     cover *= lined;
     float inside = max(gape, tooth) * (1.0 - lined) * (1.0 - smoothstep(-0.5, 0.0, edge));
