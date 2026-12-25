@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "name": "Red Lip",
+  "tags": ["classic", "bold", "wing"],
+  "base": {"coverage": 0.5, "smooth": 0.4, "concealer": 0.7, "even": 0.4, "finish": 0.05},
+  "contour": {"amount": 0.2},
+  "blush": {"color": "#d9938c", "amount": 0.16, "shape": "draped"},
+  "highlight": {"amount": 0.3},
+  "shadow": {
+    "amount": 0.55,
+    "lid": {"color": "#dcb9a8", "amount": 0.6, "finish": "satin"},
+    "crease": {"color": "#a98676", "amount": 0.6},
+    "outer": {"color": "#8b6a5c", "amount": 0.35},
+    "lower": {"color": "#a98676", "amount": 0.2}
+  },
+  "liner": {"amount": 1.0, "color": "#110c0c", "thickness_mm": 1.3, "wing_mm": 6.5, "wing_angle": 26, "softness": 0.0},
+  "lashes": {"amount": 0.95, "length_mm": 8, "density": 0.55, "curl": 50, "flare": 0.35, "lower": 0.25},
+  "brows": {"amount": 0.4},
+  "lips": {"color": "#a01a2c", "amount": 0.95, "finish": "satin", "liner": 0.4, "liner_color": "#8a1022", "match": 0.9, "shine": 0.35, "smooth": 0.05}
+}

@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "name": "Goth",
+  "tags": ["bold", "dark lip", "smudged"],
+  "base": {"coverage": 0.65, "smooth": 0.45, "concealer": 0.6, "even": 0.6, "finish": -0.35, "lift": 0.04},
+  "contour": {"amount": 0.4, "color": "#9f8279"},
+  "highlight": {"amount": 0.15, "color": "#fff0ec"},
+  "shadow": {
+    "amount": 0.95,
+    "lid": {"color": "#6d4a58", "amount": 0.75, "finish": "satin", "height_mm": 8.5},
+    "crease": {"color": "#8a6470", "amount": 0.65, "height_mm": 11.5},
+    "outer": {"color": "#33212a", "amount": 0.6, "reach_mm": 4},
+    "lower": {"color": "#6a4351", "amount": 0.75, "height_mm": 4},
+    "blend_mm": 4
+  },
+  "liner": {"amount": 1.0, "color": "#0f0b0d", "thickness_mm": 1.3, "wing_mm": 4, "softness": 0.6, "lower": 0.6, "waterline": 0.9, "waterline_color": "#120c0e"},
+  "lashes": {"amount": 1.0, "length_mm": 9, "density": 0.65, "clump": 0.55, "lower": 0.65, "lower_mm": 3},
+  "brows": {"amount": 0.45},
+  "lips": {"color": "#3d1726", "amount": 0.95, "finish": "satin", "liner": 0.6, "liner_color": "#260d17", "match": 0.95, "shine": 0.3}
+}

@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "name": "Pink Gloss",
+  "tags": ["playful", "fresh", "gloss"],
+  "base": {"coverage": 0.35, "smooth": 0.4, "concealer": 0.6, "even": 0.2, "finish": 0.45},
+  "blush": {"color": "#e08c9c", "amount": 0.3, "shape": "apples", "up_mm": 3, "nose": 0.25, "softness": 1.0, "size": 1.2, "out_mm": 3},
+  "highlight": {"amount": 0.45, "color": "#ffe6e2", "nose": 0.7},
+  "shadow": {
+    "amount": 0.65,
+    "lid": {"color": "#dd97a2", "amount": 0.7, "finish": "satin", "height_mm": 9},
+    "crease": {"color": "#cf8f98", "amount": 0.5, "height_mm": 11},
+    "outer": {"color": "#b06f7b", "amount": 0.35},
+    "lower": {"color": "#d08c98", "amount": 0.3},
+    "inner": {"color": "#ffdfda", "amount": 0.6}
+  },
+  "lashes": {"amount": 0.85, "length_mm": 8, "density": 0.45, "curl": 58, "lower": 0.4},
+  "brows": {"amount": 0.2},
+  "lips": {"color": "#cb647c", "amount": 0.75, "finish": "gloss", "shine": 1.2, "ombre": 0.3, "ombre_color": "#e07f97", "match": 0.75}
+}

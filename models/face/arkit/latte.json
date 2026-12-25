@@ -1,0 +1,21 @@
+{
+  "version": 2,
+  "name": "Latte",
+  "tags": ["everyday", "warm", "bronzed"],
+  "base": {"coverage": 0.4, "smooth": 0.35, "concealer": 0.6, "even": 0.25, "finish": 0.25},
+  "contour": {"amount": 0.15, "bronzer": 0.38, "bronzer_color": "#c4937f"},
+  "blush": {"color": "#cf8f80", "amount": 0.2, "shape": "draped"},
+  "highlight": {"amount": 0.35, "color": "#ffdcc0"},
+  "shadow": {
+    "amount": 0.85,
+    "lid": {"color": "#b98d7a", "amount": 0.7, "finish": "satin", "height_mm": 8},
+    "crease": {"color": "#9f7564", "amount": 0.65, "height_mm": 10.5},
+    "outer": {"color": "#6f4a3c", "amount": 0.55},
+    "lower": {"color": "#94695a", "amount": 0.45, "height_mm": 3},
+    "blend_mm": 3.2
+  },
+  "liner": {"amount": 0.7, "color": "#3a2419", "thickness_mm": 0.7, "wing_mm": 2.5, "softness": 0.55},
+  "lashes": {"amount": 0.8, "color": "#1f1410", "length_mm": 7.5, "density": 0.4, "lower": 0.3},
+  "brows": {"amount": 0.3},
+  "lips": {"color": "#a46a5c", "amount": 0.75, "finish": "satin", "liner": 0.5, "liner_color": "#76473c", "match": 0.7}
+}
