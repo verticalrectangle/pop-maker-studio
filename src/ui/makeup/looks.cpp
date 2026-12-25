@@ -44,6 +44,32 @@ void look_menu(Session& s, const std::string& id) {
     if (menu_item(ico::trash, "Delete", nullptr, !l->builtin, false, true)) s.remove(id);
 }
 
+bool look_choices(Session& s, const std::string& selected, std::string* picked, const std::function<bool(const std::string&)>& usable) {
+    const auto looks = s.looks();
+    const float row = metric::row_small + 2.f;
+    picked->clear();
+    ImGui::BeginChild("##looks", {200.f, std::min(row * (float)(looks.size() - 1) + 4.f, 312.f)}, 0, ImGuiWindowFlags_NoBackground);
+    for (const auto& l : looks) {
+        if (l.id == s.look()) continue;
+        ImGui::PushID(l.id.c_str());
+        const bool ok = !usable || usable(l.id);
+        ImGui::BeginDisabled(!ok);
+        const ImVec2 p = ImGui::GetCursorScreenPos();
+        const float w = ImGui::GetContentRegionAvail().x;
+        if (ImGui::InvisibleButton("##look", {w, row})) *picked = l.id;
+        const bool on = l.id == selected;
+        if (ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(p, {p.x + w, p.y + row}, color::hover, radius::s);
+        if (on) draw_icon(ImGui::GetWindowDrawList(), ico::check, {p.x + 13.f, p.y + row * 0.5f}, 14.f, color::accent);
+        draw_text(ImGui::GetWindowDrawList(), Text::Label, {p.x + 28.f, p.y}, {p.x + w - 4.f, p.y + row}, !ok ? color::text_off : on ? color::accent : color::text, l.name);
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    ImGui::EndChild();
+    if (picked->empty()) return false;
+    ImGui::CloseCurrentPopup();
+    return true;
+}
+
 static void card_picture(ImDrawList* dl, const CardEvent& e, const makeup::LookInfo& l, unsigned tex) {
     const float w = e.pic_max.x - e.pic_min.x, h = e.pic_max.y - e.pic_min.y;
     if (tex) {
@@ -112,7 +138,7 @@ void looks_panel(Session& s, ImVec2 size) {
     const std::vector<makeup::LookInfo> looks = s.looks();   // the menu below may change the library
     std::string selected, menu;
     auto group = [&](bool builtin) {
-        Grid grid(104.f, space::s);
+        Grid grid(92.f, space::s);
         for (const auto& l : looks) {
             if (l.builtin != builtin || !matches(l, u.search, u.tag)) continue;
             ++shown;
@@ -126,8 +152,8 @@ void looks_panel(Session& s, ImVec2 size) {
             ImGui::PushID(l.id.c_str());
             ImGui::SetNextItemAllowOverlap();
             const CardEvent e = card_begin("##card", c);
-            const ImVec2 after = ImGui::GetCursorScreenPos();
-            const bool visible = ImGui::IsItemVisible(), hot = e.hovered || ImGui::IsPopupOpen("look");
+            const bool visible = ImGui::IsItemVisible(), over = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(e.pic_min, e.pic_max),
+                       hot = over || ImGui::IsPopupOpen("look");
             if (visible) card_picture(dl = ImGui::GetWindowDrawList(), e, l, u.cards.get(l.id));
             card_end(e, c);
             if (visible && l.dirty) {
@@ -143,8 +169,9 @@ void looks_panel(Session& s, ImVec2 size) {
                 dl->AddRectFilled({e.pic_max.x - 30.f, e.pic_min.y + 4.f}, {e.pic_max.x - 4.f, e.pic_min.y + 30.f}, hex(0x000000, 0.5f), radius::m);
                 ImGui::SetCursorScreenPos({e.pic_max.x - 30.f, e.pic_min.y + 4.f});
                 if (icon_button("##more", ico::dots_three, "More", {.size = 26.f, .icon_size = 18.f, .col = color::text})) menu = l.id;
-                ImGui::SetCursorScreenPos(after);
-                ImGui::Dummy({0.f, 0.f});
+                // The grid places the next card beside the last item: be the card again.
+                ImGui::SetCursorScreenPos(e.pic_min);
+                ImGui::Dummy({c.w, c.h});
             }
             if (menu == l.id) ImGui::OpenPopup("look");
             if (menu_begin("look")) { look_menu(s, l.id); menu_end(); }

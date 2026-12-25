@@ -67,7 +67,7 @@ static void source_menu(Session& s) {
 
 static void source_button(Session& s, float w) {
     const bool live = s.source() == Source::Live;
-    std::string label = live ? (s.link().device.empty() ? "Phone" : s.link().device) : "Recording";
+    std::string label = live ? (s.device().empty() ? "Phone" : s.device()) : "Recording";
     if (s.capture()) {
         const auto& all = s.captures();
         const auto it = std::find_if(all.begin(), all.end(), [&](const auto& c) { return c.path == s.capture()->path(); });

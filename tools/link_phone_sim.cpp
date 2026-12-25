@@ -8,8 +8,8 @@
 // 1/N s instead), at most two frames ahead of the desktop's acks, dropping
 // frames rather than delaying them. Looks, libraries and deletions that arrive
 // are printed. Every line typed on stdin is sent as a look message,
-// {"id":…,"look":{…},"amount":1,"revision":1}; --look sends one from a file at
-// the start. Reconnects like the phone until --seconds have passed. Once a
+// {"id":…,"look":{…},"amount":1,"revision":1}, or as a library {"looks":[…]} or
+// a deletion {"id":…}; --look sends one from a file at the start. Reconnects like the phone until --seconds have passed. Once a
 // second and at the end: frames sent, dropped, and send → ack latency.
 #include "link_client.h"
 #include "makeup/capture.h"
@@ -44,10 +44,13 @@ static void print_latency(const char* label, std::vector<double> ms, int sent, i
     fflush(stdout);
 }
 
-static bool look_message(const std::string& text, std::string& out) {
+static bool typed_message(const std::string& text, std::string& out) {
     json j;
-    if (!wire::parse_object((const uint8_t*)text.data(), text.size(), j) || !wire::valid_look(j)) return false;
-    out = wire::encode(wire::Look, j);
+    if (!wire::parse_object((const uint8_t*)text.data(), text.size(), j)) return false;
+    if (wire::valid_library(j)) out = wire::encode(wire::Library, j);
+    else if (j.size() == 1 && wire::valid_delete(j)) out = wire::encode(wire::Delete, j);
+    else if (wire::valid_look(j)) out = wire::encode(wire::Look, j);
+    else return false;
     return true;
 }
 
@@ -75,7 +78,7 @@ int main(int argc, char** argv) {
         } else if (a == "--look") {
             std::ifstream f(v);
             const std::string text((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
-            if (!look_message(text, first_look)) die(v + " is not a look message");
+            if (!typed_message(text, first_look)) die(v + " is not a look message");
         } else die("unknown argument " + a);
     }
     std::string err;
@@ -155,7 +158,7 @@ int main(int argc, char** argv) {
                 else typed.append(buf, (size_t)r);
                 for (size_t nl; (nl = typed.find('\n')) != std::string::npos; typed.erase(0, nl + 1)) {
                     std::string msg;
-                    if (!look_message(typed.substr(0, nl), msg)) printf("not a look message\n");
+                    if (!typed_message(typed.substr(0, nl), msg)) printf("not a message\n");
                     else alive = c.send(msg);
                 }
             }

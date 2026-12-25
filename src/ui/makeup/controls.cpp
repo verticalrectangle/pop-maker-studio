@@ -42,7 +42,7 @@ static const ParamDesc* color_of(const SectionDesc& sec, const ParamDesc& p) {
     return nullptr;
 }
 
-static Prop number(const ParamDesc& p) {
+static Prop number(const ParamDesc& p, float now) {
     Prop o;
     const bool percent = !std::strcmp(p.unit, "%");
     o.scale = percent ? 100.f : 1.f;
@@ -50,7 +50,7 @@ static Prop number(const ParamDesc& p) {
     o.max = p.max * o.scale;
     o.def = p.def;
     const float span = o.max - o.min;
-    o.fmt = percent ? "%.0f%%" : !std::strcmp(p.unit, "mm") ? (span < 1.f ? "%.2f" : "%.1f mm") : !std::strcmp(p.unit, "°") ? "%.0f°"
+    o.fmt = percent ? "%.0f%%" : !std::strcmp(p.unit, "mm") ? (span < 1.f ? "%.2f mm" : std::fabs(now) >= 10.f ? "%.0f mm" : "%.1f mm") : !std::strcmp(p.unit, "°") ? "%.0f°"
           : !std::strcmp(p.unit, "×") ? "%.2f×" : span > 20.f ? "%.0f" : "%.2f";
     o.tip = *p.hint ? p.hint : nullptr;
     o.id = p.path;
@@ -59,7 +59,7 @@ static Prop number(const ParamDesc& p) {
 
 static void number_row(Session& s, const SectionDesc& sec, const ParamDesc& p) {
     float v = at(s.doc(), p.path).get<float>();
-    const PropEvent e = prop(p.label, &v, number(p));
+    const PropEvent e = prop(p.label, &v, number(p, v));
     if (e.changed) s.edit(step_label(sec, p), set(p.path, std::round((double)v * 10000.0) / 10000.0), p.path);
     if (e.committed) s.seal();
 }
@@ -215,17 +215,12 @@ static void section_menu(Session& s, const SectionDesc& sec) {
         s.edit("Paste " + name, paste_patch(s.clipboard));
         s.seal();
     }
-    if (submenu_begin(ico::eyedropper, "Take from another look")) {
-        const auto looks = s.looks();
-        for (const auto& l : looks) {
-            json d;
-            if (l.id == s.look() || !makeup::get(l.id, d)) continue;
-            ImGui::PushID(l.id.c_str());
-            if (menu_item(0, l.name.c_str(), nullptr, section_worn(d, sec))) {
-                s.edit(name + " from " + l.name, paste_patch(copy_section(d, sec.id)));
-                s.seal();
-            }
-            ImGui::PopID();
+    if (submenu_begin(ico::eyedropper, "Take from")) {
+        std::string id;
+        json d;
+        if (look_choices(s, "", &id, [&](const std::string& other) { return makeup::get(other, d) && section_worn(d, sec); }) && makeup::get(id, d)) {
+            s.edit(name + " from " + d.value("name", ""), paste_patch(copy_section(d, sec.id)));
+            s.seal();
         }
         submenu_end();
     }
@@ -246,7 +241,8 @@ static void shelf_row(Session& s, const SectionDesc& sec) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGui::PushID(sec.id);
 
-    const bool over = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows) && ImGui::IsMouseHoveringRect(p, {p.x + w, p.y + row});
+    // Also while a button is held, or pressing one of these tools would hide it.
+    const bool over = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(p, {p.x + w, p.y + row});
     const bool menu_open = ImGui::IsPopupOpen("menu");
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InvisibleButton("##open", {w - 38.f, head})) u.section = open ? "" : sec.id;
@@ -301,7 +297,7 @@ static void shelf_row(Session& s, const SectionDesc& sec) {
     if (!on) ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 0.4f);
     const bool changed = slider("##amount", &v, amount->min * 100.f, amount->max * 100.f, "%.0f%%");
     const bool finished = ImGui::IsItemDeactivatedAfterEdit();
-    if (ImGui::IsItemHovered()) tip(*amount->hint ? amount->hint : amount->label);
+    if (*amount->hint) tip(amount->hint);
     if (!on) ImGui::PopStyleVar();
     if (changed) {
         json patch = set(sec.amount, std::round((double)v) / 100.0);

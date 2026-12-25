@@ -110,7 +110,7 @@ void Session::reload() {
     known_rev_ = makeup::revision(look_);
 }
 
-void Session::select(const std::string& id) {
+void Session::select(std::string id) {
     if (id == look_ && known_rev_) return;
     seal();
     look_ = id;
@@ -169,7 +169,7 @@ void Session::redo() {
     if (const Step* s = history_.redo()) { const Step step = *s; apply(step.look, step.after); }
 }
 
-bool Session::store(const std::string& id, const std::string& name) {
+bool Session::store(std::string id, const std::string& name) {
     std::string err;
     const std::string to = makeup::save(id, name, &err);
     if (to.empty()) {
@@ -217,7 +217,7 @@ std::string Session::create() {
     return id;
 }
 
-std::string Session::duplicate(const std::string& id) {
+std::string Session::duplicate(std::string id) {
     json d;
     if (!makeup::get(id, d)) return "";
     const std::string name = d["name"].get<std::string>().substr(0, 70);
@@ -235,7 +235,7 @@ std::string Session::duplicate(const std::string& id) {
 }
 
 // Takes a look out of the library, keeping its saved version for undo.
-void Session::drop(const std::string& id) {
+void Session::drop(std::string id) {
     json saved;
     const bool stored = makeup::saved(id, saved);
     if (!makeup::remove(id)) return;
@@ -253,7 +253,7 @@ void Session::drop(const std::string& id) {
     }
 }
 
-void Session::remove(const std::string& id) {
+void Session::remove(std::string id) {
     const auto* l = info(id);
     json d;
     if (!l || l->builtin || !makeup::get(id, d)) return;
@@ -284,7 +284,7 @@ bool Session::store_details(const std::string& id, const std::string& name, cons
     return put_live(id, std::move(live), &err);
 }
 
-void Session::set_details(const std::string& id, const std::string& name, const std::vector<std::string>& tags) {
+void Session::set_details(std::string id, const std::string& name, const std::vector<std::string>& tags) {
     const auto* l = info(id);
     json before, after;
     if (!l || l->builtin || name.empty() || !makeup::get(id, before)) return;
@@ -545,6 +545,7 @@ void Session::link_send() {
 void Session::tick(double dt) {
     now_ += dt;
     link_status_ = link_.status();
+    if (!link_status_.device.empty()) device_ = link_status_.device;
     link_events();
 
     const uint64_t rev = makeup::revision(look_);

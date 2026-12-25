@@ -192,6 +192,7 @@ static int display_connection() {
             auto get = lib ? (int (*)(void*))dlsym(lib, "wl_display_get_fd") : nullptr;
             return get ? get(glfwGetWaylandDisplay()) : -1;
         }
+        if (glfwGetPlatform() != GLFW_PLATFORM_X11) return -1;
         void* lib = dlopen("libX11.so.6", RTLD_LAZY);
         auto get = lib ? (int (*)(void*))dlsym(lib, "XConnectionNumber") : nullptr;
         return get ? get(glfwGetX11Display()) : -1;
@@ -327,8 +328,15 @@ int main(int argc, char** argv) {
     // from under an open project.
     cache_prune();
 
+    // --offscreen: no window and no display server, on the real graphics card.
+    // For tests and measurements driven over IPC.
+    bool offscreen = false;
+    for (int i = 1; i < argc; ++i) offscreen |= std::string(argv[i]) == "--offscreen";
+    if (offscreen) glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_NULL);
+
     glfwSetErrorCallback(glfw_error_callback);
     if (!glfwInit()) return 1;
+    if (offscreen) glfwWindowHint(GLFW_CONTEXT_CREATION_API, GLFW_EGL_CONTEXT_API);
 
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
@@ -374,6 +382,7 @@ int main(int argc, char** argv) {
     ImGui_ImplGlfw_InitForOpenGL(window, false);
     ImGui_ImplOpenGL3_Init("#version 330");
     install_input_callbacks(window);
+    if (offscreen) ImGui_ImplGlfw_CursorEnterCallback(window, GLFW_TRUE);   // the pointer is whatever IPC says, not a real one
 
     AppState state;
     app_init(state);
@@ -564,6 +573,7 @@ int main(int argc, char** argv) {
         // th/perf-finish: swap timer + per-frame sample. frame_sample feeds
         // get_perf_stats' ui_frame_ms ring every presented frame (not just
         // during benches); S_SWAP covers the vsync-wait-inclusive present.
+        if (offscreen) glFinish();   // nothing waits for a display: count the drawing itself
         auto t0swap = std::chrono::steady_clock::now();
         static auto s_prev_present = std::chrono::steady_clock::now();
         glfwSwapBuffers(window);

@@ -29,13 +29,14 @@ public:
 
     // ── Looks ──
     // Every change to a look goes through here, so all of it can be undone.
+    // Ids are taken by value: callers pass look(), which these change.
     const std::vector<makeup::LookInfo>& looks() const { return looks_; }
     const makeup::LookInfo* info(const std::string& id) const;
     const makeup::LookInfo& current() const;
     const std::string& look() const { return look_; }
     const json& doc() const { return doc_; }       // the current look, edits included
     uint64_t revision() const { return known_rev_; }
-    void select(const std::string& id);
+    void select(std::string id);
 
     // `gesture` names a continuous edit (a drag); seal() ends it.
     bool edit(const std::string& label, const json& patch, const std::string& gesture = {});
@@ -48,9 +49,9 @@ public:
     bool save_as(const std::string& name);
     void revert();
     std::string create();                          // a bare face to start from
-    std::string duplicate(const std::string& id);
-    void remove(const std::string& id);
-    void set_details(const std::string& id, const std::string& name, const std::vector<std::string>& tags);
+    std::string duplicate(std::string id);
+    void remove(std::string id);
+    void set_details(std::string id, const std::string& name, const std::vector<std::string>& tags);
     std::string import_file(const std::string& path);
     bool export_file(const std::string& id, const std::string& path);
 
@@ -78,6 +79,7 @@ public:
     const makeup::LinkStatus& link() const { return link_status_; }
     std::shared_ptr<const makeup::LinkPairing> pairing() const;
     bool link_on() const { return link_status_.state != makeup::LinkState::Off; }
+    const std::string& device() const { return device_; }      // the last phone seen
     bool link_lost() const { return lost_; }       // the phone on the stage went away
     void link_start();
     void link_stop();
@@ -98,8 +100,8 @@ private:
     void apply(const std::string& id, const json& doc);
     void changed_outside(const std::string& label, const std::string& gesture);
     void reload();
-    void drop(const std::string& id);
-    bool store(const std::string& id, const std::string& name);
+    void drop(std::string id);
+    bool store(std::string id, const std::string& name);
     bool store_details(const std::string& id, const std::string& name, const json& tags);
     void link_events();
     void link_send();
@@ -128,6 +130,7 @@ private:
 
     makeup::Link link_;
     makeup::LinkStatus link_status_;
+    std::string device_;
     double last_frame_at_ = -1e9;
     uint64_t library_sum_ = 0;     // of the saved looks last sent
     std::set<std::string> told_;   // looks the phone has

@@ -56,6 +56,19 @@ The **glass FX system** lets effect bricks apply pre-composite to a single clip 
 
 ---
 
+## Makeup studio
+
+Design makeup on your own face and see it live. Open it with the Makeup switch in the top bar, from the home screen, or with `Ctrl+2`.
+
+- **Your face.** Link your iPhone: press the phone button, then scan the code from the makeup studio on the phone. Both screens show the same look on the same face, and you can change it on either one. Without the phone, open a face recording; while the phone is linked, the record button makes a new one.
+- **Looks.** Every card in the library shows that look on you. Click one to wear it, press `+` to start from a bare face. Changes stay unsaved until you press **Save look**, survive closing the app, and never touch the included looks: saving one of those makes a look of your own. Drop a `.look.json` file on the window to add a look someone shared.
+- **Makeup.** Each product has its amount and a switch that takes it off without losing its settings. Open it for colors, finish and shape. The eye button shows that product alone; the menu beside it copies it to another look or takes it from one. The rings on the face can be dragged: blush, contour, crease, wing and lip line.
+- **Looking closely.** Scroll to zoom, drag to move, or jump to the eyes, lips or cheeks and stay on them while you move. Hold `B` for the bare face, press `C` to compare side by side with your bare face, the last saved version or another look. The camera button saves a picture.
+
+Undo (`Ctrl+Z`) covers everything done to looks, on both devices. How it works inside: [docs/MAKEUP.md](docs/MAKEUP.md).
+
+---
+
 ## Text rendering
 
 Lyric and subtitle clips support per-clip visual styling: shadow (offset, color), stroke (width, color), glow (multi-pass radial bloom, radius, color), and background box (color, padding, corner radius). All layers are rendered in order — glow → background → shadow → stroke → text — via a shared `text_renderer` module used by both the canvas preview and the export renderer, guaranteeing pixel-exact correspondence.

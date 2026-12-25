@@ -115,6 +115,8 @@ _CATEGORIES: dict[str, list[str]] = {
     "makeup": [
         "makeup_schema", "makeup_list", "makeup_get", "makeup_patch", "makeup_put",
         "makeup_revert", "makeup_save", "makeup_rename", "makeup_delete",
+        "makeup_import", "makeup_export", "makeup_studio", "makeup_studio_set",
+        "makeup_studio_undo", "makeup_studio_redo", "makeup_studio_link", "makeup_studio_snapshot",
     ],
     "audio": [
         "analyze_audio", "get_audio_analysis", "load_audio_analysis", "get_audio_perf",
@@ -3164,6 +3166,103 @@ Tool(
                     "id": {"type": "string", "description": "Look id (see makeup_list)"},
                 },
                 "required": ["id"],
+            },
+        ),
+        Tool(
+            name="makeup_import",
+            description="Add a makeup look file as a new user look, not saved yet (see makeup_save). Returns its id.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "A look file (.json)"},
+                    "text": {"type": "string", "description": "Or its content"},
+                },
+            },
+        ),
+        Tool(
+            name="makeup_export",
+            description="Write a look, live edits included, to a file that can be shared and imported.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string", "description": "Look id (see makeup_list)"},
+                    "path": {"type": "string"},
+                },
+                "required": ["id", "path"],
+            },
+        ),
+        Tool(
+            name="makeup_studio",
+            description=(
+                "What the makeup studio shows: open, look, dirty, picture (live phone or a recording, frame, "
+                "playing), zoom, compare, solo, section, history, handles on the face with their screen "
+                "positions, and the phone link. Read-only."
+            ),
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="makeup_studio_set",
+            description=(
+                "Drive the makeup studio like a user: open it, choose the look and the picture, move through a "
+                "recording, zoom, compare. Give only what should change. Edit the look itself with makeup_patch; "
+                "that is one undo step. Returns the same as makeup_studio."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "open": {"type": "boolean", "description": "Show the studio, or go back to the editor"},
+                    "look": {"type": "string", "description": "Look id to work on"},
+                    "source": {"type": "string", "description": "live, none, or the path of a recording (see picture.captures)"},
+                    "frame": {"type": "integer", "description": "Frame of the recording; pauses"},
+                    "time": {"type": "number", "description": "Seconds into the recording; pauses"},
+                    "condition": {"type": "string", "description": "Jump to a step of a guided recording"},
+                    "playing": {"type": "boolean"},
+                    "loop": {"type": "boolean"},
+                    "frozen": {"type": "boolean", "description": "Hold the live picture"},
+                    "zoom": {"description": "all, face, eyes, lips, cheeks (follows the face), or screen units per picture pixel"},
+                    "compare": {"type": "string", "description": "off, bare, saved, or a look id to show left of the split"},
+                    "split": {"type": "number", "description": "0..1"},
+                    "bare": {"type": "boolean", "description": "Show the bare face"},
+                    "solo": {"type": "string", "description": "Section to show alone, empty for all"},
+                    "section": {"type": "string", "description": "Section to open, empty for none"},
+                    "amount": {"type": "number", "description": "Strength of the whole look, 0..2, 1 as designed"},
+                },
+            },
+        ),
+        Tool(
+            name="makeup_studio_undo",
+            description="Undo the last change made to a look in the makeup studio, by anyone.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="makeup_studio_redo",
+            description="Redo what makeup_studio_undo took back.",
+            inputSchema={"type": "object", "properties": {}},
+        ),
+        Tool(
+            name="makeup_studio_link",
+            description=(
+                "The live link to the user's iPhone: start (listens; the user scans the code on screen), stop, "
+                "forget (the phone has to scan again), record_start and record_stop (record its picture)."
+            ),
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "action": {"type": "string", "enum": ["start", "stop", "forget", "record_start", "record_stop"]},
+                },
+                "required": ["action"],
+            },
+        ),
+        Tool(
+            name="makeup_studio_snapshot",
+            description="Save the studio's current picture with the whole look on it as a PNG, at the camera's resolution.",
+            inputSchema={
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string"},
+                    "before_after": {"type": "boolean", "description": "Bare face on the left"},
+                },
+                "required": ["path"],
             },
         ),
     ]

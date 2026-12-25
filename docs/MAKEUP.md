@@ -35,6 +35,14 @@ that are pure data, and a studio on the desktop and on the phone.
 | `link.{h,cpp}` | Studio Link server (desktop) |
 | `link_wire.{h,cpp}` | Studio Link framing, message checks, pairing URI, TLS settings |
 
+The desktop studio is `src/ui/workspace_makeup.cpp` and `src/ui/makeup/`:
+`session` holds the work (look, history, picture, phone) and is the only thing
+that changes looks, `render` draws the stage and the look cards, `view` keeps a
+part of the face in place, and each panel is one file that builds its controls
+from `schema()`. `studio-smoke` tests what needs no window. `pop-maker-studio
+--offscreen` runs the app without a display on the real graphics card, driven
+over IPC.
+
 `src/arkit_face.*` is the face slot. `src/arkit_eyes.*` measures the eyelids,
 lips and brows on each frame's own pixels; everything that has to sit on them
 uses that measurement, not ARKit's mesh.
@@ -130,7 +138,8 @@ live face.
 **Transport.** The desktop listens on TCP `47820`; the phone connects. TLS 1.2
 with a pre-shared key (`TLS_PSK_WITH_AES_128_GCM_SHA256`); no plaintext mode.
 PSK identity: the 16-hex-digit pairing id. PSK: 32 random bytes. The server
-listens only while the studio is open with the link enabled.
+listens only while the link is on; it is off until the user turns it on, and
+then comes back with the studio.
 
 **Pairing.** The desktop shows a QR code:
 

@@ -31,12 +31,8 @@ static void compare_menu(Session& s) {
     if (menu_item(0, "Bare face", "C", true, s.compare == Compare::Bare)) choose(Compare::Bare);
     if (menu_item(0, "Last saved version", nullptr, s.current().dirty, s.compare == Compare::Saved)) choose(Compare::Saved);
     menu_line();
-    for (const auto& l : s.looks()) {
-        if (l.id == s.look()) continue;
-        ImGui::PushID(l.id.c_str());
-        if (menu_item(0, l.name.c_str(), nullptr, true, s.compare == Compare::Look && s.compare_look == l.id)) choose(Compare::Look, l.id);
-        ImGui::PopID();
-    }
+    std::string id;
+    if (look_choices(s, s.compare == Compare::Look ? s.compare_look : "", &id)) choose(Compare::Look, id);
 }
 
 static std::string other_name(const Session& s) {
@@ -147,7 +143,7 @@ static bool grips(Session& s, ImDrawList* dl, ImVec2 o, bool hovered, bool visib
         const ImVec2 c = u.grips[(size_t)i].at;
         const bool held = !s_held.id.empty(), me = i == hot;
         if (held && !me) continue;                 // out of the way while one is in hand
-        const float a = me ? 1.f : hovered ? 0.75f : 0.35f, r = me ? 7.f : 5.5f;
+        const float a = me ? 1.f : hovered ? 0.8f : 0.5f, r = me ? 7.f : 5.5f;
         dl->AddCircle(c, r + 1.2f, hex(0x000000, 0.45f * a), 28, 2.f);
         dl->AddCircle(c, r, hex(0xFFFFFF, a), 28, 1.6f);
         dl->AddCircleFilled(c, 1.6f, hex(0xFFFFFF, a), 12);

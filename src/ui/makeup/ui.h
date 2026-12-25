@@ -49,6 +49,9 @@ void import_look_dialog(Session& s);
 // A product drawn as a small line icon; `key` is the schema's icon.
 void product_icon(ImDrawList* dl, const std::string& key, ImVec2 center, float size, ImU32 col);
 
+// The other looks, scrolling when there are many: true when one is picked.
+bool look_choices(Session& s, const std::string& selected, std::string* picked, const std::function<bool(const std::string&)>& usable = {});
+
 ImU32 swatch(const std::string& hex);
 std::string sentence(std::string s);                   // "look_left" → "Look left"
 std::string capture_title(const makeup::CaptureInfo& c);

@@ -70,3 +70,12 @@ if(NOT PMS_HEADLESS AND NOT APPLE)
         target_compile_definitions(${_name} PRIVATE PMS_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     endforeach()
 endif()
+
+# studio-smoke: the desktop studio's logic without its window.
+if(NOT PMS_ENGINE_ONLY AND NOT PMS_HEADLESS)
+    add_executable(studio-smoke tools/studio_smoke.cpp
+        src/ui/makeup/document.cpp src/ui/makeup/history.cpp src/ui/makeup/view.cpp)
+    target_link_libraries(studio-smoke PRIVATE pms-engine)
+    target_include_directories(studio-smoke PRIVATE src ${CMAKE_SOURCE_DIR}/vendor)
+    set_target_properties(studio-smoke PROPERTIES CXX_STANDARD 20)
+endif()
