@@ -13,6 +13,8 @@ void workspace_makeup(AppState& state, ImVec2 pos, ImVec2 size);
 void workspace_makeup_title(float x0, float x1, float y);
 float workspace_makeup_actions(float right, float cy);
 
+void workspace_makeup_open(const std::string& look);   // switch to the workspace, wearing this look
+
 void workspace_makeup_init();              // once, at startup
 void workspace_makeup_shutdown();
 bool workspace_makeup_busy();              // its picture is moving: keep drawing

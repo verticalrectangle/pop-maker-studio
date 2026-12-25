@@ -212,10 +212,6 @@ void shell_topbar_home(AppState& state) {
     draw_text(dl, Text::Strong, {46.f, 0.f}, {260.f, metric::topbar}, color::text, "Pop Maker Studio");
     ImGui::SetCursorScreenPos({W - 24.f - 32.f, cy - 16.f});
     if (icon_button("##settings", ico::gear_six, "Settings", {.size = 32.f})) state.show_settings_modal = true;
-    // Looks need no project: the studio opens straight from here.
-    const float mw = 138.f;
-    ImGui::SetCursorScreenPos({W - 24.f - 32.f - 8.f - mw, cy - metric::row * 0.5f});
-    if (button("Makeup studio", {.icon = ico::eye_closed, .width = mw, .tip = "Design makeup looks on your own face", .shortcut = "Ctrl+2"})) shell_show(Workspace::Makeup);
 }
 
 // ── Rail and library ─────────────────────────────────────────────────────────

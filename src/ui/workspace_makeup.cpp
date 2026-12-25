@@ -1,4 +1,5 @@
 #include "workspace_makeup.h"
+#include "shell.h"
 #include "makeup/levers.h"
 #include "makeup/ui.h"
 #include "prefs.h"
@@ -33,6 +34,13 @@ static bool pane(const char* id, ImVec2 min, ImVec2 max, ImU32 bg) {
     const bool shown = ImGui::BeginChild(id, {max.x - min.x, max.y - min.y}, 0, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleColor();
     return shown;
+}
+
+void workspace_makeup_open(const std::string& look) {
+    Session& s = Session::get();
+    s.open();
+    s.select(look);
+    shell_show(Workspace::Makeup);
 }
 
 void workspace_makeup(AppState&, ImVec2 o, ImVec2 size) {

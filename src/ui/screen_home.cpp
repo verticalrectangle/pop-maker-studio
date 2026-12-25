@@ -5,11 +5,13 @@
 #include "settings.h"
 #include "shell.h"
 #include "studio_shared.h"
+#include "workspace_makeup.h"
 #include "../audio.h"
 #include "../engine_seams.h"
 #include "../filepicker.h"
 #include "../globals.h"
 #include "../history.h"
+#include "../makeup/makeup.h"
 #include "../project.h"
 #include "../transcribe.h"
 #include "../video.h"
@@ -38,7 +40,6 @@ static bool project_has_content(const AppState& s) {
 
 void autosave_tick(AppState& state, float dt) {
     static float    accum    = 0.f;
-    static int      last_pos = -999999;  // history cursor at the last successful write
     const float     INTERVAL = 20.f;     // seconds between recovery writes
 
     accum += dt;
@@ -157,21 +158,115 @@ static std::string when(const std::string& path) {
     return b;
 }
 
-static void format_card(AppState& state, OutputFormat f, const char* name, const char* hint, float rw, float rh, float w) {
+static void format_card(AppState& state, OutputFormat f, const char* name, const char* hint, float rw, float rh, float w, float h) {
     ImGui::PushID(name);
-    const float h = 104.f;
     if (ImGui::InvisibleButton("##new", {w, h})) project_new(state, f);
     ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     float hv = anim(ImGui::GetItemID(), ImGui::IsItemHovered());
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(a, b, mix(color::panel, color::raised, hv), radius::l);
-    ImVec2 c{a.x + 44.f, (a.y + b.y) * 0.5f}, r0{snap(c.x - rw * 0.5f), snap(c.y - rh * 0.5f)};
+    ImVec2 c{(a.x + b.x) * 0.5f, a.y + (h - 48.f) * 0.5f + 4.f}, r0{snap(c.x - rw * 0.5f), snap(c.y - rh * 0.5f)};
     dl->AddRectFilled(r0, {r0.x + rw, r0.y + rh}, mix(hex(0x2B2B31), fade(color::accent, 0.22f), hv), 4.f);
     dl->AddRect(r0, {r0.x + rw, r0.y + rh}, mix(hex(0x55555F), color::accent, hv), 4.f, 0, 1.5f);
     draw_icon(dl, ico::plus, c, 16.f, mix(color::text_2, color::accent, hv));
-    draw_text(dl, Text::Strong, {a.x + 88.f, c.y - 21.f}, {b.x - 12.f, c.y - 1.f}, color::text, name);
-    draw_text(dl, Text::Caption, {a.x + 88.f, c.y + 1.f}, {b.x - 12.f, c.y + 19.f}, color::text_3, hint);
+    draw_text(dl, Text::Strong, {a.x + 8.f, b.y - 50.f}, {b.x - 8.f, b.y - 30.f}, color::text, name, Align::Center);
+    draw_text(dl, Text::Caption, {a.x + 8.f, b.y - 30.f}, {b.x - 8.f, b.y - 12.f}, color::text_3, hint, Align::Center);
     ImGui::PopID();
+}
+
+// A pan of powder. `lit` 0..1 brings it forward.
+static void draw_pan(ImDrawList* dl, ImVec2 c, float r, const std::string& hex_color, float lit) {
+    unsigned rgb = 0;
+    sscanf(hex_color.c_str(), "#%x", &rgb);
+    const ImU32 col = hex(rgb);
+    dl->AddCircleFilled(c, r + 2.f, hex(0x000000, 0.35f), 48);
+    dl->AddCircleFilled(c, r, mix(mix(col, hex(0x000000), 0.10f), col, lit), 48);
+    // Light from the upper left on a pressed, slightly domed surface.
+    dl->PathArcTo(c, r - 1.f, 3.4f, 5.0f, 24);
+    dl->PathStroke(hex(0xFFFFFF, 0.22f + 0.12f * lit), 0, 1.5f);
+    dl->PathArcTo(c, r - 1.f, 0.3f, 1.9f, 24);
+    dl->PathStroke(hex(0x000000, 0.22f), 0, 1.5f);
+}
+
+// Reading the looks is not free and they do not change while this page shows.
+static const std::vector<makeup::LookInfo>& home_looks() {
+    static std::vector<makeup::LookInfo> looks;
+    static double read_at = -10.0;
+    if (ImGui::GetTime() - read_at > 2.0) { looks = makeup::list(); read_at = ImGui::GetTime(); }
+    return looks;
+}
+
+static void makeup_card(float w, float h) {
+    if (ImGui::InvisibleButton("##makeup", {w, h})) shell_show(Workspace::Makeup);
+    const ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    const float hv = anim(ImGui::GetItemID(), ImGui::IsItemHovered());
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(a, b, mix(color::panel, color::raised, hv), radius::l);
+
+    // An open palette with one shade of every look.
+    std::vector<std::string> shades;
+    for (const auto& l : home_looks())
+        for (const auto& s : l.swatches)
+            if (std::find(shades.begin(), shades.end(), s) == shades.end()) { shades.push_back(s); break; }
+    const int rows = h > 160.f ? 3 : 2;
+    const float step = (h - 40.f) / (float)rows, r = step * 0.40f;
+    const int cols = std::min({w > 520.f ? 5 : w > 420.f ? 4 : 3, (int)shades.size() / rows});
+    const float px = b.x - 20.f - step * (float)cols;
+    if (cols > 0) {
+        dl->AddRectFilled({px - 8.f, a.y + 12.f}, {b.x - 12.f, b.y - 12.f}, hex(0x000000, 0.28f), radius::l);
+        for (int i = 0; i < rows * cols; ++i)
+            draw_pan(dl, {px + step * ((float)(i % cols) + 0.5f), a.y + 20.f + step * ((float)(i / cols) + 0.5f)}, r, shades[(size_t)i], hv);
+    }
+    const float x = a.x + 24.f, xe = px - 20.f;
+    const float y = (a.y + b.y) * 0.5f - 48.f;
+    draw_text(dl, Text::Title, {x, y - 4.f}, {xe, y + 24.f}, color::text, "Design makeup looks");
+    draw_text(dl, Text::Label, {x, y + 26.f}, {xe, y + 46.f}, color::text_2, "On your own face, live from");
+    draw_text(dl, Text::Label, {x, y + 44.f}, {xe, y + 64.f}, color::text_2, "your phone or a recording");
+    draw_text(dl, Text::Strong, {x, y + 74.f}, {xe, y + 94.f}, mix(color::accent, color::text, hv * 0.5f), "Open the studio");
+}
+
+static void look_card(const makeup::LookInfo& l, float w) {
+    Card c{.w = w, .h = 112.f, .title = l.name};
+    ImGui::PushID(l.id.c_str());
+    CardEvent e = card_begin("look", c);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float hv = anim(ImGui::GetID("lit"), e.hovered);
+    dl->AddRectFilled(e.pic_min, e.pic_max, mix(color::panel, color::raised, hv), radius::m);
+    const int n = (int)l.swatches.size();
+    const float step = std::min(42.f, (e.pic_max.x - e.pic_min.x - 16.f) / (float)std::max(n, 1));
+    for (int i = 0; i < n; ++i)
+        draw_pan(dl, {(e.pic_min.x + e.pic_max.x) * 0.5f + ((float)i - (float)(n - 1) * 0.5f) * step, (e.pic_min.y + e.pic_max.y) * 0.5f},
+                 step * 0.38f, l.swatches[(size_t)i], hv);
+    card_end(e, c);
+    ImGui::PopID();
+    if (e.clicked) workspace_makeup_open(l.id);
+}
+
+// Where files can be dropped: the whole window takes them, this says so.
+static void drop_area(ImVec2 size, const char* title, const char* hint) {
+    const ImVec2 a = ImGui::GetCursorScreenPos(), b{a.x + size.x, a.y + size.y};
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float r = radius::l;
+    const ImU32 col = hex(0x3A3A42);
+    auto dashes = [&](ImVec2 p, ImVec2 q) {
+        const float len = std::max(std::fabs(q.x - p.x), std::fabs(q.y - p.y)), dx = (q.x - p.x) / len, dy = (q.y - p.y) / len;
+        const int n = std::max(1, (int)std::round(len / 12.f));
+        for (int i = 0; i < n; ++i) {
+            const float f = len * ((float)i + 0.2f) / (float)n, t = len * ((float)i + 0.8f) / (float)n;
+            dl->AddLine({p.x + dx * f, p.y + dy * f}, {p.x + dx * t, p.y + dy * t}, col, 1.5f);
+        }
+    };
+    dashes({a.x + r, a.y}, {b.x - r, a.y}); dashes({a.x + r, b.y}, {b.x - r, b.y});
+    dashes({a.x, a.y + r}, {a.x, b.y - r}); dashes({b.x, a.y + r}, {b.x, b.y - r});
+    const float turn = 1.5707963f;
+    const ImVec2 mid[4] = {{b.x - r, b.y - r}, {a.x + r, b.y - r}, {a.x + r, a.y + r}, {b.x - r, a.y + r}};
+    for (int i = 0; i < 4; ++i) {
+        dl->PathArcTo(mid[i], r, turn * ((float)i + 0.12f), turn * ((float)i + 0.88f), 8);
+        dl->PathStroke(col, 0, 1.5f);
+    }
+    ImGui::BeginChild(title, size, 0, ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    empty_state(ico::film_slate, title, hint);
+    ImGui::EndChild();
 }
 
 // The poster at its own shape over a dimmed, cropped copy of itself, so
@@ -247,28 +342,39 @@ void ui_home(AppState& state) {
     shell_topbar_home(state);
     ImGui::SetCursorPos({0.f, metric::topbar});
     ImGui::BeginChild("##home", {W, H - metric::topbar});
-    const float side = std::max(24.f, (W - 1320.f) * 0.5f), cw = std::min(W - side * 2.f, 1320.f);
-    ImGui::SetCursorPos({side, H > 900.f ? 40.f : 20.f});
+    const float widest = 1480.f;
+    const float side = std::max(24.f, std::floor((W - widest) * 0.5f)), cw = std::min(W - side * 2.f, widest);
+    const bool roomy = H > 900.f;
+    const float top = roomy ? 40.f : 20.f;
+    ImGui::SetCursorPos({side, top});
     ImGui::BeginGroup();
 
-    text(Text::Title, "New project", color::text, cw);
+    // Video on the left, makeup on the right, equally tall.
+    const float fh = roomy ? 164.f : 132.f, bh = 40.f, block = fh + 12.f + bh;
+    const float vw = std::floor((cw - 32.f) * 0.56f), mx = side + vw + 32.f;
+    text(Text::Title, "New video", color::text, vw);
+    ImGui::SetCursorPos({mx, top});
+    text(Text::Title, "Makeup studio", color::text, cw - vw - 32.f);
     gap(space::m);
-    const float bw = 168.f, fw = std::floor((cw - bw - 36.f) / 3.f);
-    float y0 = ImGui::GetCursorPosY();
-    format_card(state, OutputFormat::Vertical, "Vertical", "9:16  Reels, TikTok", 36.f, 64.f, fw);
+    const float y0 = ImGui::GetCursorPosY();
+    ImGui::SetCursorPos({mx, y0});
+    makeup_card(cw - vw - 32.f, block);
+    ImGui::SetCursorPos({side, y0});
+    const float fw = std::floor((vw - 24.f) / 3.f), bw = std::floor((vw - 12.f) / 2.f), k = roomy ? 1.f : 0.8f;
+    format_card(state, OutputFormat::Vertical, "Vertical", "9:16  Reels, TikTok", 40.f * k, 71.f * k, fw, fh);
     ImGui::SameLine(0.f, 12.f);
-    format_card(state, OutputFormat::Horizontal, "Landscape", "16:9  YouTube", 64.f, 36.f, fw);
+    format_card(state, OutputFormat::Horizontal, "Landscape", "16:9  YouTube", 78.f * k, 44.f * k, fw, fh);
     ImGui::SameLine(0.f, 12.f);
-    format_card(state, OutputFormat::Square, "Square", "1:1  Feed posts", 48.f, 48.f, fw);
+    format_card(state, OutputFormat::Square, "Square", "1:1  Feed posts", 56.f * k, 56.f * k, fw, fh);
+    ImGui::SetCursorPos({side, y0 + fh + 12.f});
+    if (button("Open project", {.icon = ico::folder_open, .width = bw, .height = bh, .shortcut = "Ctrl+O"})) project_open(state);
     ImGui::SameLine(0.f, 12.f);
-    float bx = ImGui::GetCursorPosX();
-    if (button("Open project", {.icon = ico::folder_open, .width = bw, .height = 48.f, .shortcut = "Ctrl+O"})) project_open(state);
-    ImGui::SetCursorPos({bx, y0 + 56.f});
-    if (button("Import media", {.icon = ico::download_simple, .width = bw, .height = 48.f, .tip = "Starts a new project with the file"})) {
+    if (button("Import media", {.icon = ico::download_simple, .width = bw, .height = bh, .tip = "Starts a new project with the file"})) {
         std::string p = filepicker_open("Import media", "Media", "*.mp4 *.mov *.mkv *.webm *.wav *.mp3 *.m4a *.flac *.aac *.jpg *.jpeg *.png *.webp *.heic");
         if (!p.empty()) { enter_new_project(state); library_add_media(state, p); }
     }
-    ImGui::SetCursorPos({side, y0 + 104.f + 28.f});
+    const float after = y0 + block + (roomy ? 36.f : 24.f);
+    ImGui::SetCursorPos({side, after});
 
     std::string rname, rwhen;
     if (!state.in_studio && recovery_available(&rname, &rwhen)) {
@@ -282,32 +388,61 @@ void ui_home(AppState& state) {
         if (button("Discard", {.kind = Kind::Ghost, .width = 88.f})) recovery_clear();
         ImGui::SameLine(0.f, 8.f);
         if (button("Restore", {.width = 96.f})) restore_recovery(state);
-        ImGui::SetCursorPos({side, y0 + 104.f + 28.f + 56.f + 28.f});
+        ImGui::SetCursorPos({side, after + 56.f + 28.f});
     }
 
     std::vector<std::string> all = recent_projects_all();
     static std::string s_query;
+    static bool s_all = false;           // past the first two rows
+    text(Text::Title, "Projects", color::text, 200.f);
+    if (all.size() > 8) {
+        ImGui::SameLine();
+        ImGui::SetCursorPosX(side + cw - 240.f);
+        search("find", &s_query, "Find a project", 240.f);
+    } else s_query.clear();
+    gap(space::m);
     if (all.empty()) {
-        ImGui::BeginChild("##none", {cw, std::max(220.f, H - metric::topbar - ImGui::GetCursorPosY() - 40.f)});
-        empty_state(ico::film_slate, "Your projects show up here", "Pick a format above, or drop a video, a song or a project file anywhere in this window.");
-        ImGui::EndChild();
+        drop_area({cw, roomy ? 240.f : 190.f}, "Your projects show up here", "Pick a format above, or drop a video, a song or a project anywhere in this window.");
     } else {
-        text(Text::Title, "Recent", color::text, 200.f);
-        if (all.size() > 8) {
-            ImGui::SameLine(side + cw - 240.f);
-            search("find", &s_query, "Find a project", 240.f);
-        } else s_query.clear();
-        gap(space::m);
-        Grid g(196.f, 20.f, cw);
-        bool any = false;
+        const float spacing = 20.f;
+        Grid g(all.size() <= 4 ? 280.f : all.size() <= 12 ? 226.f : 196.f, spacing, cw);
+        const int cols = g.columns();
+        const bool fold = s_query.empty() && !s_all && (int)all.size() > 2 * cols;
+        int shown = 0;
         for (const std::string& p : all) {
             if (!lib_search_match(s_query, fs::path(p).stem().string().c_str())) continue;
-            any = true;
+            if (fold && shown == 2 * cols) break;
+            ++shown;
             g.next();
             project_card(state, p, g.cell_w());
             if (state.in_studio) break;
         }
-        if (!any) empty_state(ico::magnifying_glass, "No project with that name", nullptr);
+        if (!shown) empty_state(ico::magnifying_glass, "No project with that name", nullptr);
+        else if (s_query.empty() && shown < cols && !state.in_studio) {
+            ImGui::SameLine(0.f, spacing);
+            drop_area({side + cw - ImGui::GetCursorPosX(), std::floor(g.cell_w() * 0.72f)}, "Drop files here", "A video, a song or a project");
+        }
+        if (fold) {
+            gap(space::m);
+            const std::string more = "Show all " + std::to_string(all.size());
+            if (button(more.c_str(), {.kind = Kind::Ghost, .icon = ico::caret_down})) s_all = true;
+        }
+    }
+
+    // Two rows of looks: a click opens the studio wearing it.
+    if (!state.in_studio && !home_looks().empty()) {
+        gap(roomy ? 36.f : 24.f);
+        text(Text::Title, "Makeup looks", color::text, 300.f);
+        gap(space::m);
+        Grid g(168.f, 16.f, cw);
+        const int cols = g.columns();
+        int n = 0;
+        for (const auto& l : home_looks()) {
+            if (l.swatches.empty()) continue;   // a bare face
+            if (n++ == 2 * cols) break;
+            g.next();
+            look_card(l, g.cell_w());
+        }
     }
     gap(space::xxl);
     ImGui::EndGroup();
