@@ -2,9 +2,9 @@
   "version": 2,
   "name": "Latte",
   "tags": ["everyday", "warm", "evening"],
-  "base": {"coverage": 0.4, "smooth": 0.35, "concealer": 0.6, "even": 0.25, "finish": 0.25},
-  "contour": {"amount": 0.15, "bronzer": 0.38, "bronzer_color": "#c4937f"},
-  "blush": {"color": "#cf8f80", "amount": 0.2, "shape": "draped"},
+  "base": {"coverage": 0.4, "smooth": 0.35, "concealer": 0.6, "even": 0.5, "finish": 0.25},
+  "contour": {"amount": 0.15, "bronzer": 0.3, "bronzer_color": "#c39a90"},
+  "blush": {"color": "#cd8f8a", "amount": 0.2, "shape": "draped"},
   "highlight": {"amount": 0.35, "color": "#ffdcc0"},
   "shadow": {
     "amount": 0.85,

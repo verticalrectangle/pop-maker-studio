@@ -2,8 +2,8 @@
   "version": 2,
   "name": "Clean",
   "tags": ["everyday", "natural", "dewy"],
-  "base": {"coverage": 0.25, "smooth": 0.25, "concealer": 0.5, "even": 0.2, "finish": 0.35},
-  "blush": {"color": "#e0948a", "amount": 0.24, "shape": "apples", "softness": 0.85, "nose": 0.15},
+  "base": {"coverage": 0.25, "smooth": 0.25, "concealer": 0.5, "even": 0.4, "finish": 0.35},
+  "blush": {"color": "#df9496", "amount": 0.24, "shape": "apples", "softness": 0.85, "nose": 0.15},
   "highlight": {"amount": 0.25},
   "shadow": {
     "amount": 0.35,

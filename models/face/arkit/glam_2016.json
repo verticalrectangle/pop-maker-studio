@@ -9,11 +9,12 @@
   "shadow": {
     "amount": 1.0,
     "lid": {"color": "#e0aa92", "amount": 0.85, "finish": "shimmer", "height_mm": 6.5},
-    "crease": {"color": "#9c6a58", "amount": 0.85, "height_mm": 11},
-    "outer": {"color": "#5a3730", "amount": 0.6, "reach_mm": 5},
+    "crease": {"color": "#9c6a58", "amount": 0.55, "height_mm": 10.5},
+    "outer": {"color": "#5a3730", "amount": 0.42, "reach_mm": 3.5},
     "lower": {"color": "#80564a", "amount": 0.6, "height_mm": 3},
     "inner": {"color": "#ffdccb", "amount": 0.9},
-    "blend_mm": 2.8
+    "blend_mm": 4.4,
+    "opacity": 0.25
   },
   "liner": {"amount": 1.0, "thickness_mm": 1.4, "wing_mm": 7, "wing_angle": 30},
   "lashes": {"amount": 1.0, "length_mm": 10.5, "density": 0.8, "curl": 55, "flare": 0.45, "lower": 0.6, "lower_mm": 3},
