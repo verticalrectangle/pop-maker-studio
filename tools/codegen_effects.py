@@ -5,7 +5,7 @@ Reads effects/registry.json + shaders/*.glsl
 Writes src/generated/*.h
 Run from the repo root: python3 tools/codegen_effects.py
 """
-import json, os, sys, math
+import json, os, re, sys, math
 
 ROOT    = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REG     = os.path.join(ROOT, "effects", "registry.json")
@@ -242,18 +242,39 @@ def main():
     write(os.path.join(GEN_DIR, "fx_project_read.h"), "\n".join(lines) + "\n")
 
     # ── fx_ui_inspector.h ─────────────────────────────────────────────────────
-    # Amount first (system), then the effect's own parameters. Both include
-    # sites define kfs() (keyframable row) and kfb() (the same row plus the
-    # beat-sync switch); transform effects have no beat sync.
+    # Amount first (system), then the effect's own parameters. effect_rows()
+    # defines the row kinds: kfs() a keyframable value, kfb() the same plus the
+    # beat switch, kfc() a color stored as three params <name>_r/_g/_b, kfo() a
+    # choice. Transform effects have no beat sync. Parts of a whole show as
+    # percent, so ranges below are in shown units.
+    def shown_range(p):
+        lo, hi, fmt = float(p["min"]), float(p["max"]), p["fmt"]
+        if fmt == "%.2f" and hi <= 1.0 and lo >= -1.0:
+            return f'{lo * 100:g}.f, {hi * 100:g}.f, "%.0f%%", 100.f'
+        return f'{lo}f, {hi}f, "{fmt}"'
+
     lines = []
     for e in effects:
         eid = e["id"]
         lines.append(f'        case FXType::{e["enum"]}:')
-        lines.append(f'            kfs("fx_{eid}_amount", "Amount", &clip.fx_{eid}_amount, 0.0f, 1.0f, "%.2f");')
+        lines.append(f'            kfs("fx_{eid}_amount", "Amount", &clip.fx_{eid}_amount, 0.f, 100.f, "%.0f%%", 100.f);')
+        names = {p["name"] for p in e["params"]}
         for p in e["params"]:
             if p.get("hidden"): continue
-            field = f'fx_{eid}_{p["name"]}'
-            rng = f'{float(p["min"])}f, {float(p["max"])}f, "{p["fmt"]}"'
+            name  = p["name"]
+            field = f'fx_{eid}_{name}'
+            stem  = name[:-2]
+            if name[-2:] in ("_r", "_g", "_b") and {stem + "_r", stem + "_g", stem + "_b"} <= names:
+                if name.endswith("_r"):
+                    what = re.sub(r"\s+R$", "", p["label"])
+                    f = f'clip.fx_{eid}_{stem}'
+                    lines.append(f'            kfc("fx_{eid}_{stem}", "{what} color", &{f}_r, &{f}_g, &{f}_b, &{f}_r_beat, &{f}_g_beat, &{f}_b_beat);')
+                continue
+            if p.get("choices"):
+                items = ", ".join(f'"{c}"' for c in p["choices"])
+                lines.append(f'            kfo("{field}", "{p["label"]}", &clip.{field}, {{{items}}});')
+                continue
+            rng = shown_range(p)
             if e.get("kind") == "transform":
                 lines.append(f'            kfs("{field}", "{p["label"]}", &clip.{field}, {rng});')
             else:
@@ -262,18 +283,16 @@ def main():
         lines.append('')
     write(os.path.join(GEN_DIR, "fx_ui_inspector.h"), "\n".join(lines))
 
-    # ── fx_ui_meta.h — color, abbrev, label for switch helpers ───────────────
-    color_cases, abbrev_cases, label_cases, picker_entries = [], [], [], []
+    # ── fx_ui_label.h, fx_ui_picker.h — names, and what the library offers ────
+    label_cases, picker_entries = [], []
     for e in effects:
-        col = e["color"]
-        color_cases.append(f'        case FXType::{e["enum"]}: return IM_COL32({col[0]},{col[1]},{col[2]},{col[3]});')
-        abbrev_cases.append(f'        case FXType::{e["enum"]}: return "{e["abbrev"]}";')
         label_cases.append(f'        case FXType::{e["enum"]}: return "{e["label"]}";')
         cat = e.get("category", "Other")
-        picker_entries.append(f'        {{FXType::{e["enum"]}, "{e["label"]}", "{e["description"]}", IM_COL32({col[0]},{col[1]},{col[2]},{col[3]}), "{cat}"}},')
+        # A retired effect still opens, renders and edits in projects that have
+        # it, but nothing offers it any more.
+        if not e.get("retired"):
+            picker_entries.append(f'        {{FXType::{e["enum"]}, "{e["label"]}", "{e["tagline"]}", "{cat}"}},')
 
-    write(os.path.join(GEN_DIR, "fx_ui_color.h"),   "\n".join(color_cases)   + "\n")
-    write(os.path.join(GEN_DIR, "fx_ui_abbrev.h"),  "\n".join(abbrev_cases)  + "\n")
     write(os.path.join(GEN_DIR, "fx_ui_label.h"),   "\n".join(label_cases)   + "\n")
     write(os.path.join(GEN_DIR, "fx_ui_picker.h"),  "\n".join(picker_entries) + "\n")
 
@@ -430,6 +449,8 @@ def main():
 
     manifest = []
     for e in effects:
+        if e.get("retired"):
+            continue
         visible_params = [p for p in e["params"] if not p.get("hidden")]
         manifest.append({
             "id":          e["id"],

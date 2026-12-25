@@ -2204,6 +2204,15 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                     }
                 }
 
+                // Ken Burns replaces the clip's own placement, as in the export.
+                if (cfx.ken_burns_on) {
+                    const float k = cfx.ken_burns_progress;
+                    const float s = cfx.ken_burns_start_scale + (cfx.ken_burns_end_scale - cfx.ken_burns_start_scale) * k;
+                    hw = fit_w * s * 0.5f; hh = fit_h * s * 0.5f;
+                    cx = (cfx.ken_burns_start_x + (cfx.ken_burns_end_x - cfx.ken_burns_start_x) * k) * pix_w;
+                    cy = (cfx.ken_burns_start_y + (cfx.ken_burns_end_y - cfx.ken_burns_start_y) * k) * pix_h;
+                }
+
                 alpha = fmaxf(0.f, fminf(1.f, alpha));
                 // Camera-record takes render MIRRORED — same as the live
                 // preview you recorded in (front-facing-cam convention).
@@ -2670,6 +2679,7 @@ void draw_preview(AppState& state, ImVec2 p, float w, float h) {
                 trc.canvas_x0   = p.x;
                 trc.canvas_h    = h;
                 trc.canvas_y0   = p.y;
+                trc.px          = h / output_px_height(state);
                 trc.clip_words  = has_karaoke ? &clip_words : nullptr;
                 render_text_block(trc, txt_lines);
             }

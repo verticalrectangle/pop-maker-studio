@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # embed_fx_face.sh <input.jpg> <output.h>
-# Center-crops a portrait to 9:16, scales to the FX-preview size, embeds as raw
-# RGB. Used as the preview source for face-centric effects (Skin Smooth, Glow Up)
-# so their result is legible on an actual face.
+# Crops assets/imgs/face.jpg to the face at 9:16, scales it and embeds it as raw
+# RGB: the picture the beauty effects are previewed on.
 set -e
 
 INPUT="$1"
@@ -14,7 +13,7 @@ TMP=$(mktemp /tmp/fx_face_XXXXXX).rgb
 trap 'rm -f "${TMP%.rgb}" "$TMP"' EXIT
 
 ffmpeg -y -i "$INPUT" \
-    -vf "crop=ih*9/16:ih,scale=${PW}:${PH}:flags=lanczos" \
+    -vf "crop=iw*0.6:iw*0.6*16/9:iw*0.155:ih*0.125,scale=${PW}:${PH}:flags=lanczos" \
     -f rawvideo -pix_fmt rgb24 "$TMP" \
     2>/dev/null
 

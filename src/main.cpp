@@ -31,6 +31,7 @@
 #include "ui/kit/kit.h"
 #include "ui/prefs.h"
 #include "ui/shell.h"
+#include "ui/timeline.h"
 #include "ui/workspace_makeup.h"
 #include "ui/project_actions.h"
 #include "ui/panel_media.h"  // bin_add for drain_bin_pending()
@@ -445,7 +446,7 @@ int main(int argc, char** argv) {
             state.snapshot_request || !state.thumb_request.empty() ||
             state.pipeline.stage != PipelineStage::Idle ||
             state.splash_timer > 0.f || state.quit_prompt || gallery ||
-            kit::animating() || kit::thumbs_busy() || posters_busy() ||
+            kit::animating() || kit::thumbs_busy() || posters_busy() || timeline_busy() ||
             wall_now() - s_last_input < 0.7 ||   // hover delays, fades, scrolling
             recorder_active() || vrecorder_active() ||
             vrecorder_monitor_get() || proxy_is_generating() ||

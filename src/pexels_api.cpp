@@ -281,7 +281,7 @@ void pexels_search(PexelsKind kind, const std::string& query,
         if (s.gen.load(std::memory_order_relaxed) != my_gen) return;  // cancelled
 
         if (http == 401) {
-            s.error = "Invalid Pexels API key";
+            s.error = "Pexels does not accept this key. Check it in Settings.";
             s.status.store(PexelsSearch::Status::Error, std::memory_order_release);
             return;
         }

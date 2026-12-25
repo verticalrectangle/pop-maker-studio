@@ -112,8 +112,8 @@ static std::vector<float> fx_attached_defaults(FXType type) {
         case FXType::GlassSkin: return {3.5f, 0.5f};
         case FXType::PorcelainSkin: return {0.7f, 0.15f, 0.05f};
         case FXType::BlushDoll: return {0.5f, 0.5f, 0.5f};
-        case FXType::HoneyGlow: return {0.6f, 0.5f, 0.3f};
-        case FXType::SoftGlam: return {0.6f, 0.5f, 0.3f};
+        case FXType::HoneyGlow: return {0.3f, 0.3f, 0.3f};
+        case FXType::SoftGlam: return {0.8f, 0.8f, 0.5f};
         case FXType::AcidTrip: return {0.6f, 1.0f, 0.4f};
         case FXType::LiquidMarble: return {0.5f, 4.0f, 1.0f};
         case FXType::FractalMirror: return {4.0f, 0.3f, 0.2f};

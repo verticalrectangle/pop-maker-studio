@@ -56,7 +56,7 @@ static void add_track(AppState& s) {
     s.tracks.push_back(std::move(t));
     history_push(s, "Add track");
 }
-static void zoom(AppState& s, float k) { s.tl_zoom = std::clamp(s.tl_zoom * k, std::max(1.f, s.tl_zoom_min), 4000.f); }
+static void zoom(AppState& s, float k) { s.tl_zoom = std::clamp(s.tl_zoom * k, s.tl_zoom_min, 4000.f); }
 static void step(AppState& s, int frames) {
     float fps = std::max(tl_fps(s), 1.f);
     seek_to(s, std::clamp(s.playhead + (float)frames / fps, 0.f, std::max(s.duration, 0.f)));
@@ -114,7 +114,7 @@ static const Command kCommands[] = {
     {"view.terminal", "Terminal", ico::terminal_window, RUN { shell_toggle_dock(s, Dock::Terminal); }, {}, "shell console panel", nullptr, IF { return s.terminal_open; }},
     {"view.zoom_in", "Zoom in", ico::magnifying_glass_plus, RUN { zoom(s, 1.25f); }, {Ctrl | ImGuiKey_Equal, Ctrl | ImGuiKey_KeypadAdd}, "timeline"},
     {"view.zoom_out", "Zoom out", ico::magnifying_glass_minus, RUN { zoom(s, 0.8f); }, {Ctrl | ImGuiKey_Minus, Ctrl | ImGuiKey_KeypadSubtract}, "timeline"},
-    {"view.zoom_fit", "Fit timeline", ico::arrows_out_line_horizontal, RUN { s.tl_zoom = std::max(1.f, s.tl_zoom_min); s.tl_scroll = 0.f; }, {Ctrl | ImGuiKey_0}, "whole project zoom"},
+    {"view.zoom_fit", "Fit timeline", ico::arrows_out_line_horizontal, RUN { s.tl_zoom = s.tl_zoom_min; s.tl_scroll = 0.f; }, {Ctrl | ImGuiKey_0}, "whole project zoom"},
     {"view.safe_zones", "Social safe zones", ico::selection, RUN { s.show_social_safe = !s.show_social_safe; }, {}, "tiktok reels shorts guide overlay 9:16", nullptr, IF { return s.show_social_safe; }},
     {"view.meter", "Loudness meter", ico::chart_bar, RUN { s.show_master_meter = !s.show_master_meter; }, {}, "master lufs peak level", nullptr, IF { return s.show_master_meter; }},
     {"view.snapshot", "Save frame as image", ico::camera, RUN { render_snapshot_gl(s, s.playhead); }, {}, "snapshot still png screenshot", has_tracks},

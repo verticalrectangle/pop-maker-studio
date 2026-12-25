@@ -333,7 +333,7 @@ static bool list_row(const char* label, Icon ic, const char* right, bool enabled
     float w = std::max({ImGui::GetContentRegionAvail().x, need, min_w});
     ImVec2 p = win->DC.CursorPos;
     ImRect bb(p, {p.x + w, p.y + metric::row});
-    ImGui::ItemSize(ImVec2(need, metric::row), 6.f);
+    ImGui::ItemSize(ImVec2(std::max(need, min_w), metric::row), 6.f);
     ImGuiID id = win->GetID(label);
     Press r = press(bb, id, !enabled, ImGuiButtonFlags_MouseButtonLeft | (ImGuiButtonFlags)ImGuiButtonFlags_PressedOnRelease);
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (enabled ? 1.f : ImGui::GetStyle().DisabledAlpha));
@@ -503,7 +503,7 @@ struct Scrub { bool changed, hovered, active; };
 // Track + value field sharing one item id: the track jumps to the mouse, the
 // value scrubs relative and opens for typing on a click that did not move.
 static Scrub value_item(const char* idstr, ImGuiID id, const ImRect& track, const ImRect& field, float* v,
-                        float lo, float hi, const char* fmt, bool log, bool integer, ImU32 tint) {
+                        float lo, float hi, const char* fmt, bool log, bool integer, ImU32 tint, bool mixed = false) {
     ImGuiContext& g = *GImGui;
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     ImDrawList* dl = win->DrawList;
@@ -569,14 +569,15 @@ static Scrub value_item(const char* idstr, ImGuiID id, const ImRect& track, cons
         if (integer) ImFormatString(buf, sizeof buf, fmt, (int)*v);
         else         ImFormatString(buf, sizeof buf, fmt, *v);
         // Rounds "-0.00" to "0.00".
-        const char* shown = buf[0] == '-' && !std::strpbrk(buf, "123456789") ? buf + 1 : buf;
-        draw_text(dl, Text::Num, {field.Min.x + 4.f, field.Min.y}, {field.Max.x - 6.f, field.Max.y}, color::text, shown, Align::Right);
+        const char* shown = mixed && !held ? "Mixed" : buf[0] == '-' && !std::strpbrk(buf, "123456789") ? buf + 1 : buf;
+        draw_text(dl, Text::Num, {field.Min.x + 4.f, field.Min.y}, {field.Max.x - 6.f, field.Max.y}, mixed && !held ? color::text_3 : color::text, shown, Align::Right);
     }
 
     if (track.GetWidth() > 20.f) {
         float cy = snap(track.GetCenter().y), x0 = track.Min.x + 6.f, x1 = track.Max.x - 6.f;
         float h = anim(id, r.hovered || r.active);
         dl->AddRectFilled({x0, cy - 1.5f}, {x1, cy + 1.5f}, ImGui::GetColorU32(hex(0xFFFFFF, 0.11f)), 1.5f);
+        if (mixed && !r.active) return r;   // no single position to show
         float x = x0 + (x1 - x0) * to_unit(*v, lo, hi, log);
         // Ranges through zero fill from zero, so the sign reads at a glance.
         float o = lo < 0.f && hi > 0.f && !log ? x0 + (x1 - x0) * to_unit(0.f, lo, hi, false) : x0;
@@ -592,6 +593,7 @@ static constexpr float kKeyW = 22.f, kFieldW = 58.f;
 
 static float s_inset = 0.f;
 void next_prop_inset(float right) { s_inset = right; }
+float pending_inset() { return s_inset; }
 
 struct RowLayout { ImRect bb, label, track, field, key; };
 static RowLayout row_layout() {
@@ -638,7 +640,7 @@ static PropEvent prop_row(const char* label, float* v, const Prop& p, bool integ
                    l.bb.Contains(GImGui->IO.MousePos);
     const float def_shown = p.def * p.scale;
     float shown = *v * p.scale;
-    const bool at_default = std::fabs(shown - def_shown) <= 1e-4f * std::max(1.f, std::fabs(p.max - p.min));
+    const bool at_default = !p.mixed && std::fabs(shown - def_shown) <= 1e-4f * std::max(1.f, std::fabs(p.max - p.min));
 
     ImGui::BeginGroup();
     // Label: a wide double-click and right-click target.
@@ -653,7 +655,7 @@ static PropEvent prop_row(const char* label, float* v, const Prop& p, bool integ
     ImGui::PopID();
 
     ImU32 tint = p.key == Key::On || p.key == Key::Animated ? color::key : 0;
-    Scrub s = value_item(idstr, id, l.track, l.field, &shown, p.min, p.max, p.fmt, p.log, integer, tint);
+    Scrub s = value_item(idstr, id, l.track, l.field, &shown, p.min, p.max, p.fmt, p.log, integer, tint, p.mixed);
     if (s.hovered && ImGui::IsMouseDoubleClicked(0)) {
         reset = true;
         if (ImGui::GetActiveID() == id) ImGui::ClearActiveID();

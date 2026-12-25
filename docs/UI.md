@@ -73,8 +73,20 @@ Wrapping chips:
     if (e.committed) history_push(state, "Opacity");
 
 Drag to scrub (Shift for fine steps), click the value to type, double-click to
-reset. `.key` adds the keyframe diamond. For values on a clip use `kf_slider()`
-in `studio_shared.h`, which connects the diamond to the clip's keyframes.
+reset. `.key` adds the keyframe diamond. `.mixed` shows "Mixed" for several
+clips that disagree, until the value is edited.
+
+For anything stored on a clip use the `Rows` in `inspector.h` instead. They push
+history, know the default of a fresh clip, and connect the diamond to the clip's
+keyframes:
+
+    r.key_pct("opacity", "Opacity", &c.opacity);          // can be animated
+    r.value("Delay", &c.anim_stagger, 0.01f, 0.5f, "%.2f s");
+    if (section("Fade", false)) r.fades();
+
+Order in every inspector: `inspector_header()`, the few everyday rows, then
+folded sections with the rest. A label is a plain word or two; the unit belongs
+in the value.
 
 `kit::slider("Label##id", ...)` is the same row with ImGui's return value, and
 `IsItemDeactivatedAfterEdit()` works after it.
@@ -85,7 +97,8 @@ Push history on `committed`, never on `changed`.
 
 `kit::color_field("Color", rgb, alpha)` is a full row, `kit::color_swatch()` a
 square. Both open the same picker with an eyedropper. Do not add another
-dropper button beside them.
+dropper button beside them. Pass `ColorOpts` for a keyframe diamond or a reset
+to a default.
 
 ## Cards and grids
 
@@ -100,6 +113,7 @@ dropper button beside them.
 
 `thumb()` decodes off the UI thread, notices when the file changes and frees
 unused textures. Use `card_begin()` / `card_end()` to paint your own picture.
+`card_star()` puts a favourite star on a card.
 The card is the last item afterwards, so a drag source can follow it.
 
 ## Structure

@@ -9,6 +9,7 @@
 // secret-tool are subprocesses too) so streaming reads are line-buffered SSE
 // and Stop can SIGTERM the child.
 #include "agent_harness.h"
+#include "ipc_server.h"
 #include "platform.h"
 #include "generated/agent_tools.h"
 #include "json.hpp"
@@ -62,7 +63,11 @@ static std::string           s_test_msg;
 static std::mutex            s_test_mu;
 static std::thread           s_test_thread;
 
-static const char* kSockPath   = "/tmp/pop-maker-studio.sock";
+// The socket of this very window (see ipc_server.cpp).
+static const char* sock_path() {
+    const char* s = getenv("PMS_SOCK");
+    return s && *s ? s : "/tmp/pop-maker-studio.sock";
+}
 // Per-turn cap on model round-trips (each can carry several tool calls).
 // Runaway-loop protection, not a work limit — real editing tasks routinely
 // need dozens of rounds, and the wire survives exhaustion so 'continue'
@@ -175,7 +180,7 @@ static bool ipc_request(const std::string& method, const json& params,
     if (fd < 0) { err = "socket() failed"; return false; }
     sockaddr_un addr = {};
     addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, kSockPath, sizeof(addr.sun_path) - 1);
+    strncpy(addr.sun_path, sock_path(), sizeof(addr.sun_path) - 1);
     if (connect(fd, (sockaddr*)&addr, sizeof(addr)) != 0) {
         close(fd); err = "cannot connect to the editor IPC socket"; return false;
     }
@@ -716,7 +721,7 @@ static std::string absorb_polls(const std::string& name, std::string result_str,
     if (r.is_discarded() || !poll_tool_in_progress(name, r)) return result_str;
 
     auto t0 = std::chrono::steady_clock::now();
-    int wrow = row_add_idx(AgentRole::Info, "\xe2\x8f\xb3 waiting on " + name + "\xe2\x80\xa6");
+    int wrow = row_add_idx(AgentRole::Info, "Waiting for: " + action_words(name));
     const double kPollCapSec = 900.0;   // 15 min, then hand back to the model
     while (!s_stop) {
         double el = std::chrono::duration<double>(
@@ -892,7 +897,7 @@ static void worker_turn() {
     std::string api_key = key_lookup();
     if (api_key.empty()) {
         row_add(AgentRole::Error,
-                "No API key. Add one in Settings, under Agent.");
+                "The agent is not connected. Add your key in Settings, under Agent.");
         s_running = false;
         return;
     }
@@ -926,7 +931,7 @@ static void worker_turn() {
 
         CurlStream cs;
         if (!curl_begin(url, api_key, body.dump(), cs)) {
-            row_add(AgentRole::Error, "failed to start curl");
+            row_add(AgentRole::Error, "The agent could not be reached. Are you online?");
             break;
         }
 
@@ -996,7 +1001,7 @@ static void worker_turn() {
 
         if (!err_body.empty() && content.empty() && calls.empty()) {
             // Probably an HTTP error JSON ({"error": {...}})
-            row_add(AgentRole::Error, "API error: " + err_body.substr(0, 400));
+            row_add(AgentRole::Error, "The agent service answered with an error. Click to read it.", err_body.substr(0, 2000));
             break;
         }
 
@@ -1024,12 +1029,10 @@ static void worker_turn() {
             std::string result = targs.is_discarded()
                 ? "error: tool arguments were not valid JSON"
                 : exec_tool(tname, targs, extra, cfg.vision);
-            std::string summary = "\xe2\x96\xb8 " + tname + " " +
-                (targs_s.size() > 120 ? targs_s.substr(0, 117) + "…" : targs_s);
             bool failed = result.rfind("error:", 0) == 0;
             row_add(failed ? AgentRole::Error : AgentRole::Tool,
-                    summary + (failed ? "  \xe2\x9c\x97" : ""),
-                    "args: " + targs_s + "\n\nresult: " + result);
+                    action_words(tname) + (failed ? ": did not work" : ""),
+                    "Asked: " + targs_s + "\nAnswer: " + result);
             std::lock_guard<std::mutex> lk(s_mu);
             s_wire.push_back({{"role", "tool"},
                               {"tool_call_id", call["id"]},
@@ -1071,8 +1074,8 @@ static void worker_turn() {
         // Repetition verdicts (after the wire is consistent for this round).
         if (!kill_tool.empty()) {
             row_add(AgentRole::Error,
-                    "(stopped: '" + kill_tool + "' was repeated with the same "
-                    "arguments and made no progress)");
+                    "Stopped: the agent kept repeating \"" + action_words(kill_tool) +
+                    "\" without getting further. Try to say it differently.");
             break;
         }
         if (!nudge_tool.empty()) {
@@ -1086,11 +1089,10 @@ static void worker_turn() {
 
         if (iter == kMaxToolIters - 1)
             row_add(AgentRole::Error,
-                    "tool budget exhausted for this turn \xe2\x80\x94 send "
-                    "'continue' to resume where it left off");
+                    "The agent paused after many steps. Send \"continue\" to let it go on.");
     }
 
-    if (s_stop) row_add(AgentRole::Info, "(stopped)");
+    if (s_stop) row_add(AgentRole::Info, "Stopped");
     s_running = false;
 }
 

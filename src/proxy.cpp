@@ -824,7 +824,7 @@ static void proxy_worker_fn() {
             if (!g_shutdown.load())
                 fprintf(stderr, "[proxy] generation FAILED (both hw+sw): %s\n", path.c_str());
             fs::remove(interm);
-            mark_proxy_failed(path, "transcode failed (hardware and software decode both errored)");
+            mark_proxy_failed(path, "This video could not be read. The file may be damaged or of an unusual kind.");
         } else if (!build_seek_table(interm, idx)) {
             fprintf(stderr, "[proxy] seek-table build failed: %s\n", path.c_str());
             fs::remove(interm);

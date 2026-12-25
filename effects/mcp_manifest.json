@@ -7,7 +7,7 @@
     "params": [
       {
         "name": "size",
-        "label": "Block Size",
+        "label": "Block size",
         "min": 1.0,
         "max": 64.0,
         "default": 12.0,
@@ -15,7 +15,7 @@
       },
       {
         "name": "sampling",
-        "label": "Sampling",
+        "label": "Color from",
         "min": 0.0,
         "max": 2.0,
         "default": 0.0,
@@ -23,7 +23,7 @@
       },
       {
         "name": "palette_levels",
-        "label": "Palette Levels",
+        "label": "Colors",
         "min": 0.0,
         "max": 8.0,
         "default": 0.0,
@@ -33,7 +33,7 @@
   },
   {
     "id": "film_grain",
-    "label": "Film Grain",
+    "label": "Film grain",
     "category": "Film",
     "description": "Analog film noise  \u00b7  luma-weighted grain  \u00b7  cinematic texture",
     "params": [
@@ -47,7 +47,7 @@
       },
       {
         "name": "size",
-        "label": "Grain Size",
+        "label": "Grain size",
         "min": 0.5,
         "max": 4.0,
         "default": 1.0,
@@ -63,7 +63,7 @@
     "params": [
       {
         "name": "density",
-        "label": "Line Density",
+        "label": "Line density",
         "min": 1.0,
         "max": 6.0,
         "default": 2.0,
@@ -73,7 +73,7 @@
   },
   {
     "id": "chromatic_aberration",
-    "label": "Chromatic Aberration",
+    "label": "Lens fringes",
     "category": "Glitch",
     "description": "Lens color fringing  \u00b7  R/B channel split  \u00b7  radial distortion",
     "params": []
@@ -136,13 +136,13 @@
   },
   {
     "id": "neon_glow",
-    "label": "Neon Glow",
+    "label": "Neon glow",
     "category": "Light",
     "description": "Edge bloom  \u00b7  oversaturated halo  \u00b7  cyberpunk",
     "params": [
       {
         "name": "width",
-        "label": "Glow Width",
+        "label": "Glow width",
         "min": 1.0,
         "max": 8.0,
         "default": 3.0,
@@ -152,14 +152,14 @@
   },
   {
     "id": "thermal",
-    "label": "Thermal",
+    "label": "Heat map",
     "category": "Color",
     "description": "Infrared heat map  \u00b7  iron palette  \u00b7  night-cam look",
     "params": []
   },
   {
     "id": "night_vision",
-    "label": "Night Vision",
+    "label": "Night vision",
     "category": "Color",
     "description": "Amplified green channel  \u00b7  phosphor noise  \u00b7  vignette",
     "params": [
@@ -183,7 +183,7 @@
   },
   {
     "id": "old_film",
-    "label": "Old Film",
+    "label": "Old film",
     "category": "Film",
     "description": "Sepia  \u00b7  scratches  \u00b7  flicker  \u00b7  aged look",
     "params": [
@@ -231,7 +231,7 @@
   },
   {
     "id": "rgb_split",
-    "label": "RGB Split",
+    "label": "Color split",
     "category": "Glitch",
     "description": "Animated channel separation  \u00b7  beat-reactive offset  \u00b7  digital tear",
     "params": [
@@ -261,7 +261,7 @@
     "params": [
       {
         "name": "levels",
-        "label": "Color Levels",
+        "label": "Color levels",
         "min": 2.0,
         "max": 16.0,
         "default": 4.0,
@@ -277,7 +277,7 @@
     "params": [
       {
         "name": "size",
-        "label": "Dot Size",
+        "label": "Dot size",
         "min": 2.0,
         "max": 20.0,
         "default": 6.0,
@@ -294,20 +294,20 @@
   },
   {
     "id": "bleach_bypass",
-    "label": "Bleach Bypass",
+    "label": "Bleached film",
     "category": "Color",
     "description": "High contrast desaturated  \u00b7  film processing look  \u00b7  gritty",
     "params": []
   },
   {
     "id": "color_burn",
-    "label": "Color Burn",
+    "label": "Color burn",
     "category": "Color",
     "description": "Burn blend mode overlay  \u00b7  deep shadow crush  \u00b7  fire palette",
     "params": [
       {
         "name": "hue",
-        "label": "Hue Shift",
+        "label": "Hue shift",
         "min": 0.0,
         "max": 360.0,
         "default": 0.0,
@@ -317,7 +317,7 @@
   },
   {
     "id": "crt",
-    "label": "CRT",
+    "label": "Old TV",
     "category": "Pattern",
     "description": "Screen curvature  \u00b7  phosphor glow  \u00b7  scanlines  \u00b7  border",
     "params": [
@@ -331,7 +331,7 @@
       },
       {
         "name": "glow",
-        "label": "Phosphor",
+        "label": "Screen glow",
         "min": 0.0,
         "max": 1.0,
         "default": 0.3,
@@ -341,13 +341,13 @@
   },
   {
     "id": "sketch",
-    "label": "Sketch",
+    "label": "Line sketch",
     "category": "Art",
     "description": "Pencil drawing  \u00b7  edge extraction  \u00b7  paper texture",
     "params": [
       {
         "name": "invert",
-        "label": "Invert",
+        "label": "Lines",
         "min": 0.0,
         "max": 1.0,
         "default": 1.0,
@@ -357,7 +357,7 @@
   },
   {
     "id": "glitch_block",
-    "label": "Glitch Block",
+    "label": "Glitch block",
     "category": "Glitch",
     "description": "Rectangular displacement blocks  \u00b7  heavy digital break  \u00b7  signal loss",
     "params": [
@@ -381,7 +381,7 @@
   },
   {
     "id": "lomo",
-    "label": "Lomo",
+    "label": "Toy camera",
     "category": "Color",
     "description": "Vignetted  \u00b7  saturated lo-fi  \u00b7  light leaks  \u00b7  toy camera",
     "params": [
@@ -395,7 +395,7 @@
       },
       {
         "name": "saturation",
-        "label": "Color Pop",
+        "label": "Color pop",
         "min": 0.8,
         "max": 2.0,
         "default": 1.6,
@@ -435,7 +435,7 @@
     "params": [
       {
         "name": "frequency",
-        "label": "Frequency",
+        "label": "Count",
         "min": 2.0,
         "max": 40.0,
         "default": 18.0,
@@ -443,7 +443,7 @@
       },
       {
         "name": "amplitude",
-        "label": "Amplitude",
+        "label": "Height",
         "min": 0.005,
         "max": 0.1,
         "default": 0.035,
@@ -461,13 +461,13 @@
   },
   {
     "id": "wave_warp",
-    "label": "Wave Warp",
+    "label": "Wave warp",
     "category": "Warp",
     "description": "Perpendicular sine-wave displacement field",
     "params": [
       {
         "name": "freq_x",
-        "label": "Freq X",
+        "label": "Waves across",
         "min": 1.0,
         "max": 30.0,
         "default": 8.0,
@@ -475,7 +475,7 @@
       },
       {
         "name": "freq_y",
-        "label": "Freq Y",
+        "label": "Waves down",
         "min": 1.0,
         "max": 30.0,
         "default": 6.0,
@@ -483,7 +483,7 @@
       },
       {
         "name": "amplitude",
-        "label": "Amplitude",
+        "label": "Height",
         "min": 0.008,
         "max": 0.12,
         "default": 0.08,
@@ -507,7 +507,7 @@
     "params": [
       {
         "name": "breathe_rate",
-        "label": "Breathe Rate",
+        "label": "Breathe rate",
         "min": 0.1,
         "max": 3.0,
         "default": 0.8,
@@ -523,7 +523,7 @@
       },
       {
         "name": "color_speed",
-        "label": "Color Drift",
+        "label": "Color drift",
         "min": 0.0,
         "max": 1.0,
         "default": 0.3,
@@ -531,7 +531,7 @@
       },
       {
         "name": "chroma_split",
-        "label": "Chroma Split",
+        "label": "Color split",
         "min": 0.0,
         "max": 1.0,
         "default": 0.6,
@@ -539,7 +539,7 @@
       },
       {
         "name": "complexity",
-        "label": "Complexity",
+        "label": "Detail",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -581,7 +581,7 @@
   },
   {
     "id": "zoom_blur_rad",
-    "label": "Zoom Streak",
+    "label": "Zoom streak",
     "category": "Motion",
     "description": "Radial motion blur emanating from focal point",
     "params": [
@@ -613,7 +613,7 @@
   },
   {
     "id": "spin_blur",
-    "label": "Spin Blur",
+    "label": "Spin blur",
     "category": "Motion",
     "description": "Rotational motion blur around center",
     "params": [
@@ -629,7 +629,7 @@
   },
   {
     "id": "heat_haze",
-    "label": "Heat Haze",
+    "label": "Heat haze",
     "category": "Warp",
     "description": "Shimmering atmospheric heat distortion",
     "params": [
@@ -653,13 +653,13 @@
   },
   {
     "id": "barrel_warp",
-    "label": "Barrel Warp",
+    "label": "Barrel warp",
     "category": "Warp",
     "description": "Strong barrel / pin-cushion lens distortion",
     "params": [
       {
         "name": "k1",
-        "label": "Barrel",
+        "label": "Bulge",
         "min": 0.05,
         "max": 1.0,
         "default": 0.4,
@@ -667,7 +667,7 @@
       },
       {
         "name": "k2",
-        "label": "Pincush",
+        "label": "Pinch",
         "min": 0.0,
         "max": 0.5,
         "default": 0.1,
@@ -685,7 +685,7 @@
   },
   {
     "id": "anamorphic_streak",
-    "label": "Anamorphic Flare",
+    "label": "Blue streaks",
     "category": "Light",
     "description": "Horizontal cyan lens streak flares on bright highlights",
     "params": [
@@ -749,7 +749,7 @@
   },
   {
     "id": "god_rays",
-    "label": "God Rays",
+    "label": "God rays",
     "category": "Light",
     "description": "Volumetric crepuscular light shafts from highlights",
     "params": [
@@ -763,7 +763,7 @@
       },
       {
         "name": "decay",
-        "label": "Decay",
+        "label": "Fade out",
         "min": 0.7,
         "max": 1.0,
         "default": 0.94,
@@ -811,7 +811,7 @@
       },
       {
         "name": "color_shift",
-        "label": "Color Shift",
+        "label": "Color shift",
         "min": 0.0,
         "max": 1.0,
         "default": 0.3,
@@ -821,7 +821,7 @@
   },
   {
     "id": "bokeh_dream",
-    "label": "Bokeh Dream",
+    "label": "Bokeh dream",
     "category": "Light",
     "description": "Out-of-focus dreamy bokeh highlight circles",
     "params": [
@@ -877,7 +877,7 @@
   },
   {
     "id": "film_burn",
-    "label": "Film Burn",
+    "label": "Film burn",
     "category": "Film",
     "description": "Organic burning film edge degradation",
     "params": [
@@ -909,7 +909,7 @@
   },
   {
     "id": "oil_paint",
-    "label": "Oil Paint",
+    "label": "Oil paint",
     "category": "Art",
     "description": "Kuwahara painterly filter \u2014 sharp but smooth like oil",
     "params": [
@@ -933,13 +933,13 @@
   },
   {
     "id": "stained_glass",
-    "label": "Stained Glass",
+    "label": "Stained glass",
     "category": "Art",
     "description": "Voronoi-cell stained glass with dark lead borders",
     "params": [
       {
         "name": "cell_size",
-        "label": "Cell Size",
+        "label": "Cell size",
         "min": 4.0,
         "max": 48.0,
         "default": 18.0,
@@ -965,7 +965,7 @@
   },
   {
     "id": "neon_edge_glow",
-    "label": "Neon Edges",
+    "label": "Neon outlines",
     "category": "Light",
     "description": "Sobel edge detection with colored neon glow",
     "params": [
@@ -1003,7 +1003,7 @@
     "params": [
       {
         "name": "shadow_teal",
-        "label": "Shadow Teal",
+        "label": "Blue shadows",
         "min": 0.0,
         "max": 1.0,
         "default": 0.9,
@@ -1011,7 +1011,7 @@
       },
       {
         "name": "hi_orange",
-        "label": "Hi Orange",
+        "label": "Orange lights",
         "min": 0.0,
         "max": 1.0,
         "default": 0.85,
@@ -1051,7 +1051,7 @@
       },
       {
         "name": "green_mix",
-        "label": "Mix",
+        "label": "Blend",
         "min": 0.0,
         "max": 1.0,
         "default": 0.55,
@@ -1061,7 +1061,7 @@
   },
   {
     "id": "pixel_sort",
-    "label": "Pixel Sort",
+    "label": "Pixel sort",
     "category": "Glitch",
     "description": "Glitch art: sorts pixels by brightness along rows",
     "params": [
@@ -1109,7 +1109,7 @@
   },
   {
     "id": "double_ghost",
-    "label": "Double Ghost",
+    "label": "Double ghost",
     "category": "Glitch",
     "description": "Double-exposure ghost offset \u2014 drunk / split double-vision",
     "params": [
@@ -1173,13 +1173,13 @@
   },
   {
     "id": "comic_dots",
-    "label": "Comic Book",
+    "label": "Comic book",
     "category": "Pattern",
     "description": "Ben-Day halftone dots + ink outline like pop art comics",
     "params": [
       {
         "name": "dot_size",
-        "label": "Dot Size",
+        "label": "Dot size",
         "min": 1.0,
         "max": 10.0,
         "default": 4.0,
@@ -1237,7 +1237,7 @@
   },
   {
     "id": "daguerreotype",
-    "label": "Daguerreotype",
+    "label": "Old plate photo",
     "category": "Film",
     "description": "19th-century silver-plate sepia photograph",
     "params": [
@@ -1283,7 +1283,7 @@
       },
       {
         "name": "gate",
-        "label": "Gate Weave",
+        "label": "Frame shake",
         "min": 0.0,
         "max": 1.0,
         "default": 0.4,
@@ -1301,7 +1301,7 @@
   },
   {
     "id": "vhs_dropout",
-    "label": "VHS Dropout",
+    "label": "VHS dropout",
     "category": "Glitch",
     "description": "VHS tape dropout: horizontal signal-loss white bars",
     "params": [
@@ -1325,7 +1325,7 @@
   },
   {
     "id": "x_ray",
-    "label": "X-Ray",
+    "label": "X-ray",
     "category": "Color",
     "description": "X-ray: inverted high-contrast with blue-white tone",
     "params": [
@@ -1339,7 +1339,7 @@
       },
       {
         "name": "blue_tint",
-        "label": "Blue Tint",
+        "label": "Blue tint",
         "min": 0.0,
         "max": 1.0,
         "default": 0.6,
@@ -1349,13 +1349,13 @@
   },
   {
     "id": "bit_crush",
-    "label": "Bit Crush",
+    "label": "Bit crush",
     "category": "Glitch",
     "description": "Bit-depth reduction \u2014 chunky posterized pixels with dither",
     "params": [
       {
         "name": "levels",
-        "label": "Levels",
+        "label": "Color steps",
         "min": 2.0,
         "max": 16.0,
         "default": 5.0,
@@ -1373,7 +1373,7 @@
   },
   {
     "id": "tv_static",
-    "label": "TV Static",
+    "label": "TV static",
     "category": "Glitch",
     "description": "Analog TV static noise \u2014 channel between stations",
     "params": [
@@ -1387,7 +1387,7 @@
       },
       {
         "name": "color_mix",
-        "label": "Color Mix",
+        "label": "Color mix",
         "min": 0.0,
         "max": 1.0,
         "default": 0.25,
@@ -1403,7 +1403,7 @@
     "params": [
       {
         "name": "levels",
-        "label": "Levels",
+        "label": "Color steps",
         "min": 1.0,
         "max": 8.0,
         "default": 3.0,
@@ -1429,7 +1429,7 @@
   },
   {
     "id": "miami_vice",
-    "label": "Miami Vice",
+    "label": "Miami",
     "category": "Color",
     "description": "80s hot pink and teal pastel neon palette",
     "params": [
@@ -1459,7 +1459,7 @@
       },
       {
         "name": "red",
-        "label": "Red Boost",
+        "label": "Red boost",
         "min": 0.0,
         "max": 1.0,
         "default": 0.45,
@@ -1467,7 +1467,7 @@
       },
       {
         "name": "crush",
-        "label": "Crush",
+        "label": "Darken",
         "min": 0.0,
         "max": 0.4,
         "default": 0.15,
@@ -1477,13 +1477,13 @@
   },
   {
     "id": "split_toning",
-    "label": "Split Tone",
+    "label": "Split tone",
     "category": "Color",
     "description": "Shadow/highlight split toning with independent hue control",
     "params": [
       {
         "name": "shadow_hue",
-        "label": "Shadow Hue",
+        "label": "Shadow hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.6,
@@ -1491,7 +1491,7 @@
       },
       {
         "name": "hi_hue",
-        "label": "Highlight Hue",
+        "label": "Highlight hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.1,
@@ -1501,7 +1501,7 @@
   },
   {
     "id": "desert_gold",
-    "label": "Desert Gold",
+    "label": "Desert gold",
     "category": "Color",
     "description": "Sun-bleached golden desert haze with lifted blacks",
     "params": [
@@ -1539,7 +1539,7 @@
     "params": [
       {
         "name": "angle",
-        "label": "Light Angle",
+        "label": "Light angle",
         "min": 0.0,
         "max": 360.0,
         "default": 135.0,
@@ -1563,7 +1563,7 @@
     "params": [
       {
         "name": "dot_size",
-        "label": "Dot Size",
+        "label": "Dot size",
         "min": 2.0,
         "max": 14.0,
         "default": 5.0,
@@ -1605,7 +1605,7 @@
   },
   {
     "id": "frosted_glass",
-    "label": "Frosted Glass",
+    "label": "Frosted glass",
     "category": "Warp",
     "description": "Frosted glass \u2014 directional blur with edge-dependent scatter",
     "params": [
@@ -1637,13 +1637,13 @@
   },
   {
     "id": "mirror_fold",
-    "label": "Mirror Fold",
+    "label": "Mirror fold",
     "category": "Warp",
     "description": "Horizontal mirror fold \u2014 left half reflects to right",
     "params": [
       {
         "name": "axis",
-        "label": "Axis",
+        "label": "Position",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -1651,7 +1651,7 @@
       },
       {
         "name": "vertical",
-        "label": "Vertical",
+        "label": "Direction",
         "min": 0.0,
         "max": 1.0,
         "default": 0.0,
@@ -1661,7 +1661,7 @@
   },
   {
     "id": "echo_trails",
-    "label": "Echo Trails",
+    "label": "Echo trails",
     "category": "Motion",
     "description": "Fading ghost trail echo copies shifted in a direction",
     "params": [
@@ -1693,13 +1693,13 @@
   },
   {
     "id": "gradient_map",
-    "label": "Gradient Map",
+    "label": "Two-color blend",
     "category": "Color",
     "description": "Maps luminance to a two-color gradient ramp",
     "params": [
       {
         "name": "hue1",
-        "label": "Shadow Hue",
+        "label": "Shadow hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.65,
@@ -1707,7 +1707,7 @@
       },
       {
         "name": "hue2",
-        "label": "Highlight Hue",
+        "label": "Highlight hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.12,
@@ -1717,7 +1717,7 @@
   },
   {
     "id": "cross_process",
-    "label": "Cross Process",
+    "label": "Cross process",
     "category": "Color",
     "description": "E6 slide film cross-processed in C41: wild hue shifts",
     "params": [
@@ -1755,7 +1755,7 @@
       },
       {
         "name": "intensity",
-        "label": "Mix",
+        "label": "Blend",
         "min": 0.0,
         "max": 1.0,
         "default": 0.55,
@@ -1765,7 +1765,7 @@
   },
   {
     "id": "fire_edge",
-    "label": "Fire Edge",
+    "label": "Fire edge",
     "category": "Light",
     "description": "Procedural fire rises from the bottom edges",
     "params": [
@@ -1797,13 +1797,13 @@
   },
   {
     "id": "laser_grid",
-    "label": "Laser Grid",
+    "label": "Laser grid",
     "category": "Pattern",
     "description": "Sci-fi laser wireframe grid overlay",
     "params": [
       {
         "name": "grid_size",
-        "label": "Grid Size",
+        "label": "Grid size",
         "min": 4.0,
         "max": 40.0,
         "default": 14.0,
@@ -1861,7 +1861,7 @@
   },
   {
     "id": "ice_crystal",
-    "label": "Ice Crystal",
+    "label": "Ice crystal",
     "category": "Light",
     "description": "Crystalline ice-fracture distortion pattern",
     "params": [
@@ -1875,7 +1875,7 @@
       },
       {
         "name": "refract",
-        "label": "Refract",
+        "label": "Bend",
         "min": 0.01,
         "max": 0.15,
         "default": 0.04,
@@ -1883,7 +1883,7 @@
       },
       {
         "name": "tint",
-        "label": "Blue Tint",
+        "label": "Blue tint",
         "min": 0.0,
         "max": 1.0,
         "default": 0.35,
@@ -1893,7 +1893,7 @@
   },
   {
     "id": "kodachrome",
-    "label": "Kodachrome",
+    "label": "Slide film",
     "category": "Color",
     "description": "Kodachrome 64 film \u2014 deep reds, rich saturation, golden shadows",
     "params": [
@@ -1907,7 +1907,7 @@
       },
       {
         "name": "reds",
-        "label": "Red Boost",
+        "label": "Red boost",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -1915,7 +1915,7 @@
       },
       {
         "name": "shadows",
-        "label": "Gold Shadow",
+        "label": "Gold shadow",
         "min": 0.0,
         "max": 1.0,
         "default": 0.4,
@@ -1973,7 +1973,7 @@
   },
   {
     "id": "digital_noise",
-    "label": "Digital Noise",
+    "label": "Digital noise",
     "category": "Glitch",
     "description": "Colored RGB pixel noise \u2014 digital sensor ISO noise",
     "params": [
@@ -1987,7 +1987,7 @@
       },
       {
         "name": "color_sep",
-        "label": "Color Sep",
+        "label": "Color noise",
         "min": 0.0,
         "max": 1.0,
         "default": 0.7,
@@ -1995,7 +1995,7 @@
       },
       {
         "name": "luma_bias",
-        "label": "Luma Bias",
+        "label": "In dark areas",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -2005,7 +2005,7 @@
   },
   {
     "id": "color_dodge",
-    "label": "Color Dodge",
+    "label": "Color dodge",
     "category": "Color",
     "description": "Photographic color dodge \u2014 luminous blown-out look",
     "params": [
@@ -2019,7 +2019,7 @@
       },
       {
         "name": "hue",
-        "label": "Dodge Hue",
+        "label": "Glow color",
         "min": 0.0,
         "max": 1.0,
         "default": 0.08,
@@ -2037,13 +2037,13 @@
   },
   {
     "id": "warhol_pop",
-    "label": "Pop Art",
+    "label": "Pop art",
     "category": "Art",
     "description": "Andy Warhol pop art \u2014 bold flat posterized colors",
     "params": [
       {
         "name": "levels",
-        "label": "Levels",
+        "label": "Color steps",
         "min": 2.0,
         "max": 8.0,
         "default": 4.0,
@@ -2051,7 +2051,7 @@
       },
       {
         "name": "hue_shift",
-        "label": "Hue Shift",
+        "label": "Hue shift",
         "min": 0.0,
         "max": 1.0,
         "default": 0.25,
@@ -2075,7 +2075,7 @@
     "params": [
       {
         "name": "channel_mix",
-        "label": "IR Mix",
+        "label": "White leaves",
         "min": 0.0,
         "max": 1.0,
         "default": 0.8,
@@ -2101,13 +2101,13 @@
   },
   {
     "id": "scanline_color",
-    "label": "RGB Scanlines",
+    "label": "Arcade screen",
     "category": "Glitch",
     "description": "RGB phosphor triad scanlines \u2014 arcade monitor look",
     "params": [
       {
         "name": "line_width",
-        "label": "Line Width",
+        "label": "Line width",
         "min": 1.0,
         "max": 6.0,
         "default": 3.0,
@@ -2123,7 +2123,7 @@
       },
       {
         "name": "rgb_sep",
-        "label": "RGB Sep",
+        "label": "Color stripes",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -2133,7 +2133,7 @@
   },
   {
     "id": "data_corrupt",
-    "label": "Data Corrupt",
+    "label": "Broken data",
     "category": "Glitch",
     "description": "Data corruption: random color block replacements",
     "params": [
@@ -2147,7 +2147,7 @@
       },
       {
         "name": "block_size",
-        "label": "Block Size",
+        "label": "Block size",
         "min": 2.0,
         "max": 24.0,
         "default": 8.0,
@@ -2165,7 +2165,7 @@
   },
   {
     "id": "long_exposure",
-    "label": "Long Exposure",
+    "label": "Long exposure",
     "category": "Motion",
     "description": "Simulated long exposure \u2014 trails of light brighten",
     "params": [
@@ -2197,13 +2197,13 @@
   },
   {
     "id": "pixel_mosaic",
-    "label": "Pixel Mosaic",
+    "label": "Pixel mosaic",
     "category": "Glitch",
     "description": "Large pixel blocks with quantized colors",
     "params": [
       {
         "name": "block_size",
-        "label": "Block Size",
+        "label": "Block size",
         "min": 2.0,
         "max": 64.0,
         "default": 16.0,
@@ -2211,7 +2211,7 @@
       },
       {
         "name": "color_steps",
-        "label": "Color Steps",
+        "label": "Color steps",
         "min": 2.0,
         "max": 16.0,
         "default": 6.0,
@@ -2219,7 +2219,7 @@
       },
       {
         "name": "sampling",
-        "label": "Sampling",
+        "label": "Color from",
         "min": 0.0,
         "max": 2.0,
         "default": 0.0,
@@ -2227,7 +2227,7 @@
       },
       {
         "name": "palette_levels",
-        "label": "Palette Levels",
+        "label": "Colors",
         "min": 0.0,
         "max": 8.0,
         "default": 0.0,
@@ -2237,13 +2237,13 @@
   },
   {
     "id": "thermal_map",
-    "label": "Thermal Camera",
+    "label": "Heat camera",
     "category": "Color",
     "description": "Infrared thermal camera heat palette",
     "params": [
       {
         "name": "cold_hue",
-        "label": "Cold Hue",
+        "label": "Cold hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.65,
@@ -2251,7 +2251,7 @@
       },
       {
         "name": "hot_hue",
-        "label": "Hot Hue",
+        "label": "Hot hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.08,
@@ -2277,13 +2277,13 @@
   },
   {
     "id": "tilt_shift",
-    "label": "Tilt-Shift Miniature",
+    "label": "Miniature",
     "category": "Warp",
     "description": "Miniature tilt-shift focus blur",
     "params": [
       {
         "name": "focus_y",
-        "label": "Focus Center",
+        "label": "Focus center",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -2291,7 +2291,7 @@
       },
       {
         "name": "focus_band",
-        "label": "Focus Band",
+        "label": "Focus band",
         "min": 0.02,
         "max": 0.5,
         "default": 0.08,
@@ -2299,7 +2299,7 @@
       },
       {
         "name": "blur_radius",
-        "label": "Blur Radius",
+        "label": "Blur radius",
         "min": 2.0,
         "max": 30.0,
         "default": 12.0,
@@ -2349,13 +2349,13 @@
   },
   {
     "id": "risograph",
-    "label": "Risograph Print",
+    "label": "Two-ink print",
     "category": "Art",
     "description": "2-ink halftone risograph printing",
     "params": [
       {
         "name": "hue1",
-        "label": "Ink 1 Hue",
+        "label": "Ink 1 hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.58,
@@ -2363,7 +2363,7 @@
       },
       {
         "name": "hue2",
-        "label": "Ink 2 Hue",
+        "label": "Ink 2 hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.02,
@@ -2371,7 +2371,7 @@
       },
       {
         "name": "dot_size",
-        "label": "Dot Size",
+        "label": "Dot size",
         "min": 1.0,
         "max": 8.0,
         "default": 3.0,
@@ -2379,7 +2379,7 @@
       },
       {
         "name": "misreg",
-        "label": "Mis-register",
+        "label": "Misaligned",
         "min": 0.0,
         "max": 0.02,
         "default": 0.004,
@@ -2387,7 +2387,7 @@
       },
       {
         "name": "paper",
-        "label": "Paper Tone",
+        "label": "Paper tone",
         "min": 0.0,
         "max": 1.0,
         "default": 0.9,
@@ -2397,13 +2397,13 @@
   },
   {
     "id": "vintage_negative",
-    "label": "Vintage Negative",
+    "label": "Vintage negative",
     "category": "Film",
     "description": "Inverted orange-mask film negative",
     "params": [
       {
         "name": "orange_mask",
-        "label": "Orange Mask",
+        "label": "Orange mask",
         "min": 0.0,
         "max": 1.0,
         "default": 0.55,
@@ -2429,13 +2429,13 @@
   },
   {
     "id": "pencil_sketch",
-    "label": "Pencil Sketch",
+    "label": "Pencil sketch",
     "category": "Art",
     "description": "Pencil sketch with cross-hatching",
     "params": [
       {
         "name": "line_str",
-        "label": "Line Strength",
+        "label": "Line strength",
         "min": 0.5,
         "max": 5.0,
         "default": 2.5,
@@ -2443,7 +2443,7 @@
       },
       {
         "name": "paper_tone",
-        "label": "Paper Tone",
+        "label": "Paper tone",
         "min": 0.7,
         "max": 1.0,
         "default": 0.95,
@@ -2461,7 +2461,7 @@
   },
   {
     "id": "crt_barrel",
-    "label": "CRT Barrel",
+    "label": "Bulging TV",
     "category": "Pattern",
     "description": "CRT barrel distortion with scanlines",
     "params": [
@@ -2475,7 +2475,7 @@
       },
       {
         "name": "corner_dark",
-        "label": "Corner Dark",
+        "label": "Dark corners",
         "min": 0.0,
         "max": 3.0,
         "default": 1.8,
@@ -2483,7 +2483,7 @@
       },
       {
         "name": "rgb_shift",
-        "label": "RGB Shift",
+        "label": "Color split",
         "min": 0.0,
         "max": 0.02,
         "default": 0.004,
@@ -2501,13 +2501,13 @@
   },
   {
     "id": "rgb_split_wave",
-    "label": "RGB Wave Split",
+    "label": "Color wave",
     "category": "Glitch",
     "description": "Per-channel sine wave RGB split",
     "params": [
       {
         "name": "amplitude",
-        "label": "Amplitude",
+        "label": "Height",
         "min": 0.003,
         "max": 0.05,
         "default": 0.018,
@@ -2515,7 +2515,7 @@
       },
       {
         "name": "frequency",
-        "label": "Frequency",
+        "label": "Count",
         "min": 1.0,
         "max": 20.0,
         "default": 6.0,
@@ -2533,7 +2533,7 @@
   },
   {
     "id": "golden_hour",
-    "label": "Golden Hour",
+    "label": "Golden hour",
     "category": "Color",
     "description": "Warm sunset golden hour grade",
     "params": [
@@ -2555,7 +2555,7 @@
       },
       {
         "name": "shadow_lift",
-        "label": "Shadow Lift",
+        "label": "Shadow lift",
         "min": 0.0,
         "max": 0.3,
         "default": 0.15,
@@ -2573,13 +2573,13 @@
   },
   {
     "id": "neon_sign",
-    "label": "Neon Sign",
+    "label": "Neon sign",
     "category": "Light",
     "description": "Edge-detected neon glow tubes",
     "params": [
       {
         "name": "edge_str",
-        "label": "Edge Strength",
+        "label": "Edge strength",
         "min": 1.0,
         "max": 10.0,
         "default": 4.0,
@@ -2587,7 +2587,7 @@
       },
       {
         "name": "glow_radius",
-        "label": "Glow Radius",
+        "label": "Glow radius",
         "min": 2.0,
         "max": 20.0,
         "default": 8.0,
@@ -2595,7 +2595,7 @@
       },
       {
         "name": "hue_shift",
-        "label": "Hue Shift",
+        "label": "Hue shift",
         "min": 0.0,
         "max": 1.0,
         "default": 0.0,
@@ -2603,7 +2603,7 @@
       },
       {
         "name": "bg_darken",
-        "label": "BG Darken",
+        "label": "Darken picture",
         "min": 0.0,
         "max": 1.0,
         "default": 0.75,
@@ -2613,7 +2613,7 @@
   },
   {
     "id": "mirror_tunnel",
-    "label": "Mirror Tunnel",
+    "label": "Mirror tunnel",
     "category": "Warp",
     "description": "Infinite mirror tunnel vortex",
     "params": [
@@ -2645,7 +2645,7 @@
   },
   {
     "id": "liquid_chrome",
-    "label": "Liquid Chrome",
+    "label": "Liquid chrome",
     "category": "Warp",
     "description": "Animated liquid metallic chrome",
     "params": [
@@ -2693,7 +2693,7 @@
   },
   {
     "id": "zone_system_bw",
-    "label": "Zone System B&W",
+    "label": "Fine black and white",
     "category": "Color",
     "description": "Zone system B&W with film grain",
     "params": [
@@ -2723,7 +2723,7 @@
       },
       {
         "name": "paper_white",
-        "label": "Paper White",
+        "label": "Paper white",
         "min": 0.85,
         "max": 1.0,
         "default": 0.96,
@@ -2733,7 +2733,7 @@
   },
   {
     "id": "glitter_dust",
-    "label": "Glitter Dust",
+    "label": "Glitter dust",
     "category": "Light",
     "description": "Animated sparkle glitter overlay",
     "params": [
@@ -2763,7 +2763,7 @@
       },
       {
         "name": "color_var",
-        "label": "Color Var",
+        "label": "Color variety",
         "min": 0.0,
         "max": 1.0,
         "default": 1.0,
@@ -2773,13 +2773,13 @@
   },
   {
     "id": "contour_map",
-    "label": "Contour Map",
+    "label": "Contour map",
     "category": "Pattern",
     "description": "Topographic contour line overlay",
     "params": [
       {
         "name": "levels",
-        "label": "Levels",
+        "label": "Color steps",
         "min": 3.0,
         "max": 20.0,
         "default": 8.0,
@@ -2787,7 +2787,7 @@
       },
       {
         "name": "line_width",
-        "label": "Line Width",
+        "label": "Line width",
         "min": 0.01,
         "max": 0.15,
         "default": 0.04,
@@ -2795,7 +2795,7 @@
       },
       {
         "name": "line_hue",
-        "label": "Line Hue",
+        "label": "Line hue",
         "min": 0.0,
         "max": 1.0,
         "default": 0.35,
@@ -2803,7 +2803,7 @@
       },
       {
         "name": "fill_sat",
-        "label": "Fill Sat",
+        "label": "Fill color",
         "min": 0.0,
         "max": 1.0,
         "default": 0.6,
@@ -2813,7 +2813,7 @@
   },
   {
     "id": "film_halation",
-    "label": "Film Halation",
+    "label": "Film glow",
     "category": "Film",
     "description": "Red-orange bloom from bright highlights",
     "params": [
@@ -2835,7 +2835,7 @@
       },
       {
         "name": "red_shift",
-        "label": "Red Shift",
+        "label": "Red shift",
         "min": 0.0,
         "max": 1.0,
         "default": 0.75,
@@ -2845,13 +2845,13 @@
   },
   {
     "id": "ascii_art",
-    "label": "ASCII Art",
+    "label": "ASCII art",
     "category": "Pattern",
     "description": "ASCII character density rendering",
     "params": [
       {
         "name": "char_size",
-        "label": "Char Size",
+        "label": "Letter size",
         "min": 4.0,
         "max": 24.0,
         "default": 10.0,
@@ -2859,7 +2859,7 @@
       },
       {
         "name": "fg_r",
-        "label": "FG Red",
+        "label": "Letters R",
         "min": 0.0,
         "max": 1.0,
         "default": 0.0,
@@ -2867,7 +2867,7 @@
       },
       {
         "name": "fg_g",
-        "label": "FG Green",
+        "label": "Letters G",
         "min": 0.0,
         "max": 1.0,
         "default": 1.0,
@@ -2875,7 +2875,7 @@
       },
       {
         "name": "fg_b",
-        "label": "FG Blue",
+        "label": "Letters B",
         "min": 0.0,
         "max": 1.0,
         "default": 0.15,
@@ -2883,7 +2883,7 @@
       },
       {
         "name": "bg_dark",
-        "label": "BG Darken",
+        "label": "Darken picture",
         "min": 0.0,
         "max": 1.0,
         "default": 0.85,
@@ -2893,13 +2893,13 @@
   },
   {
     "id": "dna_helix",
-    "label": "DNA Helix Grid",
+    "label": "DNA helix",
     "category": "Pattern",
     "description": "Animated DNA helix wire overlay",
     "params": [
       {
         "name": "grid_scale",
-        "label": "Grid Scale",
+        "label": "Grid scale",
         "min": 5.0,
         "max": 30.0,
         "default": 12.0,
@@ -2907,7 +2907,7 @@
       },
       {
         "name": "wave_amp",
-        "label": "Wave Amp",
+        "label": "Wave height",
         "min": 0.15,
         "max": 1.0,
         "default": 0.5,
@@ -2915,7 +2915,7 @@
       },
       {
         "name": "line_width",
-        "label": "Line Width",
+        "label": "Line width",
         "min": 0.02,
         "max": 0.15,
         "default": 0.05,
@@ -2931,7 +2931,7 @@
       },
       {
         "name": "bg_darken",
-        "label": "BG Darken",
+        "label": "Darken picture",
         "min": 0.0,
         "max": 1.0,
         "default": 0.6,
@@ -2941,7 +2941,7 @@
   },
   {
     "id": "double_exposure",
-    "label": "Double Exposure",
+    "label": "Double exposure",
     "category": "Film",
     "description": "Screen-blended double exposure",
     "params": [
@@ -2963,7 +2963,7 @@
       },
       {
         "name": "scale2",
-        "label": "Scale 2",
+        "label": "Copy size",
         "min": 0.5,
         "max": 2.0,
         "default": 1.15,
@@ -2971,7 +2971,7 @@
       },
       {
         "name": "desaturate2",
-        "label": "Desaturate 2",
+        "label": "Copy fade",
         "min": 0.0,
         "max": 1.0,
         "default": 0.6,
@@ -2995,7 +2995,7 @@
     "params": [
       {
         "name": "start_scale",
-        "label": "Start Scale",
+        "label": "Start scale",
         "min": 0.5,
         "max": 4.0,
         "default": 1.0,
@@ -3003,7 +3003,7 @@
       },
       {
         "name": "end_scale",
-        "label": "End Scale",
+        "label": "End scale",
         "min": 0.5,
         "max": 4.0,
         "default": 1.3,
@@ -3045,7 +3045,7 @@
   },
   {
     "id": "skin_smooth",
-    "label": "Skin Smooth",
+    "label": "Smooth skin",
     "category": "Beauty",
     "description": "Beauty smoothing  \u00b7  edge-preserving, skin-tone gated  \u00b7  pores soften, jawlines don't",
     "params": [
@@ -3059,7 +3059,7 @@
       },
       {
         "name": "tone",
-        "label": "Skin Range",
+        "label": "Skin tones",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -3069,7 +3069,7 @@
   },
   {
     "id": "glow_up",
-    "label": "Glow Up",
+    "label": "Glow up",
     "category": "Beauty",
     "description": "Soft-focus portrait glow  \u00b7  warmth + lift  \u00b7  diffusion-filter look",
     "params": [
@@ -3101,7 +3101,7 @@
   },
   {
     "id": "cam_shake",
-    "label": "Cam Shake",
+    "label": "Camera shake",
     "category": "Motion",
     "description": "Handheld camera shake  \u00b7  continuous jitter + micro-zoom  \u00b7  TikTok energy",
     "params": [
@@ -3124,64 +3124,8 @@
     ]
   },
   {
-    "id": "greenscreen",
-    "label": "Chroma Key",
-    "category": "Tools",
-    "description": "Clean colour keyer - green screen - keys a colour out so the track below shows through",
-    "params": [
-      {
-        "name": "key_r",
-        "label": "Key R",
-        "min": 0.0,
-        "max": 1.0,
-        "default": 0.0,
-        "fmt": "%.2f"
-      },
-      {
-        "name": "key_g",
-        "label": "Key G",
-        "min": 0.0,
-        "max": 1.0,
-        "default": 1.0,
-        "fmt": "%.2f"
-      },
-      {
-        "name": "key_b",
-        "label": "Key B",
-        "min": 0.0,
-        "max": 1.0,
-        "default": 0.0,
-        "fmt": "%.2f"
-      },
-      {
-        "name": "similarity",
-        "label": "Similarity",
-        "min": 0.01,
-        "max": 1.0,
-        "default": 0.4,
-        "fmt": "%.2f"
-      },
-      {
-        "name": "smoothness",
-        "label": "Edge Softness",
-        "min": 0.0,
-        "max": 0.5,
-        "default": 0.08,
-        "fmt": "%.2f"
-      },
-      {
-        "name": "spill",
-        "label": "Spill Kill",
-        "min": 0.0,
-        "max": 1.0,
-        "default": 0.5,
-        "fmt": "%.2f"
-      }
-    ]
-  },
-  {
     "id": "retro_beauty",
-    "label": "Retro Beauty",
+    "label": "Retro beauty",
     "category": "Beauty",
     "description": "2016 beauty-cam \u00b7 diffusion glow, milky fade, warm-pink cast \u00b7 pair with Skin Smooth",
     "params": [
@@ -3213,7 +3157,7 @@
   },
   {
     "id": "insta_2016",
-    "label": "2016",
+    "label": "2016 feed",
     "category": "Color",
     "description": "the 2016 feed grade \u00b7 faded blacks, sat punch, warm mids over teal shadows, corner vignette",
     "params": [
@@ -3245,7 +3189,7 @@
   },
   {
     "id": "glass_skin",
-    "label": "Glass Skin",
+    "label": "Glass skin",
     "category": "Beauty",
     "description": "modern K-beauty \u00b7 chroma-gated smoothing + dewy wet-highlight sheen",
     "params": [
@@ -3270,7 +3214,7 @@
   {
     "id": "porcelain_skin",
     "label": "Porcelain",
-    "category": "Makeup",
+    "category": "Beauty",
     "description": "Edge-aware skin smoothing  \u00b7  brighten + even tone  \u00b7  studio finish",
     "params": [
       {
@@ -3301,8 +3245,8 @@
   },
   {
     "id": "blush_doll",
-    "label": "Blush Doll",
-    "category": "Makeup",
+    "label": "Blush doll",
+    "category": "Beauty",
     "description": "Rosy blush wash + soft skin + doll-bright eyes  \u00b7  peach or pink",
     "params": [
       {
@@ -3323,7 +3267,7 @@
       },
       {
         "name": "tint",
-        "label": "Peach \u2194 Pink",
+        "label": "Peach \u2194 pink",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -3333,8 +3277,8 @@
   },
   {
     "id": "honey_glow",
-    "label": "Honey Glow",
-    "category": "Makeup",
+    "label": "Honey glow",
+    "category": "Beauty",
     "description": "Golden-hour warmth  \u00b7  soft bloom halo  \u00b7  lifted warm shadows",
     "params": [
       {
@@ -3342,7 +3286,7 @@
         "label": "Glow",
         "min": 0.0,
         "max": 1.0,
-        "default": 0.6,
+        "default": 0.3,
         "fmt": "%.2f"
       },
       {
@@ -3350,12 +3294,12 @@
         "label": "Warmth",
         "min": 0.0,
         "max": 1.0,
-        "default": 0.5,
+        "default": 0.3,
         "fmt": "%.2f"
       },
       {
         "name": "lift",
-        "label": "Shadow Lift",
+        "label": "Shadow lift",
         "min": 0.0,
         "max": 1.0,
         "default": 0.3,
@@ -3365,8 +3309,8 @@
   },
   {
     "id": "soft_glam",
-    "label": "Soft Glam",
-    "category": "Makeup",
+    "label": "Soft glam",
+    "category": "Beauty",
     "description": "Evening glam  \u00b7  teal/champagne split tone  \u00b7  glitter speculars",
     "params": [
       {
@@ -3374,15 +3318,15 @@
         "label": "Smoothing",
         "min": 0.0,
         "max": 1.0,
-        "default": 0.6,
+        "default": 0.8,
         "fmt": "%.2f"
       },
       {
         "name": "split",
-        "label": "Split Tone",
+        "label": "Split tone",
         "min": 0.0,
         "max": 1.0,
-        "default": 0.5,
+        "default": 0.8,
         "fmt": "%.2f"
       },
       {
@@ -3390,20 +3334,20 @@
         "label": "Sparkle",
         "min": 0.0,
         "max": 1.0,
-        "default": 0.3,
+        "default": 0.5,
         "fmt": "%.2f"
       }
     ]
   },
   {
     "id": "acid_trip",
-    "label": "Acid Trip",
+    "label": "Acid trip",
     "category": "Trippy",
     "description": "Luma-banded hue cycling + UV wobble  \u00b7  iridescent drift",
     "params": [
       {
         "name": "trip",
-        "label": "Trip Depth",
+        "label": "Depth",
         "min": 0.0,
         "max": 1.0,
         "default": 0.6,
@@ -3429,7 +3373,7 @@
   },
   {
     "id": "liquid_marble",
-    "label": "Liquid Marble",
+    "label": "Liquid marble",
     "category": "Trippy",
     "description": "Domain-warped ink flow  \u00b7  wet marbled refraction",
     "params": [
@@ -3443,7 +3387,7 @@
       },
       {
         "name": "scale",
-        "label": "Swirl Scale",
+        "label": "Swirl scale",
         "min": 1.0,
         "max": 10.0,
         "default": 4.0,
@@ -3461,7 +3405,7 @@
   },
   {
     "id": "fractal_mirror",
-    "label": "Fractal Mirror",
+    "label": "Fractal mirror",
     "category": "Trippy",
     "description": "Recursive kaleido folds  \u00b7  living mandala from the frame",
     "params": [
@@ -3483,7 +3427,7 @@
       },
       {
         "name": "zoom",
-        "label": "Breathe Zoom",
+        "label": "Breathe zoom",
         "min": 0.0,
         "max": 1.0,
         "default": 0.2,
@@ -3493,7 +3437,7 @@
   },
   {
     "id": "breathe_warp",
-    "label": "Breathe",
+    "label": "Deep breath",
     "category": "Trippy",
     "description": "Radial breathing zoom  \u00b7  edge chroma bloom  \u00b7  dreamstate",
     "params": [
@@ -3515,7 +3459,7 @@
       },
       {
         "name": "chroma",
-        "label": "Edge Chroma",
+        "label": "Colored edges",
         "min": 0.0,
         "max": 1.0,
         "default": 0.3,
@@ -3525,7 +3469,7 @@
   },
   {
     "id": "melt_drip",
-    "label": "Melt Drip",
+    "label": "Melt drip",
     "category": "Trippy",
     "description": "Columns sag like molten wax  \u00b7  heat-haze shimmer",
     "params": [
@@ -3539,7 +3483,7 @@
       },
       {
         "name": "drip",
-        "label": "Drip Ragged",
+        "label": "Uneven drips",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -3547,7 +3491,7 @@
       },
       {
         "name": "haze",
-        "label": "Heat Haze",
+        "label": "Heat haze",
         "min": 0.0,
         "max": 1.0,
         "default": 0.3,
@@ -3557,7 +3501,7 @@
   },
   {
     "id": "neon_city",
-    "label": "Neon City",
+    "label": "Neon city",
     "category": "Cyberpunk",
     "description": "Teal/magenta duotone + scanlines + neon streak bloom",
     "params": [
@@ -3579,7 +3523,7 @@
       },
       {
         "name": "streak",
-        "label": "Neon Streaks",
+        "label": "Neon streaks",
         "min": 0.0,
         "max": 1.0,
         "default": 0.4,
@@ -3589,13 +3533,13 @@
   },
   {
     "id": "chrome_pulse",
-    "label": "Chrome Pulse",
+    "label": "Chrome pulse",
     "category": "Cyberpunk",
     "description": "Liquid-metal tone curve  \u00b7  pulsing cyan rim glow",
     "params": [
       {
         "name": "chrome",
-        "label": "Metallize",
+        "label": "Metal",
         "min": 0.0,
         "max": 1.0,
         "default": 0.6,
@@ -3603,7 +3547,7 @@
       },
       {
         "name": "pulse",
-        "label": "Pulse Rate",
+        "label": "Pulse rate",
         "min": 0.0,
         "max": 4.0,
         "default": 1.0,
@@ -3611,7 +3555,7 @@
       },
       {
         "name": "edge",
-        "label": "Rim Glow",
+        "label": "Edge glow",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -3621,13 +3565,13 @@
   },
   {
     "id": "hud_glitch",
-    "label": "HUD Glitch",
+    "label": "Screen glitch",
     "category": "Cyberpunk",
     "description": "Interface overlay  \u00b7  cyan tint  \u00b7  digital block dropouts",
     "params": [
       {
         "name": "hud",
-        "label": "HUD Lines",
+        "label": "Screen lines",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -3643,7 +3587,7 @@
       },
       {
         "name": "tint",
-        "label": "Cyan Tint",
+        "label": "Blue tint",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,
@@ -3653,7 +3597,7 @@
   },
   {
     "id": "night_drive",
-    "label": "Night Drive",
+    "label": "Night drive",
     "category": "Cyberpunk",
     "description": "Blue-hour grade  \u00b7  sodium highlights  \u00b7  anamorphic flares",
     "params": [
@@ -3667,7 +3611,7 @@
       },
       {
         "name": "sodium",
-        "label": "Sodium Highs",
+        "label": "Orange lights",
         "min": 0.0,
         "max": 1.0,
         "default": 0.5,

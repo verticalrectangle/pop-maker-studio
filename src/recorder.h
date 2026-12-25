@@ -26,3 +26,6 @@ bool recorder_live_peaks(int n, float* out);
 
 // Duration in seconds of a WAV written by the recorder (header probe; 0 on error).
 float recorder_wav_duration(const std::string& path);
+
+// Where recordings and other sound made in the app are kept for good.
+std::string recorder_takes_dir();

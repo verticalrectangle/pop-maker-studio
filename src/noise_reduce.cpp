@@ -35,7 +35,8 @@ static void run_nr(std::shared_ptr<NrJob> job,
         job->output = output_path;
         job->status.store(1);
     } else {
-        job->error = "ffmpeg afftdn failed (exit " + std::to_string(ret) + ")";
+        (void)ret;
+        job->error = "The noise could not be reduced in this file.";
         job->status.store(2);
     }
 }

@@ -229,25 +229,32 @@ CardEvent card_begin(const char* id, const Card& c) {
     return e;
 }
 
-bool card_add(ImVec2 card_min, float card_w, int uid, bool card_hovered) {
+// Round button over a card's picture. The card stays the last item.
+static bool card_button(const char* name, ImVec2 c, int uid, Icon ic, const char* tip_text, bool on, bool card_hovered) {
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     if (win->SkipItems) return false;
     ImGuiLastItemData keep = GImGui->LastItemData;
     ImGui::PushID(uid);
-    ImGuiID id = ImGui::GetID("add");
-    ImVec2 c{card_min.x + card_w - 18.f, card_min.y + 18.f};
+    ImGuiID id = ImGui::GetID(name);
     ImRect bb({c.x - 14.f, c.y - 14.f}, {c.x + 14.f, c.y + 14.f});
     bool hov = false, held = false, hit = false;
-    if (card_hovered && ImGui::ItemAdd(bb, id)) hit = ImGui::ButtonBehavior(bb, id, &hov, &held);
-    float show = anim(id, card_hovered || hov), h = anim(id + 1, hov);
+    // While it is pressed the card under it no longer counts as hovered.
+    if ((card_hovered || GImGui->ActiveId == id) && ImGui::ItemAdd(bb, id)) hit = ImGui::ButtonBehavior(bb, id, &hov, &held);
+    float show = anim(id, card_hovered || hov || on), h = anim(id + 1, hov);
     if (show > 0.f) {
         win->DrawList->AddCircleFilled(c, 12.f, ImGui::GetColorU32(fade(mix(hex(0x0A0A0C, 0.78f), color::accent, h), show)));
-        draw_icon(win->DrawList, ico::plus, c, 14.f, fade(mix(color::text, color::on_accent, h), show));
-        if (hov) tip("Add at playhead");
+        draw_icon(win->DrawList, ic, c, 14.f, fade(mix(on ? color::accent : color::text, color::on_accent, h), show), on);
+        if (hov) tip(tip_text);
     }
     ImGui::PopID();
     GImGui->LastItemData = keep;
     return hit;
+}
+bool card_add(ImVec2 card_min, float card_w, int uid, bool card_hovered) {
+    return card_button("add", {card_min.x + card_w - 18.f, card_min.y + 18.f}, uid, ico::plus, "Add at playhead", false, card_hovered);
+}
+bool card_star(ImVec2 card_min, int uid, bool on, bool card_hovered) {
+    return card_button("star", {card_min.x + 18.f, card_min.y + 18.f}, uid, ico::star, on ? "Remove from favorites" : "Add to favorites", on, card_hovered);
 }
 
 void card_end(const CardEvent& e, const Card& c) {

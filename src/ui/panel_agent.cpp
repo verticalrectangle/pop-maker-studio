@@ -218,8 +218,57 @@ static void draw_row_wrapped(int row, const std::string& d, ImU32 col) {
     ImGui::PopStyleColor();
 }
 
+// Nothing said yet: what the agent is for, and a few things to start from.
+static void empty_log(AppState& state) {
+    using namespace kit;
+    static constexpr const char* kIdeas[] = {"Cut my clips to the beat", "Put a title at the start",
+                                             "Add lyrics to this song", "Make it look like an old film"};
+    // Asking for the key starts a program: once, and again after Settings was open.
+    static bool ready = false, stale = true;
+    if (stale && !state.show_settings_modal) ready = agent_key_present();
+    stale = state.show_settings_modal;
+    const char* title = ready ? "Ask for an edit" : "Connect the agent";
+    const char* hint  = ready ? "The agent changes the open project for you. Every step can be undone."
+                              : "It edits the open project for you. It needs a key from a model provider.";
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float  gap_x = space::s;
+    float need = 52.f + metric::row;
+    gap(std::max(0.f, (avail.y - need) * 0.45f));
+    auto line = [&](Text t, const char* s, ImU32 col) {
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::max(0.f, (avail.x - text_width(t, s)) * 0.5f));
+        text(t, s, col);
+    };
+    line(Text::Strong, title, color::text);
+    line(Text::Caption, hint, color::text_3);
+    gap(space::s);
+    const float left = ImGui::GetCursorPosX();
+    if (!ready) {
+        const float w = 140.f;
+        ImGui::SetCursorPosX(left + (avail.x - w) * 0.5f);
+        if (button("Open settings", {.kind = Kind::Primary, .width = w})) state.show_settings_modal = true;
+        return;
+    }
+    // As many ideas as fit on one row.
+    int   n = 0;
+    float row = 0.f;
+    for (const char* s : kIdeas) {
+        float w = text_width(Text::Label, s) + 24.f;
+        if (n && row + gap_x + w > avail.x) break;
+        row += w + (n ? gap_x : 0.f);
+        ++n;
+    }
+    ImGui::SetCursorPosX(left + std::max(0.f, (avail.x - row) * 0.5f));
+    for (int i = 0; i < n; ++i) {
+        if (i) ImGui::SameLine(0.f, gap_x);
+        if (button(kIdeas[i], {.width = text_width(Text::Label, kIdeas[i]) + 24.f})) {
+            snprintf(s_input, sizeof s_input, "%s", kIdeas[i]);
+            s_refocus = true;
+        }
+    }
+}
+
 void draw_agent_log(AppState& state, float panel_w, float panel_h) {
-    ImGui::PushFont(kit::fonts.mono, 18.f);
+    const kit::FontScope font(kit::Text::Body);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, kit::color::floor);
     // Padding must be pushed before BeginChild to apply to this child.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {16.f, 8.f});
@@ -233,54 +282,61 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
     s_disp.reserve(rows.size());
     bool mouse_in_detail = false;
 
-    if (rows.empty()) {
-        if (agent_key_present()) {
-            kit::empty_state(ico::chat_teardrop_text, "Ask for an edit", "The agent changes the open project for you. Every step can be undone.");
-        } else if (kit::empty_state(ico::chat_teardrop_text, "Connect the agent", "It edits the open project for you and needs an account with a model provider.", "Open settings")) {
-            state.show_settings_modal = true;
-        }
-    }
+    if (rows.empty() && !agent_running()) empty_log(state);
+    constexpr float kGutter = 24.f;         // the icon that says who speaks
+    ImGui::Indent(kGutter);
 
     for (int i = 0; i < (int)rows.size(); ++i) {
         const AgentRow& r = rows[i];
         ImU32 col = 0;
+        kit::Icon icon = ico::check;
         std::string d;
         switch (r.role) {
             case AgentRole::User:
-                col = kit::color::accent;
-                d = "> " + r.text;
+                col = kit::color::text;
+                icon = ico::caret_right;
+                d = r.text;
                 break;
             case AgentRole::Assistant:
                 col = kit::color::text;
+                icon = ico::chat_teardrop_text;
                 d = r.text;
                 if (r.streaming) d += "\xe2\x96\x8d";  // ▍ caret
                 break;
             case AgentRole::Tool:
-                col = kit::color::accent;
+                col = kit::color::text_2;
                 d = r.text;
                 break;
             case AgentRole::Error:
                 col = kit::color::danger;
+                icon = ico::warning;
                 d = r.text;
                 break;
             case AgentRole::Info:
                 col = kit::color::text_3;
+                icon = ico::clock;
                 d = r.text;
                 break;
             case AgentRole::Image:
-                col = kit::color::accent;
-                d = "\xf0\x9f\x96\xbc " + r.text;
+                col = kit::color::text_2;
+                icon = ico::image;
+                d = "Looked at the picture";
                 break;
         }
         s_disp.push_back(std::move(d));
 
         ImGui::PushID(i);
+        if (r.role == AgentRole::User && i) kit::gap(kit::space::s);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        kit::draw_icon(ImGui::GetWindowDrawList(), icon, {at.x - kGutter + 7.f, at.y + ImGui::GetTextLineHeight() * 0.5f}, 14.f,
+                       r.role == AgentRole::Assistant || r.role == AgentRole::User ? kit::color::accent : col);
         draw_row_wrapped(i, s_disp[(size_t)i], col);
         if (!r.detail.empty() && s_detail_row == i) {
             ImGui::PushStyleColor(ImGuiCol_ChildBg, kit::color::raised);
-            ImGui::BeginChild("##detail", {panel_w - 24.f, 140.f},
-                              ImGuiChildFlags_Borders);
-            ImGui::PushStyleColor(ImGuiCol_Text, kit::color::accent);
+            ImGui::BeginChild("##detail", {std::max(80.f, ImGui::GetContentRegionAvail().x), 140.f},
+                              ImGuiChildFlags_AlwaysUseWindowPadding);
+            const kit::FontScope small(kit::Text::Caption);
+            ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
             ImGui::TextWrapped("%s", r.detail.c_str());
             ImGui::PopStyleColor();
             ImGui::EndChild();
@@ -296,7 +352,7 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
         float t = (float)ImGui::GetTime();
         int a = (int)(120.f + 80.f * sinf(t * 5.f));
         ImGui::PushStyleColor(ImGuiCol_Text, kit::fade(kit::color::accent, (a) / 255.f));
-        ImGui::TextUnformatted("  \xc2\xb7\xc2\xb7 thinking");
+        ImGui::TextUnformatted("Thinking");
         ImGui::PopStyleColor();
     }
 
@@ -377,9 +433,9 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
         ImGui::SetScrollHereY(1.f);
         s_last_rows = rows.size();
     }
+    ImGui::Unindent(kGutter);
     ImGui::EndChild();
     ImGui::PopStyleColor();
-    ImGui::PopFont();
 }
 
 // Up/Down cycles through past prompts; the in-progress line is stashed and
@@ -413,8 +469,9 @@ static int input_history_cb(ImGuiInputTextCallbackData* data) {
 void draw_agent_input(AppState& state, float panel_w) {
     (void)panel_w;
     bool running = agent_running();
-    float send_w = 64.f, clear_w = 60.f;
-    ImGui::PushFont(kit::fonts.mono, 18.f);
+    const bool can_clear = !running && !s_disp.empty();
+    const float send_w = 72.f, clear_w = can_clear ? 72.f : 0.f;
+    const kit::FontScope font(kit::Text::Body);
 
     // ── Claim OS file drops while the input is focused ────────────────────────
     // Stage them into the Bin + the chip tray. The studio/terminal drop handlers
@@ -453,7 +510,7 @@ void draw_agent_input(AppState& state, float panel_w) {
             bool remove = kit::button(label.c_str(), {.icon = s.is_dir ? ico::folder : s.kind == "video" ? ico::film_strip : s.kind == "image" ? ico::image : s.kind == "audio" ? ico::music_note : ico::file,
                                                        .height = kit::metric::row_small});
             if (ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s\n(in Bin — click to unstage)", s.path.c_str());
+                ImGui::SetTooltip("%s\nClick to leave it out", s.path.c_str());
             ImGui::PopID();
             x += cw;
             if (remove) remove_idx = i;
@@ -464,8 +521,8 @@ void draw_agent_input(AppState& state, float panel_w) {
         ImGui::PopStyleColor();
     }
 
-    // Width leaves room for the Send/Clear buttons (two 6 px SameLine gaps).
-    float input_w = ImGui::GetContentRegionAvail().x - send_w - clear_w - 12.f;
+    // Width leaves room for the buttons (6 px gaps).
+    float input_w = ImGui::GetContentRegionAvail().x - send_w - clear_w - (can_clear ? 12.f : 6.f);
     // Size the box EXPLICITLY from the wrapped row count, NOT by filling the
     // remaining zone. A multiline's visible text area is its height minus its
     // frame padding, so "fill the remainder" left it a few px short of one line:
@@ -496,9 +553,9 @@ void draw_agent_input(AppState& state, float panel_w) {
     if (s_refocus) { ImGui::SetKeyboardFocusHere(); s_refocus = false; }
     // Multiline + word-wrap: long prompts wrap and the box grows up. Enter sends;
     // Shift+Enter / Ctrl+Enter insert a newline (CtrlEnterForNewLine).
-    bool submit = ImGui::InputTextMultiline(
-        "##agent_in", s_input, sizeof(s_input), {input_w, input_h},
-        ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_EnterReturnsTrue |
+    bool submit = ImGui::InputTextEx(
+        "##agent_in", "Say what to change. Drop files here to use them.", s_input, sizeof(s_input), {input_w, input_h},
+        ImGuiInputTextFlags_Multiline | ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_EnterReturnsTrue |
         ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_CallbackHistory,
         input_history_cb);
     // The text widget's ID is GetID(label) in this (parent) scope — GetItemID()
@@ -574,10 +631,10 @@ void draw_agent_input(AppState& state, float panel_w) {
     if (running) {
         if (kit::button("Stop", {.width = send_w})) agent_stop();
     } else {
-        if (kit::button("Send", {.width = send_w})) submit = true;
+        if (kit::button("Send", {.kind = kit::Kind::Primary, .width = send_w, .disabled = !s_input[0] && s_staged.empty()})) submit = true;
     }
-    ImGui::SameLine(0.f, 6.f);
-    if (!running && kit::button("Clear", {.width = clear_w})) {
+    if (can_clear) ImGui::SameLine(0.f, 6.f);
+    if (can_clear && kit::button("Clear", {.width = clear_w})) {
         agent_clear();
         s_detail_row = -1;
         s_last_rows  = 0;
@@ -593,7 +650,6 @@ void draw_agent_input(AppState& state, float panel_w) {
         agent_send(build_message_with_attachments(s_input));
         s_input[0] = '\0';
         s_staged.clear();
-        ImGui::SetKeyboardFocusHere(-1);
+        s_refocus = true;
     }
-    ImGui::PopFont();
 }

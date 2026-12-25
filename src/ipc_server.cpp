@@ -1,3 +1,4 @@
+#include <unordered_map>
 #include "ipc_server.h"
 #ifdef __APPLE__
 #include "metal_render.h"   // metal_render_fx_debug for the fx_debug command
@@ -207,6 +208,32 @@ static std::vector<Client> g_clients;
 static bool        g_in_batch    = false;
 static bool        g_auto_batched = false;   // true when batch was opened implicitly
 static std::string g_batch_label;
+
+std::string action_words(const std::string& method) {
+    static const std::unordered_map<std::string, const char*> words = {
+        {"fx", "effect"}, {"brick", "clip"}, {"multifx", "effect chain"}, {"prop", "setting"}, {"props", "settings"},
+        {"kf", "keyframe"}, {"srt", "subtitles"}, {"bg", "background"}, {"lut", "color file"}, {"bpm", "tempo"},
+        {"glsl", "effect code"}, {"dir", "folder"}, {"info", "details"}, {"perf", "speed"}};
+    std::string out, word;
+    auto flush = [&] {
+        if (word.empty()) return;
+        auto it = words.find(word);
+        if (!out.empty()) out += ' ';
+        out += it != words.end() ? it->second : word;
+        word.clear();
+    };
+    for (char c : method) if (c == '_') flush(); else word += c;
+    flush();
+    if (!out.empty()) out[0] = (char)std::toupper((unsigned char)out[0]);
+    return out;
+}
+
+// The same, as an entry of the undo history.
+static std::string action_label(const std::string& method) {
+    std::string w = action_words(method);
+    if (!w.empty()) w[0] = (char)std::tolower((unsigned char)w[0]);
+    return "Agent: " + w;
+}
 static AppState*   g_batch_state = nullptr;
 // Pre-batch snapshot captured at begin_batch so abort_batch can roll the
 // state back to exactly where the batch started (same fields history.cpp's
@@ -791,6 +818,17 @@ static json clip_to_json_slim(int idx, const Clip& c) {
         j["selected_take"] = c.rec_take_sel;
         if (c.clip_type == ClipType::VideoRecord) j["photo_mode"] = c.rec_photo;
     }
+    // Only when set, so a plain clip stays short.
+    if (c.transition_type != TransitionType::None) {
+        static constexpr const char* names[] = {"none", "dissolve", "fade_black", "dip_white", "shake"};
+        j["transition"] = {{"type", names[(int)c.transition_type]}, {"before", c.transition_pre}, {"after", c.transition_post}};
+    }
+    if (c.group_id)   j["group"] = c.group_id;
+    if (c.muted)      j["muted"] = true;
+    if (c.fx_coupled) j["attached"] = true;
+    for (auto& e : c.fx_chain) j["effects"].push_back({{"start", e.rel_start}, {"end", e.rel_end}});
+    for (auto& [prop, track] : c.ktracks)
+        for (auto& k : track.keys) j["keys"][prop].push_back({k.time, k.value});
     if (c.clip_type == ClipType::Script) {
         j["path"] = c.script_path;
         if (!c.script_params.empty()) j["params"] = c.script_params;
@@ -1369,9 +1407,10 @@ static json dispatch(AppState& state, const std::string& method, const json& par
 // agent harness) come through engine_command, which must close it too or the
 // first mutation leaves a stale open batch (undo never advances, and the next
 // explicit begin_batch errors out).
-static void close_auto_batch(AppState& state) {
+// A call that failed changed nothing, so it leaves no step behind.
+static void close_auto_batch(AppState& state, bool failed = false) {
     if (!(g_auto_batched && g_in_batch)) return;
-    history_push(state, g_batch_label);
+    if (!failed) history_push(state, g_batch_label);
     g_in_batch     = false;
     g_auto_batched = false;
     g_batch_label.clear();
@@ -1393,7 +1432,7 @@ std::string engine_command(AppState& state, const std::string& json_request) {
             close_auto_batch(state);
             throw;
         }
-        close_auto_batch(state);
+        close_auto_batch(state, !err.empty());
         if (!err.empty()) reply = {{"id", req.value("id", "engine")}, {"error", err}};
         else              reply = {{"id", req.value("id", "engine")}, {"result", result}};
     } catch (const std::exception& e) {
@@ -1587,6 +1626,10 @@ static json dispatch(AppState& state, const std::string& method, const json& par
             json tj;
             tj["index"]  = ti;
             tj["name"]   = t.name;
+            if (t.locked)   tj["locked"]  = true;
+            if (t.muted)    tj["muted"]   = true;
+            if (!t.visible) tj["hidden"]  = true;
+            if (t.group_children > 0) tj["group_tracks"] = t.group_children;
             json clips = json::array();
             for (int ci = 0; ci < (int)t.clips.size(); ++ci)
                 clips.push_back(clip_to_json_slim(ci, t.clips[ci]));
@@ -3171,7 +3214,7 @@ static json dispatch(AppState& state, const std::string& method, const json& par
     if (method == "begin_batch") {
         if (g_in_batch) { err = "already in a batch"; return {}; }
         g_in_batch    = true;
-        g_batch_label = params.value("label", "MCP edit");
+        g_batch_label = params.value("label", "Agent: edit");
         g_batch_state = &state;
         batch_snapshot_capture(state);   // abort_batch rolls back to here
         state.agent_active = true;
@@ -3580,7 +3623,7 @@ static json dispatch(AppState& state, const std::string& method, const json& par
     if (!g_in_batch) {
         g_in_batch     = true;
         g_auto_batched = true;
-        g_batch_label  = method;
+        g_batch_label  = action_label(method);
         g_batch_state  = &state;
     }
 
@@ -4914,7 +4957,7 @@ static json dispatch(AppState& state, const std::string& method, const json& par
             }
             tr.clips = std::move(kept);
         }
-        history_push(state, "trim_all_to");
+        history_push(state, action_label(method));
         json r; r["time"] = t; return r;
     }
 
@@ -4950,7 +4993,7 @@ static json dispatch(AppState& state, const std::string& method, const json& par
         state.duration = e - s;
         state.playhead = std::max(0.f, std::min(state.playhead - s, e - s));
         audio_seek(state.playhead);
-        history_push(state, "make_section");
+        history_push(state, action_label(method));
         json r; r["start"] = s; r["end"] = e; r["duration"] = e - s; return r;
     }
 
@@ -4962,7 +5005,7 @@ static json dispatch(AppState& state, const std::string& method, const json& par
         auto& clips = state.tracks[ti].clips;
         clips.erase(std::remove_if(clips.begin(), clips.end(),
             [t](const Clip& c){ return c.start >= (float)t; }), clips.end());
-        history_push(state, "delete_clips_after");
+        history_push(state, action_label(method));
         return json::object();
     }
 
@@ -4981,7 +5024,7 @@ static void process_client(Client& cl, AppState& state) {
     if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
         // Connection closed or error
         if (g_in_batch && g_batch_state == &state) {
-            history_push(state, g_batch_label + " (incomplete)");
+            history_push(state, g_batch_label + " (stopped early)");
             g_in_batch     = false;
             g_auto_batched = false;
             g_batch_label.clear();
@@ -5017,7 +5060,7 @@ static void process_client(Client& cl, AppState& state) {
             if (!is_async) {
                 // Close auto-batch and attach state diff
                 if (g_auto_batched && g_in_batch) {
-                    history_push(state, g_batch_label);
+                    if (err.empty()) history_push(state, g_batch_label);
                     g_in_batch     = false;
                     g_auto_batched = false;
                     g_batch_label.clear();

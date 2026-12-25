@@ -81,7 +81,7 @@ void agent_page() {
     const Provider& p = kProviders[s_provider];
     float w = ImGui::GetContentRegionAvail().x;
     ImGui::SetNextItemWidth(p.models[0] ? w - metric::row - 6.f : w);
-    if (input_text("##model", &cfg.model, "Model id")) agent_set_config(cfg);
+    if (input_text("##model", &cfg.model, "Model name")) agent_set_config(cfg);
     if (p.models[0]) {
         ImGui::SameLine(0.f, 6.f);
         if (icon_button("##models", ico::caret_down, "Suggested models", {.icon_size = 14.f})) ImGui::OpenPopup("models");
@@ -149,7 +149,7 @@ void general_page(bool appearing) {
         draw_text(dl, Text::Caption, {q.x + 200.f, q.y}, {q.x + ImGui::GetContentRegionAvail().x, q.y + 20.f}, color::text_3, m.installed ? "Installed" : "Not installed", Align::Right);
         gap(26.f);
     }
-    if (button("Open models folder", {.icon = ico::folder_open, .tip = "Files placed here are picked up within seconds"})) {
+    if (button("Open the folder for extra files", {.icon = ico::folder_open, .tip = "Files placed here are picked up within seconds"})) {
         std::error_code ec;
         std::filesystem::create_directories(app_models_dir(), ec);
         open_file(app_models_dir());

@@ -152,8 +152,7 @@ void hf_search(const std::string& query, HFSearch& s) {
         if (!ok_rvc && !ok_raw) {
             std::string j = !j_rvc.empty() ? j_rvc : j_raw;
             if (j.size() > 120) j.resize(120);
-            s.error = j.empty() ? "curl binary not found"
-                                : "Unexpected response: " + j;
+            s.error = "The search did not work. Are you online?";
             s.status.store(HFSearch::Status::Error, std::memory_order_release);
             return;
         }
@@ -262,7 +261,7 @@ void hf_download_model(const std::string& repo, const std::string& model_file,
 
         if (rc != 0) {
             fs::remove(dl.tmp_path);
-            dl.error_msg = "Download failed — model may be private or moved";
+            dl.error_msg = "The download failed. This voice may have been removed.";
             dl.status.store(HFDownload::Status::Error, std::memory_order_release);
             return;
         }
@@ -271,7 +270,7 @@ void hf_download_model(const std::string& repo, const std::string& model_file,
         auto sz = fs::file_size(dl.tmp_path, ec2);
         if (ec2 || sz < 1024) {
             fs::remove(dl.tmp_path);
-            dl.error_msg = "File too small — likely an error page, not a model";
+            dl.error_msg = "This voice can not be downloaded any more.";
             dl.status.store(HFDownload::Status::Error, std::memory_order_release);
             return;
         }
@@ -280,7 +279,7 @@ void hf_download_model(const std::string& repo, const std::string& model_file,
             // Plain .pth — move to final path
             fs::rename(dl.tmp_path, out_path, ec2);
             if (ec2) {
-                dl.error_msg = "Could not move file: " + ec2.message();
+                dl.error_msg = "The voice could not be saved. Check that there is free disk space.";
                 dl.status.store(HFDownload::Status::Error, std::memory_order_release);
                 return;
             }
@@ -311,7 +310,7 @@ void hf_download_model(const std::string& repo, const std::string& model_file,
             if (found_pth.empty()) {
                 fs::remove(zip_path);
                 fs::remove_all(extract_dir);
-                dl.error_msg = "No .pth found inside zip";
+                dl.error_msg = "There is no usable voice in this download.";
                 dl.status.store(HFDownload::Status::Error, std::memory_order_release);
                 return;
             }
@@ -329,7 +328,7 @@ void hf_download_model(const std::string& repo, const std::string& model_file,
             fs::remove_all(extract_dir);
 
             if (ec2) {
-                dl.error_msg = "Could not move extracted file: " + ec2.message();
+                dl.error_msg = "The voice could not be saved. Check that there is free disk space.";
                 dl.status.store(HFDownload::Status::Error, std::memory_order_release);
                 return;
             }

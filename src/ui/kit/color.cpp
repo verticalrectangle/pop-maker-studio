@@ -1,6 +1,7 @@
 // Colour picker, swatches and the canvas eyedropper.
 #include "kit_internal.h"
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -226,12 +227,14 @@ bool color_swatch(const char* id, float* rgb, bool alpha, float size) {
     return e.changed;
 }
 
-ColorEvent color_field(const char* label, float* rgb, bool alpha) {
+ColorEvent color_field(const char* label, float* rgb, const ColorOpts& o) {
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     if (win->SkipItems) return {};
-    prop_label(label);
+    const bool alpha = o.alpha, column = o.key != Key::None || o.def;
+    const float inset = pending_inset();
+    prop_label(label, o.tip);
     ImGui::PushID(label);
-    float w = ImGui::GetContentRegionAvail().x;
+    float w = ImGui::GetContentRegionAvail().x - (column ? 24.f : 0.f) - inset;
     if (ImGui::InvisibleButton("##field", {w, metric::row})) ImGui::OpenPopup("picker");
     ImRect bb(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
     paint_frame(win->DrawList, bb, ImGui::GetItemID(), ImGui::IsItemHovered(), ImGui::IsItemActive(), ImGui::IsPopupOpen("picker"));
@@ -242,6 +245,27 @@ ColorEvent color_field(const char* label, float* rgb, bool alpha) {
     if (alpha && rgb[3] < 0.995f) std::snprintf(buf + n, sizeof buf - (size_t)n, "  %d%%", (int)(rgb[3] * 100.f + 0.5f));
     draw_text(win->DrawList, Text::Num, {bb.Min.x + 48.f, bb.Min.y}, {bb.Max.x - 8.f, bb.Max.y}, color::text_2, buf);
     ColorEvent e = swatch_popup(ImGui::GetID("##field"), rgb, alpha);
+    if (column) {
+        const ImVec2 m = GImGui->IO.MousePos;
+        const bool row_hot = ImGui::IsWindowHovered() && m.y >= bb.Min.y && m.y < bb.Max.y;
+        const int n = alpha ? 4 : 3;
+        const bool at_def = !o.def || std::equal(rgb, rgb + n, o.def, [](float a, float b) { return std::fabs(a - b) < 0.002f; });
+        ImGui::SameLine(0.f, 4.f);
+        if (o.key != Key::None || (row_hot && !at_def)) {
+            const bool hit = ImGui::InvisibleButton("##col", {20.f, metric::row}), hov = ImGui::IsItemHovered();
+            const ImVec2 c = (ImGui::GetItemRectMin() + ImGui::GetItemRectMax()) * 0.5f;
+            if (o.key != Key::None) {
+                ImU32 k = o.key == Key::Off ? (hov ? color::key : row_hot ? color::text_3 : color::text_off) : color::key;
+                draw_icon(win->DrawList, ico::diamond, c, 13.f, k, o.key == Key::On);
+                tip(o.key == Key::On ? "Remove keyframe" : o.key == Key::Animated ? "Add keyframe" : "Animate");
+                e.key_toggle = hit;
+            } else {
+                draw_icon(win->DrawList, ico::arrow_counter_clockwise, c, 14.f, hov ? color::text : color::text_3);
+                tip("Reset");
+                if (hit) { std::copy(o.def, o.def + n, rgb); e.changed = e.committed = e.reset = true; }
+            }
+        } else ImGui::Dummy({20.f, metric::row});
+    }
     ImGui::PopID();
     return e;
 }

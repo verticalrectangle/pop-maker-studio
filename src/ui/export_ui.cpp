@@ -3,6 +3,7 @@
 #include "kit/kit.h"
 #include "project_actions.h"
 #include "render.h"
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <thread>
@@ -37,7 +38,8 @@ static void export_start(AppState& state) {
     std::error_code ec;
     fs::create_directories(fs::path(p.mp4).parent_path(), ec);
     if (ec) {
-        toast(Note::Error, "Could not create " + fs::path(p.mp4).parent_path().string());
+        state.render_done = false;
+        state.render.stage = "Error: The folder " + fs::path(p.mp4).parent_path().string() + " could not be made. Save the project somewhere else and try again.";
         return;
     }
     state.out_mp4 = p.mp4;
@@ -107,7 +109,7 @@ static void video_options(AppState& state) {
             rs.crf = kCrf[q];
     }
 
-    if (section("Encoder", false)) {
+    if (section("More options", false)) {
         const bool gpu = gpu_encoder_present();
         int enc = rs.use_vaapi && gpu ? 0 : 1;
         const Seg kinds[] = {{"Graphics card", 0, gpu ? "Many times faster" : "No supported graphics card found", !gpu},
@@ -166,16 +168,51 @@ static bool contents(const AppState& state) {
     return included > 0;
 }
 
-static void finished(AppState& state, const std::string& out) {
-    std::string msg = fs::path(out).filename().string() + " is ready";
-    if (notice(Note::Ok, msg.c_str(), "Show in folder")) reveal_in_files(out);
-    if (!state.render_settings.gif_export) {
+static std::string file_size(const std::string& path) {
+    std::error_code ec;
+    const double mb = (double)fs::file_size(path, ec) / (1024.0 * 1024.0);
+    if (ec) return "";
+    char b[24];
+    snprintf(b, sizeof b, mb >= 1024.0 ? "%.1f GB" : mb >= 10.0 ? "%.0f MB" : "%.1f MB", mb >= 1024.0 ? mb / 1024.0 : mb);
+    return b;
+}
+
+static std::string clock_text(int secs) {
+    char b[16];
+    snprintf(b, sizeof b, "%d:%02d", secs / 60, secs % 60);
+    return b;
+}
+
+// What the export went wrong on, without the marker in front.
+static std::string failure(const AppState& state) {
+    std::string s = state.render.stage;
+    if (s.starts_with("Error: ")) s = s.substr(7);
+    return s;
+}
+
+// Big icon, a line and a smaller line, centred.
+static void headline(Icon ic, ImU32 col, const std::string& title, const std::string& line) {
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    draw_icon(dl, ic, {p.x + w * 0.5f, p.y + 30.f}, 44.f, col, true);
+    if (draw_text(dl, Text::Heading, {p.x, p.y + 60.f}, {p.x + w, p.y + 86.f}, color::text, title, Align::Center)) tip(title.c_str());
+    draw_text(dl, Text::Label, {p.x, p.y + 86.f}, {p.x + w, p.y + 108.f}, color::text_2, line, Align::Center);
+    ImGui::Dummy({w, 116.f});
+}
+
+static void finished_view(AppState& state, const std::string& out, bool* again) {
+    const bool gif = state.render_settings.gif_export;
+    std::string line = file_size(out);
+    if (state.duration > 0.f) line += (line.empty() ? "" : ", ") + clock_text((int)std::lround(state.duration)) + " long";
+    headline(ico::check_circle, color::ok, fs::path(out).filename().string(), line);
+    text_wrapped(Text::Caption, "Saved in " + fs::path(out).parent_path().string(), color::text_3);
+    if (!gif) {
         loudness_measure(state);
-        if (state.loudness_measuring) text(Text::Caption, "Measuring loudness", color::text_3);
-        else if (!state.loudness_report.empty()) text_wrapped(Text::Caption, state.loudness_report, color::text_2);
+        if (state.loudness_measuring) text(Text::Caption, "Measuring the loudness", color::text_3);
+        else if (!state.loudness_report.empty()) text_wrapped(Text::Caption, state.loudness_report, color::text_3);
     }
-    const struct { const char* label; const std::string& path; } extra[] = {
-        {"Vocals only", state.out_wav}, {"Subtitles file", state.out_srt}};
+    const struct { const char* label; const std::string& path; } extra[] = {{"Vocals only", state.out_wav}, {"Subtitle file", state.out_srt}};
     bool first = true;
     for (auto& e : extra) {
         if (e.path.empty() || !fs::exists(e.path)) continue;
@@ -183,68 +220,98 @@ static void finished(AppState& state, const std::string& out) {
         first = false;
         if (button(e.label, {.icon = ico::folder_open, .height = metric::row_small, .tip = "Show in folder"})) reveal_in_files(e.path);
     }
+    sheet_footer(120.f + 150.f + 110.f + 2.f * space::s);
+    *again = button("Export again", {.kind = Kind::Ghost, .width = 120.f, .height = metric::row_large});
+    ImGui::SameLine(0.f, space::s);
+    if (button("Show in folder", {.icon = ico::folder_open, .width = 150.f, .height = metric::row_large})) reveal_in_files(out);
+    ImGui::SameLine(0.f, space::s);
+    if (button("Play", {.kind = Kind::Primary, .icon = ico::play, .width = 110.f, .height = metric::row_large})) open_file(out);
+}
+
+static void failed_view(AppState& state, bool* back) {
+    headline(ico::warning_circle, color::danger, "The export did not finish", "Your project is not affected.");
+    notice(Note::Error, failure(state).c_str());
+    sheet_footer(140.f + 120.f + space::s);
+    *back = button("Change settings", {.kind = Kind::Ghost, .width = 140.f, .height = metric::row_large});
+    ImGui::SameLine(0.f, space::s);
+    if (button("Try again", {.kind = Kind::Primary, .icon = ico::arrow_clockwise, .width = 120.f, .height = metric::row_large})) export_start(state);
+}
+
+static void running_view(AppState& state, bool* open_when_done) {
+    const auto& r = state.render;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    char pct[16];
+    snprintf(pct, sizeof pct, "%d%%", (int)(r.progress * 100.f));
+    draw_text(dl, Text::Display, {p.x, p.y}, {p.x + w, p.y + 40.f}, color::text, pct);
+    const std::string left = r.stage.starts_with("Finding") ? r.stage : r.eta_secs >= 1.f ? clock_text((int)std::lround(r.eta_secs)) + " left" : r.progress > 0.98f ? "Finishing the file" : r.progress > 0.f ? "Making the video" : "Getting ready";
+    draw_text(dl, Text::Label, {p.x, p.y + 10.f}, {p.x + w, p.y + 38.f}, color::text_2, left, Align::Right);
+    progress(dl, {p.x, p.y + 50.f}, w, r.progress > 0.001f ? r.progress : -1.f, color::accent, 6.f);
+    ImGui::Dummy({w, 62.f});
+    if (r.total_frames > 0) {
+        char f[64];
+        snprintf(f, sizeof f, "Frame %d of %d", r.frame, r.total_frames);
+        text(Text::Caption, f, color::text_3);
+    }
+    gap(space::s);
+    toggle("Play it when finished", open_when_done);
+    text_wrapped(Text::Caption, "You can hide this and keep working. A message tells you when it is done.", color::text_3);
+    sheet_footer(120.f + space::s + 120.f);
+    if (button("Cancel export", {.kind = Kind::Danger, .width = 120.f, .height = metric::row_large})) render_cancel();
+    ImGui::SameLine(0.f, space::s);
+    if (button("Hide", {.width = 120.f, .height = metric::row_large})) state.show_export_modal = false;
 }
 
 void draw_export_modal(AppState& state) {
-    static bool s_open_when_done = false;
-    static bool s_was_running    = false;
+    enum class View { Setup, Finished, Failed };
+    static View s_view = View::Setup;
+    static bool s_open_when_done = false, s_was_running = false, s_was_open = false;
     RenderSettings& rs = state.render_settings;
     const std::string& out = rs.gif_export ? state.out_gif : state.out_mp4;
 
     // Runs with the sheet closed too: exports continue in the background.
-    if (s_was_running && !state.render.running && !state.render_done && !state.show_export_modal &&
-        state.render.stage.starts_with("Error"))
-        toast(Note::Error, "The export did not finish", "Details", [&state] { state.show_export_modal = true; });
-    if (s_was_running && !state.render.running && state.render_done) {
-        if (s_open_when_done) open_file(out);
-        if (!state.show_export_modal)
-            toast(Note::Ok, fs::path(out).filename().string() + " is ready", "Show", [out] { reveal_in_files(out); });
+    if (s_was_running && !state.render.running) {
+        if (state.render_done) {
+            s_view = View::Finished;
+            if (s_open_when_done) open_file(out);
+            if (!state.show_export_modal)
+                toast(Note::Ok, fs::path(out).filename().string() + " is ready", "Show", [out] { reveal_in_files(out); });
+        } else if (state.render.stage.starts_with("Error")) {
+            s_view = View::Failed;
+            if (!state.show_export_modal) toast(Note::Error, "The export did not finish", "Why", [&state] { state.show_export_modal = true; });
+        } else s_view = View::Setup;                // cancelled
     }
     s_was_running = state.render.running;
+    // Refused before it began, for example because the folder is read-only.
+    if (s_view == View::Setup && !state.render.running && state.render.stage.starts_with("Error")) s_view = View::Failed;
+    // A result is shown once; opening the sheet again starts a new export.
+    if (s_was_open && !state.show_export_modal && !state.render.running && s_view == View::Finished) s_view = View::Setup;
+    s_was_open = state.show_export_modal;
 
-    if (!sheet_begin("##export", "Export", &state.show_export_modal, {.width = 520.f})) return;
+    if (!sheet_begin("##export", state.render.running ? "Exporting" : "Export", &state.show_export_modal, {.width = 520.f})) return;
 
-    if (state.render.running) {
+    bool setup = false;
+    if (state.render.running) running_view(state, &s_open_when_done);
+    else if (s_view == View::Finished && !out.empty() && fs::exists(out)) finished_view(state, out, &setup);
+    else if (s_view == View::Failed) failed_view(state, &setup);
+    else {
+        int kind = rs.gif_export ? 1 : 0;
+        if (segmented("##kind", &kind, {{"Video", ico::film_strip, "MP4, plays everywhere"}, {"Animated GIF", ico::gif}})) rs.gif_export = kind == 1;
+        if (rs.gif_export) gif_options(state);
+        else               video_options(state);
+        const bool any = contents(state);
+
         gap(space::s);
-        char pct[16];
-        snprintf(pct, sizeof(pct), "%d%%", (int)(state.render.progress * 100.f));
-        text(Text::Display, pct);
-        char left[96];
-        const int eta = (int)state.render.eta_secs;
-        if (eta > 0) snprintf(left, sizeof(left), "%s, %d:%02d left", state.render.stage.c_str(), eta / 60, eta % 60);
-        else         snprintf(left, sizeof(left), "%s", state.render.stage.c_str());
-        text(Text::Label, left, color::text_2);
-        gap(space::s);
-        progress(ImGui::GetWindowDrawList(), ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail().x, state.render.progress);
-        gap(space::s);
-        toggle("Open when finished##oof", &s_open_when_done);
-        sheet_footer(120.f + space::s + 120.f);
-        if (button("Cancel export", {.kind = Kind::Danger, .width = 120.f, .height = metric::row_large})) render_cancel();
-        ImGui::SameLine(0.f, space::s);
-        if (button("Hide", {.width = 120.f, .height = metric::row_large, .tip = "The export keeps running"})) state.show_export_modal = false;
-        sheet_end();
-        return;
+        const ExportPaths p = export_paths(state);
+        const std::string& target = rs.gif_export ? p.gif : p.mp4;
+        toggle("Play it when finished", &s_open_when_done);
+        text_wrapped(Text::Caption, (fs::exists(target) ? "Replaces " : "Saves as ") + target, color::text_3);
+        if (!any) notice(Note::Info, "There is nothing to export yet. Every track is empty, hidden or muted.");
+
+        sheet_footer(140.f);
+        if (button("Export", {.kind = Kind::Primary, .icon = ico::export_, .width = 140.f, .height = metric::row_large, .disabled = !any})) export_start(state);
     }
-
-    if (state.render_done && !out.empty() && fs::exists(out)) finished(state, out);
-    else if (state.render.stage.starts_with("Error"))
-        notice(Note::Error, ("The export did not finish. " + state.render.stage).c_str());
-
-    int kind = rs.gif_export ? 1 : 0;
-    if (segmented("##kind", &kind, {{"Video", ico::film_strip, "MP4"}, {"Animated GIF", ico::gif}})) rs.gif_export = kind == 1;
-    if (rs.gif_export) gif_options(state);
-    else               video_options(state);
-    const bool any = contents(state);
-
-    gap(space::s);
-    ExportPaths p = export_paths(state);
-    const std::string& target = rs.gif_export ? p.gif : p.mp4;
-    toggle("Open when finished##oof", &s_open_when_done);
-    text(Text::Caption, (fs::exists(target) ? "Replaces " : "Saves to ") + target, color::text_3);
-
-    sheet_footer(140.f);
-    if (button("Export", {.kind = Kind::Primary, .icon = ico::export_, .width = 140.f, .height = metric::row_large,
-                          .tip = any ? nullptr : "Nothing visible to export", .disabled = !any}))
-        export_start(state);
+    if (setup) { s_view = View::Setup; state.render.stage.clear(); }
     sheet_end();
 }

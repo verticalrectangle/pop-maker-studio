@@ -14,6 +14,9 @@ struct TimelineSnapshot {
     int                font_weight    = 900;
     OutputFormat       format         = OutputFormat::Vertical;
     std::map<int, std::string> lyrics_edits;
+    std::vector<Marker> markers;
+    float              loop_in        = -1.f;
+    float              loop_out       = -1.f;
 };
 
 // Push the current state onto the history stack with a descriptive action name.
@@ -34,6 +37,8 @@ bool history_can_redo();
 
 // Current cursor index into the history list.
 int history_pos();
+// Counts every recorded step, so a caller can tell that one was added.
+uint64_t history_serial();
 
 // All recorded snapshots (oldest first).
 const std::vector<TimelineSnapshot>& history_entries();

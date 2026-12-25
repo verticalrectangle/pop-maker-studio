@@ -294,8 +294,7 @@ static void run_job(std::shared_ptr<JobData> data,
     std::string model = rvm_model_path();
     if (!fs::exists(model)) {
         std::lock_guard<std::mutex> lk(data->mu);
-        data->error_msg = "RVM model not found: " + model +
-                          "\nPlace the models/ folder next to the binary.";
+        data->error_msg = "Removing the background needs an extra file that is not installed. See Settings.";
         data->status.store(2);
         return;
     }
@@ -314,7 +313,8 @@ static void run_job(std::shared_ptr<JobData> data,
         session = std::make_unique<Ort::Session>(env, model.c_str(), opts);
     } catch (const Ort::Exception& e) {
         std::lock_guard<std::mutex> lk(data->mu);
-        data->error_msg = std::string("ONNX load failed: ") + e.what();
+        fprintf(stderr, "[background] %s\n", e.what());
+        data->error_msg = "The background could not be removed. The extra file it needs is damaged.";
         data->status.store(2);
         return;
     }
@@ -378,7 +378,7 @@ static void run_job(std::shared_ptr<JobData> data,
     if (frames.empty()) {
         fs::remove_all(tmpdir);
         std::lock_guard<std::mutex> lk(data->mu);
-        data->error_msg = "No frames extracted from proxy";
+        data->error_msg = "This video could not be read.";
         data->status.store(2);
         return;
     }
@@ -389,7 +389,7 @@ static void run_job(std::shared_ptr<JobData> data,
     if (!mjpeg_f) {
         fs::remove_all(tmpdir);
         std::lock_guard<std::mutex> lk(data->mu);
-        data->error_msg = "Cannot create output MJPEG at " + mjpeg_path;
+        data->error_msg = "The result could not be saved. Check that there is free disk space.";
         data->status.store(2);
         return;
     }

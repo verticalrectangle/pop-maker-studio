@@ -105,6 +105,7 @@ const char* stage_name(Stage s) {
         case S_TEXT:     return "text";
         case S_SHAPES:   return "shapes";
         case S_SCRIPT:   return "script";
+        case S_TIMELINE: return "timeline";
         case S_SWAP:     return "swap";
         default:         return "?";
     }

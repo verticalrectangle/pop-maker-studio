@@ -1,5 +1,6 @@
 #include "studio_types.h"
 #include "studio_shared.h"
+#include "fx_catalog.h"
 #include "panel_media.h"
 #include "app.h"
 #include "audio.h"
@@ -269,7 +270,7 @@ void fx_chain_duplicate(AppState& state, Clip& brick, int idx) {
     Clip cp = brick.fx_chain[(size_t)idx];                  // copies params + keyframes
     brick.fx_chain.insert(brick.fx_chain.begin() + idx + 1, std::move(cp));
     brick.fx_chain_selected = idx + 1;
-    history_push(state, std::string(fx_brick_is_audio_kind(brick) ? "Audio Multi-FX: " : "Multi-FX: ") + "duplicate effect");
+    history_push(state, "Duplicate effect");
 }
 void fx_chain_paste(AppState& state, Clip& brick, int after_idx) {
     if (!fx_clip_can_paste(brick)) return;
@@ -277,7 +278,7 @@ void fx_chain_paste(AppState& state, Clip& brick, int after_idx) {
     int at = (after_idx >= 0 && after_idx < n) ? after_idx + 1 : n;
     brick.fx_chain.insert(brick.fx_chain.begin() + at, s_fx_clipboard);
     brick.fx_chain_selected = at;
-    history_push(state, std::string(fx_brick_is_audio_kind(brick) ? "Audio Multi-FX: " : "Multi-FX: ") + "paste effect");
+    history_push(state, "Paste effect");
 }
 void fx_chain_delete(AppState& state, Clip& brick, int idx) {
     if (idx < 0 || idx >= (int)brick.fx_chain.size()) return;
@@ -286,7 +287,27 @@ void fx_chain_delete(AppState& state, Clip& brick, int idx) {
     if (n == 0)                             brick.fx_chain_selected = -1;
     else if (brick.fx_chain_selected > idx) brick.fx_chain_selected--;
     else if (brick.fx_chain_selected >= n)  brick.fx_chain_selected = n - 1;
-    history_push(state, std::string(fx_brick_is_audio_kind(brick) ? "Audio Multi-FX: " : "Multi-FX: ") + "remove effect");
+    history_push(state, "Remove effect");
+}
+
+void kf_reveal_lane(AppState& state, int ti, int ci, Clip& clip) {
+    if (ti < 0 || ti >= (int)state.tracks.size() || ci < 0 || ci >= (int)state.tracks[(size_t)ti].clips.size()) return;
+    Clip& owner = state.tracks[(size_t)ti].clips[(size_t)ci];
+    if (&clip == &owner) return;
+    for (int i = 0; i < (int)owner.fx_chain.size(); ++i)
+        if (&owner.fx_chain[(size_t)i] == &clip) { state.kf_sel_source = i; break; }
+    clip.params_expanded = true;
+    const int host = fx_coupled_host(state, ti, owner);
+    (host >= 0 ? state.tracks[(size_t)ti].clips[(size_t)host] : owner).fx_expanded = true;
+}
+
+// What a fresh clip has in this field. A row may edit a copy, so the field is
+// also looked up by the name of its keyframes.
+static float fresh_value(const Clip& clip, const char* prop, const float* v) {
+    static const Clip s_def{};
+    for (int i = 0; i < kClipKfFieldCount; ++i)
+        if (!strcmp(prop, kClipKfFields[i].name)) return s_def.*(kClipKfFields[i].f);
+    return struct_field_default(clip, v);
 }
 
 bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* prop, const char* label,
@@ -301,7 +322,7 @@ bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* 
     float v = pt ? clip.eval_prop(prop, state.playhead) : *val_ptr;
     const ImVec2 row0 = ImGui::GetCursorScreenPos();
     const float row_w = ImGui::GetContentRegionAvail().x;
-    kit::PropEvent ev = kit::prop(label, &v, {.min = vmin, .max = vmax, .def = clip_prop_default(prop, *val_ptr), .fmt = fmt,
+    kit::PropEvent ev = kit::prop(label, &v, {.min = vmin, .max = vmax, .def = fresh_value(clip, prop, val_ptr), .fmt = fmt,
         .scale = disp, .key = on_key ? kit::Key::On : pt ? kit::Key::Animated : kit::Key::Off, .id = prop});
 
     auto key_at = [&](PropTrack& tr, float raw) {
@@ -332,7 +353,7 @@ bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* 
             k->second.remove_at(t_local, kf_tol);
             if (k->second.empty()) clip.ktracks.erase(k);
         }
-        history_push(state, std::string("Remove keyframe: ") + label);
+        history_push(state, "Remove keyframe: " + std::string(label, ImGui::FindRenderedTextEnd(label)));
     } else if (ev.key_toggle) {
         clip.ktracks[prop].set(t_local, clip.eval_prop(prop, state.playhead));
         if (prop2) clip.ktracks[prop2].set(t_local, clip.eval_prop(prop2, state.playhead));
@@ -340,21 +361,8 @@ bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* 
         state.kf_sel_prop  = prop;
         state.kf_sel_idx   = clip.ktracks[prop].find_nearest(t_local, kf_tol);
         state.kf_sel_source = -1;
-        history_push(state, std::string("Add keyframe: ") + label);
-        // A key on an effect inside a chain opens that effect's rows in the
-        // timeline, so the new diamond is visible.
-        if (sel_ti >= 0 && sel_ti < (int)state.tracks.size() &&
-            sel_ci >= 0 && sel_ci < (int)state.tracks[(size_t)sel_ti].clips.size()) {
-            Clip& owner = state.tracks[(size_t)sel_ti].clips[(size_t)sel_ci];
-            if (&clip != &owner) {
-                for (int i = 0; i < (int)owner.fx_chain.size(); ++i)
-                    if (&owner.fx_chain[(size_t)i] == &clip) { state.kf_sel_source = i; break; }
-                clip.params_expanded = true;
-                int host = fx_coupled_host(state, sel_ti, owner);
-                if (host >= 0) state.tracks[(size_t)sel_ti].clips[(size_t)host].fx_expanded = true;
-                else owner.fx_expanded = true;
-            }
-        }
+        history_push(state, "Add keyframe: " + std::string(label, ImGui::FindRenderedTextEnd(label)));
+        kf_reveal_lane(state, sel_ti, sel_ci, clip);
     }
     // Clicking a key in the timeline brings its row into view and marks it.
     if (state.focus_prop == prop) {
@@ -366,75 +374,6 @@ bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* 
         else { state.focus_prop.clear(); state.focus_prop_t = 0.0; }
     }
     return ev.changed;
-}
-
-void kf_color_diamond(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* prefix) {
-    char pr[64], pg[64], pb[64];
-    snprintf(pr, sizeof(pr), "%s_r", prefix);
-    snprintf(pg, sizeof(pg), "%s_g", prefix);
-    snprintf(pb, sizeof(pb), "%s_b", prefix);
-    float t_local = snap_to_frame(state.playhead, (int)tl_fps(state)) - clip.start;
-    float kf_tol  = 0.5f / fmaxf(1.f, tl_fps(state));
-    auto it_r = clip.ktracks.find(pr);
-    PropTrack* pt = (it_r != clip.ktracks.end()) ? &it_r->second : nullptr;
-    bool has_keys = pt && !pt->empty();
-    bool has_kf   = pt && pt->find_nearest(t_local, kf_tol) >= 0;
-
-    ImGui::InvisibleButton((std::string("##kfcol_") + prefix).c_str(), {18.f, kit::metric::row_small});
-    const bool hv = ImGui::IsItemHovered();
-    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    kit::draw_icon(ImGui::GetWindowDrawList(), ico::diamond, {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f}, 13.f,
-                   hv || has_keys ? kit::color::key : kit::color::text_off, has_kf);
-    kit::tip(has_kf ? "Remove keyframe" : has_keys ? "Add keyframe" : "Animate");
-    if (ImGui::IsItemClicked()) {
-        const char* props[3] = {pr, pg, pb};
-        if (has_kf) {
-            for (const char* p : props) {
-                auto it = clip.ktracks.find(p);
-                if (it != clip.ktracks.end()) {
-                    it->second.remove_at(t_local, kf_tol);
-                    if (it->second.empty()) clip.ktracks.erase(it);
-                }
-            }
-            history_push(state, std::string("Remove keyframe: ") + prefix + " color");
-        } else {
-            for (const char* p : props)
-                clip.ktracks[p].set(t_local, clip.eval_prop(p, state.playhead));
-            state.kf_sel_track = sel_ti; state.kf_sel_clip = sel_ci;
-            state.kf_sel_prop  = pr;
-            state.kf_sel_idx   = clip.ktracks[pr].find_nearest(t_local, kf_tol);
-            state.kf_sel_source = -1;
-            // Auto-expose if `clip` is a MultiFX sub-effect (mirror kf_slider).
-            if (sel_ti >= 0 && sel_ti < (int)state.tracks.size() &&
-                sel_ci >= 0 && sel_ci < (int)state.tracks[(size_t)sel_ti].clips.size()) {
-                Clip& owner = state.tracks[(size_t)sel_ti].clips[(size_t)sel_ci];
-                if (&clip != &owner) {
-                    for (int i = 0; i < (int)owner.fx_chain.size(); ++i)
-                        if (&owner.fx_chain[(size_t)i] == &clip) { state.kf_sel_source = i; break; }
-                    clip.params_expanded = true;
-                    int host = fx_coupled_host(state, sel_ti, owner);
-                    if (host >= 0) state.tracks[(size_t)sel_ti].clips[(size_t)host].fx_expanded = true;
-                    else owner.fx_expanded = true;
-                }
-            }
-            history_push(state, std::string("Add keyframe: ") + prefix + " color");
-        }
-    }
-}
-
-void kf_color_edit(AppState& state, Clip& clip, const char* prefix, float r, float g, float b) {
-    float t_local = snap_to_frame(state.playhead, (int)tl_fps(state)) - clip.start;
-    float kf_tol  = 0.5f / fmaxf(1.f, tl_fps(state));
-    const char* sfx[3] = {"_r", "_g", "_b"};
-    float vals[3] = {r, g, b};
-    char nm[64];
-    for (int i = 0; i < 3; ++i) {
-        snprintf(nm, sizeof(nm), "%s%s", prefix, sfx[i]);
-        auto it = clip.ktracks.find(nm);
-        if (it == clip.ktracks.end() || it->second.empty()) continue;
-        int ki = it->second.find_nearest(t_local, kf_tol);
-        if (ki >= 0) it->second.keys[(size_t)ki].value = vals[i];
-    }
 }
 
 bool lib_search_match(const std::string& query, const char* hay1, const char* hay2) {
@@ -527,29 +466,6 @@ float output_px_height(const AppState& state) {
         case OutputFormat::Square:     return 1080.f;
         default:                       return 1920.f;   // Vertical
     }
-}
-
-// ── Slider homebase (double-click reset) ──────────────────────────────────────
-bool ui_slider_home(AppState& state, float* v, float defv, const char* hist_label) {
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-        *v = defv;
-        // The first click of the double-click grabbed the slider and jumped the
-        // value — release it so the reset sticks instead of resuming the drag.
-        ImGui::ClearActiveID();
-        history_push(state, std::string("Reset ") + hist_label);
-        return true;
-    }
-    return false;
-}
-
-// Default ("homebase") value for a keyframable clip prop: what a freshly
-// constructed Clip carries in that field. Falls back to cur when the prop
-// isn't in the registry (then a reset is a no-op rather than a surprise).
-float clip_prop_default(const char* prop, float cur) {
-    static const Clip s_def{};
-    for (int i = 0; i < kClipKfFieldCount; ++i)
-        if (!strcmp(prop, kClipKfFields[i].name)) return s_def.*(kClipKfFields[i].f);
-    return cur;
 }
 
 std::string source_from_key(const std::string& key) {
@@ -683,9 +599,7 @@ PanelView pv_derive(const AppState& state) {
             return PanelView::OverrideAudioFX;
         return PanelView::OverrideFX;
     }
-    // Styles act on the transcript; without one, or for a title, open the text.
-    if ((cl.clip_type == ClipType::Lyrics || cl.clip_type == ClipType::Subtitle) && !state.words_cache.empty())
-        return PanelView::Typography;
+    if (cl.clip_type == ClipType::Script && cl.script_path.starts_with("pms:typography/")) return PanelView::Typography;
     return PanelView::Clip;
 }
 
@@ -723,79 +637,27 @@ const char* clip_type_name(ClipType ct) {
     }
 }
 
-ImU32 fx_type_accent(FXType ft) {
-    switch (ft) {
-        case FXType::Glitch:     return kit::color::accent;
-        case FXType::ZoomPunch:  return kit::color::warn;
-        case FXType::LUT:        return kit::color::warn;
-        case FXType::LightLeak:  return kit::color::danger;
-        case FXType::VHS:        return kit::color::ok;
-        case FXType::Datamosh:   return kit::color::danger;
-        case FXType::ChromaKey:  return kit::color::ok;   // the clean keyer
-        case FXType::ChromaMelt: return kit::color::accent;   // trippy melt — keyed feedback smear
-        case FXType::ChromaEcho: return kit::color::danger;   // keyed feedback echo — stacked frames
-        case FXType::ChromaFrame: return kit::color::warn;  // keyed multi-tap frame echoes
-#include "generated/fx_ui_color.h"
-        default:                return kit::color::accent;
-    }
-}
-
-const char* fx_type_name(FXType ft) {
-    switch (ft) {
-        case FXType::Glitch:    return "GLITCH";
-        case FXType::ZoomPunch: return "ZOOM";
-        case FXType::LUT:       return "LUT";
-        case FXType::LightLeak: return "LEAK";
-        case FXType::VHS:       return "VHS";
-        case FXType::Datamosh:  return "MOSH";
-        case FXType::ChromaKey: return "KEY";
-        case FXType::ChromaMelt: return "MELT";
-        case FXType::ChromaEcho: return "ECHO";
-        case FXType::ChromaFrame: return "FRAME";
-        case FXType::Grade:              return "Grade";
-        case FXType::Blur:               return "Blur";
-        case FXType::Vignette:           return "Vignette";
-        case FXType::AudioAutotune:      return "TUNE";
-        case FXType::AudioPitch:         return "PITCH";
-        case FXType::AudioFormant:       return "FORM";
-        case FXType::AudioDelay:         return "DELAY";
-        case FXType::AudioReverb:        return "VERB";
-        case FXType::AudioVoiceConvert:  return "VOICE";
-#include "generated/fx_ui_abbrev.h"
-        default:                         return "FX";
-    }
-}
-
 const char* fx_type_display(FXType ft) {
     switch (ft) {
-        case FXType::Glitch:    return "Glitch";
-        case FXType::ZoomPunch: return "Zoom Punch";
-        case FXType::LUT:       return "LUT Grade";
-        case FXType::LightLeak: return "Light Leak";
-        case FXType::VHS:       return "VHS";
-        case FXType::Datamosh:  return "Datamosh";
-        case FXType::ChromaKey:  return "Chroma Key";
-        case FXType::ChromaMelt: return "Chroma Melt";
-        case FXType::ChromaEcho: return "Chroma Echo";
-        case FXType::ChromaFrame: return "Chroma Frame";
-        case FXType::Grade:     return "Grade";
-        case FXType::Blur:      return "Blur";
-        case FXType::Vignette:  return "Vignette";
-        case FXType::AudioAutotune:     return "Autotune";
-        case FXType::AudioPitch:        return "Pitch shift";
-        case FXType::AudioFormant:      return "Formant";
-        case FXType::AudioDelay:        return "Delay";
-        case FXType::AudioReverb:       return "Reverb";
-        case FXType::AudioVoiceConvert: return "Voice convert";
 #include "generated/fx_ui_label.h"
-        default:                return "FX";
+        default: break;
     }
+    for (const FxInfo& x : fx_catalog())       if (x.type == ft) return x.name;
+    for (const FxInfo& x : audio_fx_catalog()) if (x.type == ft) return x.name;
+    return "Effect";
 }
 
 const char* clip_display_name(const Clip& c) {
-    if (c.clip_type == ClipType::Effect)  return fx_type_display(c.fx_type);
+    if (c.clip_type == ClipType::Effect)  return c.fx_type == FXType::Grade ? "Filter" : fx_type_display(c.fx_type);
+    if (c.clip_type == ClipType::Shape && !c.text.empty()) {
+        static std::string s_name;
+        s_name = c.text;
+        s_name[0] = (char)std::toupper((unsigned char)s_name[0]);
+        return s_name.c_str();
+    }
     if (c.clip_type == ClipType::MultiFX || c.clip_type == ClipType::AudioMultiFX) return "Effect chain";
     if (c.clip_type == ClipType::VideoRecord && c.rec_photo) return "Photo";
+    if (c.clip_type == ClipType::Script && c.script_path.starts_with("pms:typography/")) return "Lyric video";
     return clip_type_name(c.clip_type);
 }
 
@@ -815,6 +677,17 @@ bool fx_type_is_adjustment_style(FXType ft) {
     }
 }
 
+// "Camera", then "Camera 2": the first of its kind needs no number.
+static std::string next_track_name(const AppState& state, std::string base) {
+    int n = 1;
+    auto taken = [&](const std::string& name) {
+        return std::any_of(state.tracks.begin(), state.tracks.end(), [&](const Track& t) { return t.name == name; });
+    };
+    std::string name = base;
+    while (taken(name)) name = base + ' ' + std::to_string(++n);
+    return name;
+}
+
 void add_record_brick(AppState& state) {
     float qfps = tl_fps(state);
     if (!(qfps > 0.f)) qfps = 30.f;
@@ -823,9 +696,7 @@ void add_record_brick(AppState& state) {
     cl.start     = snap_to_frame(state.playhead, (int)qfps);
     cl.end       = snap_end_to_frame(cl.start + 8.f, (int)qfps);
     Track t;
-    char n[32];
-    snprintf(n, sizeof(n), "Record %d", (int)state.tracks.size() + 1);
-    t.name = n;
+    t.name = next_track_name(state, "Microphone");
     float clip_end = cl.end;
     t.clips.push_back(std::move(cl));
     state.tracks.insert(state.tracks.begin(), std::move(t));
@@ -834,7 +705,7 @@ void add_record_brick(AppState& state) {
     clip_flash(state, 0, 0, /*reveal=*/true);
     // If the brick lands past the current view, zoom out to fit it.
     state.tl_zoom_to_fit_end = fmaxf(state.tl_zoom_to_fit_end, clip_end);
-    history_push(state, "Add Record Brick");
+    history_push(state, "Add microphone clip");
 }
 
 void add_video_record_brick(AppState& state) {
@@ -873,22 +744,17 @@ void add_video_record_brick(AppState& state) {
     mic.start       = cl.start;
     mic.end         = cl.end;
 
-    int idx = (int)state.tracks.size() + 1;
     Track t;
-    char n[32];
-    snprintf(n, sizeof(n), "Camera %d", idx);
-    t.name = n;
+    t.name = next_track_name(state, "Camera");
     float clip_end = cl.end;
     t.clips.push_back(std::move(cl));
     Track tm;
-    snprintf(n, sizeof(n), "Cam Mic %d", idx);
-    tm.name = n;
+    tm.name = next_track_name(state, "Camera sound");
     tm.clips.push_back(std::move(mic));
     // The pair lives in a folder row (track group) named after the camera —
     // collapse it to one line, mute/lock both from the header, drag as one.
     Track head;
-    snprintf(n, sizeof(n), "Camera %d (A/V)", idx);
-    head.name           = n;
+    head.name           = t.name;
     head.kind           = TrackKind::GroupHead;
     head.group_children = 2;
     state.tracks.insert(state.tracks.begin(), std::move(tm));
@@ -899,7 +765,7 @@ void add_video_record_brick(AppState& state) {
     clip_flash(state, 1, 0, /*reveal=*/true);
     // If the brick lands past the current view, zoom out to fit it.
     state.tl_zoom_to_fit_end = fmaxf(state.tl_zoom_to_fit_end, clip_end);
-    history_push(state, "Add Record A/V Bricks");
+    history_push(state, "Add camera clip");
 }
 
 void add_photo_capture_brick(AppState& state) {
@@ -911,9 +777,7 @@ void add_photo_capture_brick(AppState& state) {
     cl.start     = snap_to_frame(state.playhead, (int)qfps);
     cl.end       = snap_end_to_frame(cl.start + 4.f, (int)qfps);
     Track t;
-    char n[32];
-    snprintf(n, sizeof(n), "Photo %d", (int)state.tracks.size() + 1);
-    t.name = n;
+    t.name = next_track_name(state, "Photo");
     float clip_end = cl.end;
     t.clips.push_back(std::move(cl));
     state.tracks.insert(state.tracks.begin(), std::move(t));
@@ -921,7 +785,7 @@ void add_photo_capture_brick(AppState& state) {
     state.selected_clip  = 0;
     clip_flash(state, 0, 0, /*reveal=*/true);
     state.tl_zoom_to_fit_end = fmaxf(state.tl_zoom_to_fit_end, clip_end);
-    history_push(state, "Add Capture IMG Brick");
+    history_push(state, "Add photo clip");
 }
 
 void add_bus_brick(AppState& state) {
@@ -933,9 +797,7 @@ void add_bus_brick(AppState& state) {
     cl.end       = snap_end_to_frame(fmaxf(8.f, state.duration), (int)qfps);
     cl.volume    = 1.f;                       // gain (1.0 = unity)
     Track t;
-    char n[32];
-    snprintf(n, sizeof(n), "Bus %d", (int)state.tracks.size() + 1);
-    t.name = n;
+    t.name = next_track_name(state, "Bus");
     float clip_end = cl.end;
     t.clips.push_back(std::move(cl));
     state.tracks.insert(state.tracks.begin(), std::move(t));  // top → groups every track below
@@ -943,7 +805,7 @@ void add_bus_brick(AppState& state) {
     state.selected_clip  = 0;
     clip_flash(state, 0, 0, /*reveal=*/true);
     state.tl_zoom_to_fit_end = fmaxf(state.tl_zoom_to_fit_end, clip_end);
-    history_push(state, "Add Bus Brick");
+    history_push(state, "Add audio bus");
 }
 
 ImU32 fx_kind_color(FXType ft) {

@@ -562,6 +562,8 @@ struct Track {
     // clamps runs so they never swallow another head). v63.
     int  group_children  = 0;
     bool group_collapsed = false;
+
+    float row_h = 0.f;   // height of its timeline row in UI units; 0 = fits its clips
 };
 
 inline bool is_lyrics_track(const Track& t) { return t.kind == TrackKind::Lyrics; }

@@ -24,7 +24,7 @@ static json to_json(const Prefs& p) {
             {"timeline_h", p.timeline_h}, {"dock_h", p.dock_h},
             {"library_open", p.library_open}, {"inspector_open", p.inspector_open},
             {"timeline_open", p.timeline_open}, {"library", p.library},
-            {"setup_seen", p.setup_seen},
+            {"setup_seen", p.setup_seen}, {"favorites", p.favorites}, {"recent", p.recent},
             {"makeup", {{"looks_w", p.makeup_looks_w}, {"controls_w", p.makeup_controls_w}, {"look", p.makeup_look},
                         {"capture", p.makeup_capture}, {"loop", p.makeup_loop}, {"handles", p.makeup_handles},
                         {"link", p.makeup_link}}}};
@@ -51,6 +51,8 @@ Prefs& prefs() {
                 v.timeline_open  = j.value("timeline_open", v.timeline_open);
                 v.library        = j.value("library", v.library);
                 v.setup_seen     = j.value("setup_seen", v.setup_seen);
+                v.favorites      = j.value("favorites", v.favorites);
+                v.recent         = j.value("recent", v.recent);
                 const json m     = j.value("makeup", json::object());
                 v.makeup_looks_w    = m.value("looks_w", v.makeup_looks_w);
                 v.makeup_controls_w = m.value("controls_w", v.makeup_controls_w);

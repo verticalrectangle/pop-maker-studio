@@ -7,8 +7,8 @@ set -e
 
 INPUT="$1"
 OUTPUT="$2"
-PW=270
-PH=480
+PW=180
+PH=320
 # BSD mktemp (macOS) requires the Xs at the END of the template.
 TMP=$(mktemp /tmp/portrait_preview_XXXXXX).rgb
 trap 'rm -f "${TMP%.rgb}" "$TMP"' EXIT
