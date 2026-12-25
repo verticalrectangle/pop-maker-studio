@@ -522,21 +522,27 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     }
     // Vermilion thins to nothing at the corners, and a border seen at a slant is
     // a guess: whatever measured the lips, doubt takes paint away.
-    float along[kLipPts] = {};
     auto seam = [&](int j) { return (inner[0][j] + inner[1][j]) * 0.5f; };
     float open = 0.f;
     for (int j = 1; j < kLipPts; ++j) open = std::max(open, std::hypot(inner[1][j].x - inner[0][j].x, inner[1][j].y - inner[0][j].y) * 1e3f);
-    for (int j = 1; j < kLipPts; ++j) {
-        const V3 a = seam(j - 1), b = seam(j);
-        along[j] = along[j - 1] + lip_step_mm(&a.x, &b.x);
-    }
     const Camera::Px m0 = cam.project(seam(0)), m1 = cam.project(seam(kLipPts - 1));
     const float mouth_w = std::max(std::hypot(m1.x - m0.x, m1.y - m0.y), 1e-3f);
     const float mouth_x = (m1.x - m0.x) / mouth_w, mouth_y = (m1.y - m0.y) / mouth_w;
+    MouthRuler ruler;
+    for (int i = 0; i < 17; ++i) {
+        const float *p = pos[kArkitMouthUpper[i]];
+        const Camera::Px q = cam.project(v3(p));
+        ruler.set(i, (q.x - m0.x) * mouth_x + (q.y - m0.y) * mouth_y, p, pos[kArkitMouthUpper[i ? i - 1 : 0]]);
+    }
+    float along[kLipPts];
+    for (int j = 0; j < kLipPts; ++j) {
+        const Camera::Px q = cam.project(seam(j));
+        along[j] = ruler.at((q.x - m0.x) * mouth_x + (q.y - m0.y) * mouth_y) - ruler.at(0.f);
+    }
     for (int j = 0; j < kLipPts; ++j) {
         const float in = std::min(along[j], along[kLipPts - 1] - along[j]);
         const float turn = lip_turn(seam(j).x);
-        const float slant = step(0.2f, 0.65f, cam.facing(seam(j), {std::sin(turn), 0.f, std::cos(turn)}));
+        const float slant = step(-0.15f, 0.3f, cam.facing(seam(j), {std::sin(turn), 0.f, std::cos(turn)}));
         // The reach is square to the seam; columns cut a steep one at a slant.
         const Camera::Px s0 = cam.project(seam(std::max(j - 1, 0))), s1 = cam.project(seam(std::min(j + 1, kLipPts - 1)));
         const float run = (s1.x - s0.x) * mouth_x + (s1.y - s0.y) * mouth_y, rise = (s1.y - s0.y) * mouth_x - (s1.x - s0.x) * mouth_y;

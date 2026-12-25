@@ -52,13 +52,31 @@ struct ARKitEyes {
 // eyelids: anchor space (m), filtered over time, ready to be drawn with the
 // frame's own matrices. Every line runs from the person's right to their left.
 constexpr int kLipPts = 20, kBrowPts = 5;
-// The mouth bends around the teeth: how far (rad) it faces outward at anchor
-// x (m), and the length (mm) of a step along it from a to b. The depth under a
-// single pixel of the mouth is too rough to measure either.
+// The mouth bends around the teeth: how far (rad) it faces outward at anchor x (m).
 inline float lip_turn(float x) { return std::fmax(-0.8f, std::fmin(x / 0.025f * 0.6f, 0.8f)); }
-inline float lip_step_mm(const float a[3], const float b[3]) {
-    return std::hypot(b[0] - a[0], b[1] - a[1]) * 1e3f / std::cos(lip_turn(0.5f * (a[0] + b[0])));
-}
+
+// Millimetres along the mouth, read off ARKit's own seam: `x` are its points'
+// places along the line between the corners (px), `mm` their distance along it.
+// The depth under a single pixel is too rough for that once the head turns.
+struct MouthRuler {
+    float x[17], mm[17];
+    void set(int i, float at, const float a[3], const float b[3]) {   // point i, and the one before
+        x[i] = i ? std::fmax(at, x[i - 1] + 1e-3f) : at;
+        mm[i] = i ? mm[i - 1] + 1e3f * std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])
+                                                 + (a[2] - b[2]) * (a[2] - b[2])) : 0.f;
+    }
+    // Straight on past ARKit's corners. Where the far cheek hides the seam behind
+    // itself a pixel is worth at most twice the average.
+    float at(float px) const {
+        const float most = 2.f * mm[16] / std::fmax(x[16] - x[0], 1e-3f);
+        auto scale = [&](int a, int b) { return std::fmin((mm[b] - mm[a]) / std::fmax(x[b] - x[a], 1e-3f), most); };
+        if (px <= x[0]) return (px - x[0]) * scale(0, 4);
+        float sum = 0.f;
+        int i = 0;
+        for (; i < 16 && x[i + 1] < px; ++i) sum += (x[i + 1] - x[i]) * scale(i, i + 1);
+        return i < 16 ? sum + (px - x[i]) * scale(i, i + 1) : sum + (px - x[16]) * scale(12, 16);
+    }
+};
 // Where column j lies between the corners of the mouth, 0..1: twice as close
 // together at the corners, where the lips change fastest.
 inline float lip_column(int j) {

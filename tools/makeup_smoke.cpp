@@ -2,6 +2,7 @@
 // documents, the library on disk, the levers, mask baking, and the renderer on
 // a synthetic head, offscreen. Exit 0 = all of it holds.
 #include "egl_offscreen.h"
+#include "makeup/frame.h"
 #include "makeup/makeup.h"
 #include "makeup/regions.h"
 #include "pms_engine.h"
@@ -329,6 +330,63 @@ static void test_picture() {
     makeup::revert("grab");
 }
 
+// ── Lips ─────────────────────────────────────────────────────────────────────
+// Whatever measured them, lips thin to nothing at the corners and lose paint,
+// never gain it, as they turn away.
+static void test_lips() {
+    auto build = [](const ARKitFace3D& f) {
+        makeup::RenderOptions opt;
+        opt.still = true;
+        makeup::Look look;
+        look.lips.amount = 1.f;
+        makeup::FrameBuilder b;
+        b.build(f, look, opt, {W, H, false});
+        return b.u;
+    };
+    // A measurement as wrong as they get: both borders 9 mm off a closed seam, all the way.
+    auto fat_lips = [](float yaw) {
+        ARKitFace3D f = head(yaw, false);
+        f.lips.measured = true;
+        for (int j = 0; j < kLipPts; ++j) {
+            const float t = lip_column(j) * 16.f;
+            const int i = std::min((int)t, 15);
+            for (int c = 0; c < 3; ++c) {
+                const float *a = f.verts[kArkitMouthUpper[i]], *b = f.verts[kArkitMouthUpper[i + 1]];
+                const float v = a[c] + (b[c] - a[c]) * (t - (float)i);
+                for (int l = 0; l < 2; ++l) {
+                    f.lips.inner[l][j][c] = v;
+                    f.lips.outer[l][j][c] = v + (c == 1 ? (l ? -0.009f : 0.009f) : 0.f);
+                }
+            }
+        }
+        return f;
+    };
+    constexpr int N = makeup::kLipSide;
+    auto height = [&](const makeup::FrameUniforms& u, int l, int j) {      // mm from seam to border
+        const int k = l * N + (l ? N - 1 - j : j);
+        return std::hypot(u.lip_outer[k].x - u.lip_inner[k].x, u.lip_outer[k].y - u.lip_inner[k].y) / u.scale.x;
+    };
+    const makeup::FrameUniforms front = build(fat_lips(0.f));
+    for (int l = 0; l < 2; ++l) {
+        expect(height(front, l, 0) < 0.6f && height(front, l, N - 1) < 0.6f, "lips do not close at the corners");
+        expect(height(front, l, 2) < 4.f && height(front, l, N - 3) < 4.f, "lips bulge beside the corners");
+        expect(height(front, l, N / 2) > 7.f, "the middle of the lips was cut");
+        for (int j = 1; j <= N / 2; ++j)
+            expect(height(front, l, j) > height(front, l, j - 1) - 0.3f, "a lip gets thicker toward its corner");
+    }
+    expect(front.lip_outer[0].z == 0.f && front.lip_outer[N / 2].z > 0.99f, "coverage does not die into the corner");
+    const makeup::FrameUniforms edge = build(fat_lips(75.f));               // the left corner faces away
+    float far_mm = 0.f, near_mm = 0.f;
+    for (int j = 1; j < N / 2; ++j)
+        for (int l = 0; l < 2; ++l) {
+            far_mm += std::max(height(edge, l, N - 1 - j) - height(front, l, N - 1 - j), 0.f);
+            near_mm += height(edge, l, j);
+            expect(edge.lip_outer[l * N + (l ? j : N - 1 - j)].z <= front.lip_outer[l * N + (l ? j : N - 1 - j)].z + 1e-3f,
+                   "a lip turned away holds more product");
+        }
+    expect(far_mm < 0.5f && near_mm > 5.f, "a turned lip grew: " + std::to_string(far_mm) + " mm");
+}
+
 struct Box { int x0 = W, y0 = H, x1 = 0, y1 = 0; };
 // Screen bounds of the canonical head's part between two heights.
 static Box bounds(const ARKitFace3D& f, float y0, float y1, float xmax, int pad) {
@@ -460,6 +518,7 @@ int main() {
     test_documents();
     test_library(e);
     test_masks();
+    test_lips();
     test_picture();
     test_renderer();
     pms_destroy(e);
