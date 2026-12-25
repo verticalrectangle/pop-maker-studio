@@ -1,7 +1,7 @@
 #include "platform.h"
 #include "beat_detect.h"
+#include <algorithm>
 #include <cmath>
-#include <cstring>
 
 #if PMS_HAS_FFMPEG
 extern "C" {
@@ -21,8 +21,6 @@ BeatResult beat_detect(const std::string& path) {
     result.source_id = path;
 
     // ── Decode audio to mono f32 at AUBIO_SR ─────────────────────────────────
-    std::vector<float> pcm;
-
     AVFormatContext* fmt_ctx = nullptr;
     if (avformat_open_input(&fmt_ctx, path.c_str(), nullptr, nullptr) < 0)
         return result;
@@ -65,6 +63,36 @@ BeatResult beat_detect(const std::string& path) {
     AVPacket* pkt   = av_packet_alloc();
     AVFrame*  frame = av_frame_alloc();
 
+    // Energy per second and beats, taken as the samples come: an hour of audio
+    // is far too much to hold.
+    aubio_tempo_t* tempo = new_aubio_tempo("default", AUBIO_WIN, AUBIO_HOP, AUBIO_SR);
+    fvec_t* in_buf  = new_fvec(AUBIO_HOP);
+    fvec_t* out_buf = new_fvec(2);
+    std::vector<float> buf;
+    size_t total = 0;
+    uint_t in_hop = 0;
+    float  sq = 0.f;
+    auto end_second = [&](size_t samples) {
+        result.rms.push_back(std::sqrt(sq / (float)samples));
+        sq = 0.f;
+    };
+    auto take = [&](int got) {
+        for (int i = 0; i < got; ++i) {
+            const float x = buf[(size_t)i];
+            sq += x * x;
+            if (++total % AUBIO_SR == 0) end_second(AUBIO_SR);
+            in_buf->data[in_hop++] = x;
+            if (in_hop < AUBIO_HOP) continue;
+            in_hop = 0;
+            if (!tempo) continue;
+            aubio_tempo_do(tempo, in_buf, out_buf);
+            if (out_buf->data[0] != 0.f) {
+                float t = aubio_tempo_get_last_s(tempo);
+                if (t >= 0.f) result.beats.push_back(t);
+            }
+        }
+    };
+
     while (av_read_frame(fmt_ctx, pkt) >= 0) {
         if (pkt->stream_index == audio_idx) {
             avcodec_send_packet(codec_ctx, pkt);
@@ -72,11 +100,10 @@ BeatResult beat_detect(const std::string& path) {
                 int out_samples = (int)av_rescale_rnd(
                     swr_get_delay(swr, codec_ctx->sample_rate) + frame->nb_samples,
                     (int)AUBIO_SR, codec_ctx->sample_rate, AV_ROUND_UP);
-                std::vector<float> buf(out_samples);
+                buf.resize((size_t)out_samples);
                 uint8_t* out_ptr = (uint8_t*)buf.data();
-                int got = swr_convert(swr, &out_ptr, out_samples,
-                                      (const uint8_t**)frame->data, frame->nb_samples);
-                if (got > 0) pcm.insert(pcm.end(), buf.begin(), buf.begin() + got);
+                take(swr_convert(swr, &out_ptr, out_samples,
+                                 (const uint8_t**)frame->data, frame->nb_samples));
             }
         }
         av_packet_unref(pkt);
@@ -86,10 +113,9 @@ BeatResult beat_detect(const std::string& path) {
         int tail = (int)av_rescale_rnd(swr_get_delay(swr, codec_ctx->sample_rate),
                                         (int)AUBIO_SR, codec_ctx->sample_rate, AV_ROUND_UP);
         if (tail > 0) {
-            std::vector<float> buf(tail);
+            buf.resize((size_t)tail);
             uint8_t* out_ptr = (uint8_t*)buf.data();
-            int got = swr_convert(swr, &out_ptr, tail, nullptr, 0);
-            if (got > 0) pcm.insert(pcm.end(), buf.begin(), buf.begin() + got);
+            take(swr_convert(swr, &out_ptr, tail, nullptr, 0));
         }
     }
 
@@ -99,46 +125,13 @@ BeatResult beat_detect(const std::string& path) {
     avcodec_free_context(&codec_ctx);
     avformat_close_input(&fmt_ctx);
 
-    if (pcm.empty()) return result;
+    if (size_t rest = total % AUBIO_SR) end_second(rest);
+    result.duration = (float)total / (float)AUBIO_SR;
+    const float peak = result.rms.empty() ? 0.f : *std::max_element(result.rms.begin(), result.rms.end());
+    if (peak > 0.f)
+        for (auto& r : result.rms) r /= peak;
 
-    // ── Per-second RMS energy (normalised 0–1) ────────────────────────────────
-    result.duration = (float)pcm.size() / (float)AUBIO_SR;
-    {
-        int nsec = (int)std::ceil(result.duration);
-        result.rms.resize((size_t)nsec, 0.f);
-        float peak = 0.f;
-        for (int s = 0; s < nsec; ++s) {
-            size_t i0 = (size_t)s * AUBIO_SR;
-            size_t i1 = std::min(i0 + AUBIO_SR, pcm.size());
-            float sq = 0.f;
-            for (size_t i = i0; i < i1; ++i) sq += pcm[i] * pcm[i];
-            float r = std::sqrt(sq / (float)(i1 - i0));
-            result.rms[s] = r;
-            if (r > peak) peak = r;
-        }
-        if (peak > 0.f)
-            for (auto& r : result.rms) r /= peak;
-    }
-
-    // ── Run aubio beat tracker ────────────────────────────────────────────────
-    aubio_tempo_t* tempo = new_aubio_tempo("default", AUBIO_WIN, AUBIO_HOP, AUBIO_SR);
-    if (!tempo) return result;
-
-    fvec_t* in_buf  = new_fvec(AUBIO_HOP);
-    fvec_t* out_buf = new_fvec(2);
-
-    size_t pos = 0;
-    while (pos + AUBIO_HOP <= pcm.size()) {
-        memcpy(in_buf->data, pcm.data() + pos, AUBIO_HOP * sizeof(float));
-        aubio_tempo_do(tempo, in_buf, out_buf);
-        if (out_buf->data[0] != 0.f) {
-            float t = aubio_tempo_get_last_s(tempo);
-            if (t >= 0.f) result.beats.push_back(t);
-        }
-        pos += AUBIO_HOP;
-    }
-
-    float bpm = aubio_tempo_get_bpm(tempo);
+    float bpm = tempo && total ? aubio_tempo_get_bpm(tempo) : 0.f;
 
     // Resolve half/double tempo: prefer range 80–180 BPM
     if (bpm > 0.f && bpm < 80.f)  bpm *= 2.f;
@@ -149,7 +142,7 @@ BeatResult beat_detect(const std::string& path) {
 
     del_fvec(out_buf);
     del_fvec(in_buf);
-    del_aubio_tempo(tempo);
+    if (tempo) del_aubio_tempo(tempo);
 
     return result;
 }
