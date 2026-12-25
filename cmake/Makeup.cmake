@@ -62,7 +62,8 @@ if(NOT PMS_HEADLESS AND NOT APPLE)
     find_library(EGL_LIBRARY EGL REQUIRED)
     # makeup-replay: looks on recorded captures as PNGs, sheets and video.
     # makeup-smoke: document, library, mask and rendering tests.
-    foreach(_tool makeup_replay makeup_smoke)
+    # lip-check: how steadily and how well the lip border follows the wearer.
+    foreach(_tool makeup_replay makeup_smoke lip_check)
         string(REPLACE "_" "-" _name ${_tool})
         add_executable(${_name} tools/${_tool}.cpp)
         target_link_libraries(${_name} PRIVATE pms-engine ${EGL_LIBRARY})
