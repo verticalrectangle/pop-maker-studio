@@ -116,6 +116,9 @@ inline bool dragging(Drag k) { return g_drag.kind == k; }
 inline bool dragging_clip() { return g_drag.kind == Drag::Move || g_drag.kind == Drag::TrimStart || g_drag.kind == Drag::TrimEnd; }
 void drag_start(const View& v, Drag kind, int ti = -1, int ci = -1, int idx = -1);
 void drag_end();
+// Also true on the frame of the release: the pointer may have moved since the
+// last one, and the drag ends where it was let go.
+inline bool drag_moving() { return ImGui::IsMouseDragging(0) || (g_drag.moved && ImGui::IsMouseReleased(0)); }
 bool valid_clip(const AppState& s, int ti, int ci);
 
 // Every drag is applied by the file that owns it. True when tracks or clips
@@ -168,6 +171,7 @@ void  hold_ring(ImDrawList* dl, ImVec2 c, double since);
 void  tip(const char* fmt, ...) IM_FMTARGS(1);
 std::string timecode(const View& v, float t);   // 1:02.15, frames last
 const char* prop_title(const std::string& prop);
+ImU32 family_color(uint32_t id);        // the same for everything in one group
 
 // ── Clips (clips.cpp, audio.cpp) ─────────────────────────────────────────────
 

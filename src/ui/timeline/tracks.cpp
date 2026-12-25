@@ -11,11 +11,10 @@ int  s_rename = -1;
 bool s_focus = false;
 char s_name[64] = {};
 
-// Stable per group name, so a group and its members share a colour.
 ImU32 group_color(const std::string& name) {
     uint32_t h = 2166136261u;
     for (char c : name) { h ^= (uint8_t)c; h *= 16777619u; }
-    return IM_COL32(110 + (h & 0x7F), 110 + ((h >> 7) & 0x7F), 110 + ((h >> 14) & 0x7F), 255);
+    return family_color(h);
 }
 
 kit::Icon track_icon(const Track& t) {
@@ -116,8 +115,11 @@ void track_header(View& v, int ti) {
     if (s_rename == ti) { rename_field(v, ti, y, r.body); return; }
 
     const float ex = x + w - 20.f, mx = ex - 23.f, lx = mx - 23.f;
-    kit::draw_text(v.dl, kit::Text::Label, {name_x, y}, {lx - 12.f, y + r.body},
+    // A long name takes the place of the buttons until the pointer comes.
+    const bool named = !hot && t.visible && !t.muted && !t.locked && kit::text_width(kit::Text::Label, t.name) > lx - 12.f - name_x;
+    kit::draw_text(v.dl, kit::Text::Label, {name_x, y}, {named ? x + w - 8.f : lx - 12.f, y + r.body},
                    !t.visible ? kit::color::text_off : sel ? kit::color::text : kit::color::text_2, t.name);
+    if (named) return;
     if (flag(v, ti, ex, mid, &Track::visible, false, ico::eye_slash, ico::eye, kit::color::warn, "Show track", "Hide track", hot))
         { history_push(s, t.visible ? "Show track" : "Hide track"); return; }
     if (flag(v, ti, mx, mid, &Track::muted, true, ico::speaker_slash, ico::speaker_high, kit::color::danger, "Unmute track", "Mute track", hot))

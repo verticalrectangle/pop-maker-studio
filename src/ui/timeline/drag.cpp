@@ -390,7 +390,7 @@ bool drag_clips(View& v) {
         drag_end();
         return false;
     }
-    if (ImGui::IsMouseDragging(0)) {
+    if (drag_moving()) {
         if (!g_drag.moved && dragging(Drag::TrimStart)) s_keys = clip_at(s, g_drag.ti, g_drag.ci).ktracks;
         g_drag.moved = true;
         if (dragging(Drag::Move)) {

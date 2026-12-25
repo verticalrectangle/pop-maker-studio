@@ -66,11 +66,15 @@ void scrub_press(View& v) {
         drag_start(v, Drag::Scrub);
 }
 
-void drag_scrub(View& v) {
-    if (!dragging(Drag::Scrub)) return;
-    if (!ImGui::IsMouseDown(0)) { drag_end(); return; }
+static void scrub_to(View& v) {
     const float t = std::clamp(v.t(std::clamp(v.mouse.x, v.x0, v.x1)), 0.f, v.dur);
     seek_to(v.s, snap_time(v, to_frame(v, t), snap_points(v, 0)));
+}
+
+void drag_scrub(View& v) {
+    if (!dragging(Drag::Scrub)) return;
+    scrub_to(v);
+    if (!ImGui::IsMouseDown(0)) drag_end();
 }
 
 // ── Beats ────────────────────────────────────────────────────────────────────

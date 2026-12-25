@@ -120,7 +120,7 @@ void words(View& v, const Clip& c, const Box& b, float y0, float y1) {
     std::string one = c.text;
     std::replace(one.begin(), one.end(), '\n', ' ');
     if (one.empty()) { label(v, b, y0, y1, "Empty text", kit::fade(kit::color::text, 0.5f), 0, Text::Label); return; }
-    const float room = std::min(b.cx1, v.x1) - std::max(b.cx0, v.x0) - 12.f;
+    const float room = std::min(b.cx1, v.x1) - std::max(b.cx0, v.x0) - dim::inset - 6.f;
     const bool fits = kit::text_width(Text::Label, one) <= room;
     if (!fits && kit::text_width(Text::Micro, one) <= room) { label(v, b, y0, y1, one, kit::color::text, 0, Text::Micro); return; }
     if (!fits && room < 72.f) {
@@ -292,10 +292,9 @@ void content(View& v, int ti, int ci, const Box& b, const Hit& hit) {
         draw_icon(v.dl, ico::speaker_slash, {std::min(b.cx1, v.x1) - 12.f, y0 + 10.f}, 14.f, color::danger, true);
     if (c.group_id != 0) {
         // Clips of one group share a colour.
-        const uint32_t g = (uint32_t)c.group_id * 2654435761u;
         const float x = std::max(b.cx0, v.x0) + k.r;
         v.dl->AddRectFilled({x, y0}, {std::min(x + 16.f, b.x1), y0 + 3.f},
-                            IM_COL32(120 + (g & 0x7F), 120 + ((g >> 7) & 0x7F), 120 + ((g >> 14) & 0x7F), 235), 1.5f);
+                            family_color((uint32_t)c.group_id), 1.5f);
     }
 }
 

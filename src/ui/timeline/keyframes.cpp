@@ -126,7 +126,7 @@ void drag_one(View& v) {
         }
     }
     if (!track) { drag_end(); return; }
-    if (ImGui::IsMouseDragging(0)) {
+    if (drag_moving()) {
         const float t = g_drag.a + (v.mouse.x - g_drag.down.x) / s.tl_zoom;
         g_drag.moved = true;
         g_drag.idx = move_key(*track, g_drag.idx, snap_to_frame(s, std::clamp(t, 0.f, owner->end - owner->start)));

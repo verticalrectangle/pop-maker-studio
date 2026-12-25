@@ -60,6 +60,12 @@ std::string timecode(const View& v, float t) {
     return b;
 }
 
+ImU32 family_color(uint32_t id) {
+    float r, g, b;
+    ImGui::ColorConvertHSVtoRGB((float)(id * 2654435761u >> 24) / 256.f, 0.42f, 0.86f, r, g, b);
+    return ImGui::ColorConvertFloat4ToU32({r, g, b, 1.f});
+}
+
 const char* prop_title(const std::string& prop) {
     static const struct { const char *prop, *title; } known[] = {
         {"pos_x", "Position X"}, {"pos_y", "Position Y"}, {"scale_x", "Width"}, {"scale_y", "Height"},

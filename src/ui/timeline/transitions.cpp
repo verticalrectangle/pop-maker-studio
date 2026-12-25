@@ -125,7 +125,7 @@ void drag_transition(View& v) {
     auto& clips = s.tracks[(size_t)g_drag.ti].clips;
     Clip &a = clips[(size_t)g_drag.ci], &b = clips[(size_t)g_drag.ci + 1];
     const float dt = (v.mouse.x - g_drag.down.x) / s.tl_zoom, la = a.end - a.start, lb = b.end - b.start;
-    if (ImGui::IsMouseDragging(0)) {
+    if (drag_moving()) {
         g_drag.moved = true;
         const float least = 1.f / v.fps;
         if (dragging(Drag::CutStart))    a.transition_pre  = snap_to_frame(s, std::clamp(g_drag.a - dt, least, std::max(least, la - 0.05f)));

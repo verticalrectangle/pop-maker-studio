@@ -199,7 +199,7 @@ void drag_fx_lane(View& v) {
     const Clip& f = s.tracks[(size_t)g_drag.ti].clips[(size_t)g_drag.ci];
     Clip& e = s.tracks[(size_t)g_drag.ti].clips[(size_t)g_drag.ci].fx_chain[(size_t)g_drag.idx];
     const float dur = f.end - f.start, least = 0.05f, s0 = g_drag.a, e0 = g_drag.b;
-    if (ImGui::IsMouseDragging(0)) {
+    if (drag_moving()) {
         g_drag.moved = true;
         const float dt = (v.mouse.x - g_drag.down.x) / s.tl_zoom;
         auto& pts = snap_points(v, WithPlayhead | WithMarkers | WithBeats | WithTakes, g_drag.ti, g_drag.ci);
