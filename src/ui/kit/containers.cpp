@@ -144,15 +144,17 @@ void tip(const char* text, const char* shortcut) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, radius::m);
     ImGui::PushStyleColor(ImGuiCol_PopupBg, hex(0x2A2A30));
     if (ImGui::BeginTooltip()) {
-        FontScope f(Text::Caption);
-        ImGui::PushTextWrapPos(280.f);
-        ImGui::TextUnformatted(text);
-        ImGui::PopTextWrapPos();
-        if (shortcut && *shortcut) {
-            ImGui::SameLine(0.f, 10.f);
-            ImGui::PushStyleColor(ImGuiCol_Text, color::text_3);
-            ImGui::TextUnformatted(shortcut);
-            ImGui::PopStyleColor();
+        {
+            FontScope f(Text::Caption);
+            ImGui::PushTextWrapPos(280.f);
+            ImGui::TextUnformatted(text);
+            ImGui::PopTextWrapPos();
+            if (shortcut && *shortcut) {
+                ImGui::SameLine(0.f, 10.f);
+                ImGui::PushStyleColor(ImGuiCol_Text, color::text_3);
+                ImGui::TextUnformatted(shortcut);
+                ImGui::PopStyleColor();
+            }
         }
         ImGui::EndTooltip();
     }
@@ -186,7 +188,7 @@ bool sheet_begin(const char* id, const char* title, bool* open, const SheetOpts&
     draw_text(ImGui::GetWindowDrawList(), Text::Title, {p.x, p.y - 2.f}, {p.x + iw - 36.f, p.y + 26.f}, color::text, title);
     if (o.closable) {
         ImGui::SetCursorScreenPos({p.x + iw - metric::row + 6.f, p.y - 4.f});
-        bool esc = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootWindow) && ImGui::GetActiveID() == 0 &&
+        bool esc = GImGui->OpenPopupStack.Size == GImGui->BeginPopupStack.Size && ImGui::GetActiveID() == 0 &&
                    ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         if (icon_button("##close", ico::x, "Close", {.shortcut = "Esc", .icon_size = 16.f}) || esc) *open = false;
     }

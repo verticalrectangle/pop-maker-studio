@@ -683,8 +683,9 @@ PanelView pv_derive(const AppState& state) {
             return PanelView::OverrideAudioFX;
         return PanelView::OverrideFX;
     }
-    if (cl.clip_type == ClipType::Text || cl.clip_type == ClipType::Lyrics ||
-        cl.clip_type == ClipType::Subtitle) return PanelView::Typography;
+    // Styles act on the transcript; without one, or for a title, open the text.
+    if ((cl.clip_type == ClipType::Lyrics || cl.clip_type == ClipType::Subtitle) && !state.words_cache.empty())
+        return PanelView::Typography;
     return PanelView::Clip;
 }
 

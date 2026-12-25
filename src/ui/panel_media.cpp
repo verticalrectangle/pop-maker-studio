@@ -33,16 +33,6 @@ namespace fs = std::filesystem;
 void panel_history(AppState& state, float /*w*/) {
     kit::gap(8.f);
 
-    ImGui::BeginDisabled(!history_can_undo());
-    if (kit::button("Undo")) history_undo(state);
-    ImGui::EndDisabled();
-    ImGui::SameLine(0.f, 4.f);
-    ImGui::BeginDisabled(!history_can_redo());
-    if (kit::button("Redo")) history_redo(state);
-    ImGui::EndDisabled();
-
-    kit::gap(4.f); kit::divider(0.f, 0.f); kit::gap(4.f);
-
     const auto& entries = history_entries();
     int cur = history_pos();
 
@@ -51,19 +41,24 @@ void panel_history(AppState& state, float /*w*/) {
         return;
     }
 
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0.f, 0.f});
     ImGui::BeginChild("##hist_list", {0.f, 0.f}, false);
     static int s_last_hist_pos = -1;
     for (int i = 0; i < (int)entries.size(); ++i) {
         bool is_cur  = (i == cur);
         bool is_redo = (i > cur);
-        ImU32 col = is_redo ? kit::color::text_3  :
-                    is_cur  ? kit::color::text    : kit::color::text_2;
-        ImGui::PushStyleColor(ImGuiCol_Text, col);
-        char lbl[128];
-        snprintf(lbl, sizeof(lbl), "%s %s##hst%d",
-            is_cur ? "\xe2\x96\xb6" : " ", entries[i].action.c_str(), i);
-        if (ImGui::Selectable(lbl, is_cur)) history_jump(state, i);
-        ImGui::PopStyleColor();
+        const float w = ImGui::GetContentRegionAvail().x, h = 28.f;
+        ImGui::PushID(i);
+        if (ImGui::InvisibleButton("##step", {w, h})) history_jump(state, i);
+        ImGui::PopID();
+        if (!ImGui::IsItemVisible()) continue;
+        ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        if (is_cur || ImGui::IsItemHovered())
+            dl->AddRectFilled(a, b, is_cur ? kit::color::accent_soft : kit::color::hover, kit::radius::s);
+        dl->AddCircleFilled({a.x + 12.f, (a.y + b.y) * 0.5f}, 2.5f, is_cur ? kit::color::accent : is_redo ? kit::color::text_off : kit::color::text_3);
+        kit::draw_text(dl, kit::Text::Label, {a.x + 24.f, a.y}, {b.x - 8.f, b.y},
+                       is_redo ? kit::color::text_3 : is_cur ? kit::color::text : kit::color::text_2, entries[i].action);
     }
     if (cur != s_last_hist_pos) {
         float frac = ((int)entries.size() > 1)
@@ -72,63 +67,29 @@ void panel_history(AppState& state, float /*w*/) {
         s_last_hist_pos = cur;
     }
     ImGui::EndChild();
+    ImGui::PopStyleVar();
 }
+
 // ── Right panel: Project tab ──────────────────────────────────────────────────
 
-void panel_project(AppState& state, float w) {
-    kit::gap(8.f);
-    kit::group_label("Frame rate"); kit::gap(6.f);
-    for (int f : {24, 30, 60}) {
-        char lbl[8]; snprintf(lbl, sizeof(lbl), "%d fps", f);
-        if (kit::chip(lbl, state.fps == f)) state.fps = f;
-        ImGui::SameLine(0.f, 4.f);
+void panel_project(AppState& state, float /*w*/) {
+    kit::gap(kit::space::xs);
+    static constexpr OutputFormat kFormats[] = {OutputFormat::Vertical, OutputFormat::Horizontal, OutputFormat::Square};
+    static constexpr const char* kNames[] = {"Vertical", "Landscape", "Square"};
+    int f = 0;
+    for (int i = 0; i < 3; ++i) if (state.format == kFormats[i]) f = i;
+    kit::group_label("Canvas");
+    if (kit::segmented("##format", &f, {{"9:16", ico::device_mobile, "Vertical: Reels, TikTok, Shorts"},
+                                        {"16:9", ico::monitor, "Landscape: YouTube"}, {"1:1", ico::square, "Square: feed posts"}})) {
+        state.format = kFormats[f];
+        history_push(state, std::string("Format: ") + kNames[f]);
     }
-    ImGui::NewLine();
-    kit::gap(12.f); kit::divider(0.f, 0.f); kit::gap(8.f);
-
-    kit::group_label("Output format"); kit::gap(8.f);
-    struct Fmt { OutputFormat fmt; const char* name; const char* ratio; float sw, sh; };
-    Fmt fmts[] = {
-        {OutputFormat::Vertical,   "TikTok / Reels", "9:16", 24.f, 42.f},
-        {OutputFormat::Horizontal, "YouTube",        "16:9", 54.f, 30.f},
-        {OutputFormat::Square,     "Instagram",      "1:1",  36.f, 36.f},
-    };
-    float fw = (w) / 3.f;
-    for (int i = 0; i < 3; ++i) {
-        if (i > 0) ImGui::SameLine(0.f, 4.f);
-        bool sel = state.format == fmts[i].fmt;
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, sel ? kit::color::hover : kit::color::raised);
-        char fid[8]; snprintf(fid, sizeof(fid), "##pf%d", i);
-        if (ImGui::BeginChild(fid, {fw, 80.f}, ImGuiChildFlags_Borders)) {
-            ImVec2 sp = ImGui::GetCursorScreenPos();
-            float cx = (fw - fmts[i].sw) * 0.5f;
-            ImGui::GetWindowDrawList()->AddRect(
-                {sp.x+cx, sp.y+4.f}, {sp.x+cx+fmts[i].sw, sp.y+4.f+fmts[i].sh},
-                (sel ? kit::color::text : kit::color::line), 2.f);
-            ImVec2 rsz = ImGui::CalcTextSize(fmts[i].ratio);
-            ImGui::GetWindowDrawList()->AddText(
-                {sp.x+cx+(fmts[i].sw-rsz.x)*0.5f, sp.y+4.f+(fmts[i].sh-rsz.y)*0.5f},
-                (sel ? kit::color::text : kit::color::text_2), fmts[i].ratio);
-            kit::gap(fmts[i].sh+8.f);
-            ImGui::SetCursorPosX(4.f);
-            kit::text(kit::Text::Caption, fmts[i].name, sel ? kit::color::text : kit::color::text_2);
-        }
-        ImGui::EndChild();
-        if (ImGui::IsItemClicked()) {
-            state.format = fmts[i].fmt;
-            history_push(state, std::string("Format — ") + fmts[i].name);
-        }
-        ImGui::PopStyleColor();
-    }
+    static constexpr int kFps[] = {24, 30, 60};
+    int r = -1;
+    for (int i = 0; i < 3; ++i) if (state.fps == kFps[i]) r = i;
+    kit::group_label("Frames per second");
+    if (kit::segmented("##fps", &r, {{"24"}, {"30"}, {"60"}})) state.fps = kFps[r];
 }
-
-
-
-
-
-
-
-
 
 const char* media_kind_label(MediaKind k) {
     switch (k) {

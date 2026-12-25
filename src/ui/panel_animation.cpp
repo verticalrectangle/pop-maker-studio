@@ -128,23 +128,7 @@ static void typo_params_get4(const Clip& c, const char* key, float v[4], const f
     } catch (...) {}
 }
 
-// Category accent color
-static ImU32 typo_category_dot(const char* cat) {
-    if (strcmp(cat, "Hype")      == 0) return kit::color::danger;
-    if (strcmp(cat, "Aesthetic") == 0) return kit::color::accent;
-    if (strcmp(cat, "Editorial") == 0) return kit::color::warn;
-    if (strcmp(cat, "Clean")     == 0) return kit::color::accent;
-    if (strcmp(cat, "Retro")     == 0) return kit::color::warn;
-    if (strcmp(cat, "Kinetic")   == 0) return kit::color::ok;
-    if (strcmp(cat, "Karaoke")   == 0) return kit::color::warn;
-    if (strcmp(cat, "Gradient")  == 0) return kit::color::ok;
-    if (strcmp(cat, "Script")    == 0) return kit::color::ok;
-    if (strcmp(cat, "Mono")      == 0) return kit::color::ok;
-    return kit::color::text_2;
-}
-
-void panel_typography(AppState& state, float w) {
-    float full_w = w;
+void panel_typography(AppState& state, float /*w*/) {
     kit::gap(8.f);
 
     int lti = -1, lci = -1;
@@ -155,29 +139,15 @@ void panel_typography(AppState& state, float w) {
         if (active == kTypoJsPresets[i].id) { active_name = kTypoJsPresets[i].name; break; }
 
     if (state.words_cache.empty()) {
-        kit::gap(40.f);
-        ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
-        const char* msg = "Transcribe or set a transcript to lay typography";
-        float tw = ImGui::CalcTextSize(msg).x;
-        ImGui::SetCursorPosX((w - tw) * 0.5f);
-        ImGui::TextUnformatted(msg);
-        ImGui::PopStyleColor();
-        kit::gap(6.f);
-        kit::text_wrapped(kit::Text::Caption, "Right-click an audio/video clip and choose "
-                           "\"Make lyric video\", or run trigger_pipeline.", kit::color::text_3);
+        kit::empty_state(ico::text_aa, "No lyrics yet",
+                         "Styles apply to lyrics. Right-click a song or video in the timeline and choose Make lyric video.");
         return;
     }
 
-    // ── Browse presets (collapsible) ──────────────────────────────────────────
+    // ── Presets ───────────────────────────────────────────────────────────────
     char blbl[128];
-    snprintf(blbl, sizeof(blbl), "Browse presets  ·  %s###typo_browse",
-             active.empty() ? "none" : active_name);
-    ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
-    bool browse_open = ImGui::TreeNodeEx(blbl,
-        ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding);
-    ImGui::PopStyleColor();
-    if (browse_open) {
-    kit::gap(6.f);
+    snprintf(blbl, sizeof(blbl), "%s%s###typo_browse", active.empty() ? "Styles" : "Style: ", active.empty() ? "" : active_name);
+    if (kit::section(blbl, !has_layer)) {
 
     static std::string s_typo_cat;   // empty = All
     static std::string* s_typo_q = nullptr;
@@ -207,290 +177,113 @@ void panel_typography(AppState& state, float w) {
     output_format_px(state.format, cw, ch);
     float sample_t = typo_thumb_t(state);
 
-    const float gap    = 4.f;
-    const float cell_w = (full_w - gap) * 0.5f;
-    const float cell_h = 112.f;
-
+    kit::Grid grid(130.f);
+    const float cell_w = grid.cell_w(), pic_h = 64.f;
     const char* cur_cat = nullptr;
-    int col_idx = 0;
-
     for (int i = 0; i < kNTypoJsPresets; ++i) {
         const TypoJsPreset& pr = kTypoJsPresets[i];
         if (!s_typo_cat.empty() && s_typo_cat != pr.category) continue;
         if (s_typo_q && !lib_search_match(*s_typo_q, pr.name, pr.tagline)) continue;
-        bool selected = (active == pr.id);
-
-        if (!cur_cat || strcmp(cur_cat, pr.category) != 0) {
-            if (col_idx == 1) { ImGui::NewLine(); col_idx = 0; }
-            if (s_typo_cat.empty()) {
-                if (cur_cat) kit::gap(4.f);
-                ImU32 dot_col = typo_category_dot(pr.category);
-                ImDrawList* dl_cat = ImGui::GetWindowDrawList();
-                ImVec2 lp = ImGui::GetCursorScreenPos();
-                dl_cat->AddCircleFilled({lp.x + 4.f, lp.y + 7.f}, 4.f, dot_col);
-                ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 14.f);
-                kit::text(kit::Text::Caption, pr.category, kit::color::text_2);
-                kit::gap(2.f);
-            }
-            cur_cat = pr.category;
-            col_idx = 0;
+        if (s_typo_cat.empty() && (!cur_cat || strcmp(cur_cat, pr.category) != 0)) {
+            kit::group_label(pr.category);
+            grid = kit::Grid(130.f);
         }
+        cur_cat = pr.category;
+        grid.next();
 
-        if (col_idx == 1) ImGui::SameLine(0.f, gap);
-
-        ImVec2 cp = ImGui::GetCursorScreenPos();
+        kit::Card card{.w = cell_w, .h = pic_h + 25.f, .title = pr.name, .selected = active == pr.id};
+        kit::CardEvent e = kit::card_begin(pr.id, card);
         ImDrawList* dl = ImGui::GetWindowDrawList();
-
-        bool hov = ImGui::IsMouseHoveringRect(cp, {cp.x + cell_w, cp.y + cell_h});
-
-        ImU32 bg_col  = selected ? kit::color::hover : kit::color::raised;
-        ImU32 brd_col = selected ? kit::color::accent : kit::fade(kit::color::hover, 0.78f);
-        float brd_w   = selected ? 2.f : 1.f;
-        if (hov && !selected) { bg_col = kit::color::hover; brd_col = kit::color::accent; }
-
-        dl->AddRectFilled(cp, {cp.x + cell_w, cp.y + cell_h}, bg_col, 6.f);
-        dl->AddRectFilled({cp.x, cp.y + 10.f}, {cp.x + 3.f, cp.y + cell_h - 10.f},
-            typo_category_dot(pr.category), 2.f);
-        dl->AddRect(cp, {cp.x + cell_w, cp.y + cell_h}, brd_col, 6.f, 0, brd_w);
-
-        float tx = cp.x + 10.f;
-        ImGui::PushFont(kit::fonts.semibold, 0.f);
-        dl->AddText(ImGui::GetFont(), 12.f, {tx, cp.y + 10.f},
-            selected ? kit::hex(0xFFFFFF) : kit::fade(kit::color::text, 0.94f), pr.name);
-        ImGui::PopFont();
-
-        {
-            float tag_w = cell_w - 16.f;
-            ImVec4 tag_clip = {tx, cp.y + 24.f, cp.x + cell_w - 6.f, cp.y + 52.f};
-            dl->AddText(ImGui::GetFont(), 11.f, {tx, cp.y + 25.f},
-                        kit::fade(kit::color::text_3, 0.78f), pr.tagline, nullptr,
-                        tag_w, &tag_clip);
+        dl->AddRectFilled(e.pic_min, e.pic_max, kit::color::floor, kit::radius::m);
+        if (ImGui::IsRectVisible(e.pic_min, e.pic_max)) {
+            // Live thumbnail through the script clip pipeline.
+            Clip tmp;
+            tmp.clip_type = ClipType::Script;
+            tmp.start = 0.f;
+            tmp.end = sample_t + 1.f;
+            tmp.script_path = std::string("pms:typography/") + pr.id;
+            tmp.script_params = keep_params;
+            std::vector<ScriptError> serr;
+            char keybuf[64];
+            snprintf(keybuf, sizeof(keybuf), "typo_preview:%s", pr.id);
+            if (unsigned tex = script_clip_texture(state, tmp, keybuf, sample_t, cw, ch, (int)cell_w, (int)pic_h, false, serr))
+                dl->AddImageRounded((ImTextureID)(uintptr_t)tex, e.pic_min, e.pic_max, {0, 0}, {1, 1}, IM_COL32_WHITE, kit::radius::m);
         }
-
-        // ── Live thumbnail through the Script clip pipeline ───────────────────
-        {
-            float px0 = cp.x + 6.f, px1 = cp.x + cell_w - 6.f;
-            float py0 = cp.y + 56.f, py1 = cp.y + cell_h - 6.f;
-            float pw  = px1 - px0, ph = py1 - py0;
-
-            dl->AddRectFilled({px0, py0}, {px1, py1}, kit::fade(kit::color::floor, 0.86f), 3.f);
-            dl->AddRect({px0, py0}, {px1, py1}, kit::fade(kit::color::hover, 0.71f), 3.f);
-            if (ImGui::IsRectVisible({px0, py0}, {px1, py1})) {
-                Clip tmp;
-                tmp.clip_type = ClipType::Script;
-                tmp.start = 0.f;
-                tmp.end = sample_t + 1.f;
-                tmp.script_path = std::string("pms:typography/") + pr.id;
-                tmp.script_params = keep_params;
-                std::vector<ScriptError> serr;
-                char keybuf[64];
-                snprintf(keybuf, sizeof(keybuf), "typo_preview:%s", pr.id);
-                unsigned tex = script_clip_texture(state, tmp, keybuf, sample_t,
-                    cw, ch, (int)pw, (int)ph, false, serr);
-                if (tex)
-                    dl->AddImage((ImTextureID)(uintptr_t)tex,
-                                 {px0, py0}, {px1, py1}, {0, 0}, {1, 1});
-            }
-        }
-
-        ImGui::SetCursorScreenPos(cp);
-        char btn_id[64]; snprintf(btn_id, sizeof(btn_id), "##tycard_%s", pr.id);
-        ImGui::InvisibleButton(btn_id, {cell_w, cell_h});
-        if (ImGui::IsItemClicked()) {
+        kit::card_end(e, card);
+        kit::tip(pr.tagline);
+        if (e.clicked) {
             std::string err;
-            // Swap keeps the layer's Tune params; Reset (below) clears them.
-            if (!lay_typography_script(state, pr.id, keep_params, err) && !err.empty()) {
-                state.snapshot_msg = err;
-                state.snapshot_msg_new = true;
-            }
+            // Swapping keeps the layer's settings; Reset below clears them.
+            if (!lay_typography_script(state, pr.id, keep_params, err) && !err.empty()) kit::toast(kit::Note::Error, err);
         }
-
-        col_idx++;
-        if (col_idx >= 2) { col_idx = 0; kit::gap(gap); }
     }
-    if (col_idx == 1) ImGui::NewLine();
-    ImGui::TreePop();
-    }   // browse_open
+    }   // presets
 
-    kit::gap(10.f); kit::divider(0.f, 0.f); kit::gap(8.f);
+    if (!has_layer) return;
 
-    if (!has_layer) {
-        kit::text_wrapped(kit::Text::Caption, "Pick a preset above to lay the typography layer.", kit::color::text_3);
-        return;
-    }
-
-    // ── Tune: edit the layer's params ─────────────────────────────────────────
+    // ── The layer's settings ──────────────────────────────────────────────────
     Clip& lc = state.tracks[lti].clips[lci];
     auto touch = [&](const char* action) {
         script_clip_invalidate(script_clip_key(lti, lci));
         history_push(state, action);
     };
+    auto number = [&](const char* label, const char* param, float def, float lo, float hi, const char* fmt, float scale, const char* action) {
+        float v = typo_param_num(lc, param, def) * scale;
+        kit::PropEvent e = kit::prop(label, &v, {.min = lo * scale, .max = hi * scale, .def = def * scale, .fmt = fmt});
+        if (!e.changed && !e.committed) return;
+        typo_param_set(lc, param, v / scale);
+        script_clip_invalidate(script_clip_key(lti, lci));
+        if (e.committed) history_push(state, action);
+    };
+    auto choice = [&](const char* label, const char* param, float def, std::initializer_list<kit::Seg> items, const char* action) {
+        int v = (int)typo_param_num(lc, param, def);
+        kit::prop_label(label);
+        if (kit::segmented(param, &v, items)) { typo_param_set(lc, param, (float)v); touch(action); }
+    };
+    auto color = [&](const char* label, const char* param, const float (&def)[4], const char* action) {
+        float c[4];
+        typo_params_get4(lc, param, c, def);
+        kit::ColorEvent e = kit::color_field(label, c, true);
+        if (e.changed) { typo_param_set4(lc, param, c); script_clip_invalidate(script_clip_key(lti, lci)); }
+        if (e.committed) history_push(state, action);
+    };
+    auto effect = [&](const char* label, const char* param, float def) {
+        bool on = typo_param_num(lc, param, def) > 0.5f;
+        if (kit::toggle(label, &on)) { typo_param_set(lc, param, on ? 1.f : 0.f); touch("Typography text style"); }
+    };
 
-    {
-        kit::group_label("Font Size");
-        float out_h  = output_px_height(state);
-        float fs = typo_param_num(lc, "fontSize", 0.09f);
-        float fs_px  = fs * out_h;
-        ImGui::SetNextItemWidth(full_w);
-        if (kit::slider("##tyfo", &fs_px, 0.03f * out_h, 0.30f * out_h, "%.0f px")) {
-            typo_param_set(lc, "fontSize", fs_px / out_h);
-            touch("Typography font size");
-        }
-        kit::gap(8.f);
+    if (kit::section("Text##typo")) {
+        number("Font size", "fontSize", 0.09f, 0.03f, 0.30f, "%.0f px", output_px_height(state), "Typography font size");
+        color("Color##ty", "color", {1, 1, 1, 1}, "Typography color");
+        color("Highlight##ty", "karaokeHi", {1, 0.85f, 0.1f, 1}, "Typography karaoke highlight");
+        choice("Case", "textCase", 0.f, {{"As typed"}, {"AA"}, {"aa"}}, "Typography case");
+        number("Spacing", "tracking", 0.f, -0.1f, 0.5f, "%.2f", 1.f, "Typography tracking");
+        float c[4];
+        const float white[4] = {1, 1, 1, 1};
+        typo_params_get4(lc, "color", c, white);
+        float was[3] = {c[0], c[1], c[2]};
+        palette_widget("##pal_typo", c);
+        if (memcmp(was, c, sizeof was) != 0) { typo_param_set4(lc, "color", c); touch("Typography color"); }
     }
-
-    {
-        kit::group_label("Color");
-        float col_buf[4]; const float dcol[4] = {1, 1, 1, 1};
-        typo_params_get4(lc, "color", col_buf, dcol);
-        ImGui::SetNextItemWidth(full_w);
-        if (kit::color_swatch("##tycol", col_buf, true)) {
-            typo_param_set4(lc, "color", col_buf);
-            touch("Typography color");
-        }
-        palette_widget("##pal_typo", col_buf);
-        ImGui::SameLine(0.f, 6.f);
-        {
-            float dp[3];
-            if (kit::dropper_button("##dp_typo", dp)) {
-                col_buf[0] = dp[0]; col_buf[1] = dp[1]; col_buf[2] = dp[2];
-                typo_param_set4(lc, "color", col_buf);
-                touch("Typography color");
-            }
-        }
-        kit::gap(8.f);
+    if (kit::section("Position##typo")) {
+        choice("Align", "anchorH", 1.f, {{nullptr, ico::text_align_left, "Left"}, {nullptr, ico::text_align_center, "Center"},
+                                         {nullptr, ico::text_align_right, "Right"}}, "Typography alignment");
+        choice("Place", "pos", 1.f, {{"Bottom"}, {"Center"}, {"Top"}}, "Typography vertical");
+        number("X", "posX", 0.5f, 0.f, 1.f, "%.2f", 1.f, "Typography X offset");
+        number("Wrap width", "wrapW", 0.85f, 0.2f, 1.f, "%.2f", 1.f, "Typography wrap");
     }
-
-    {
-        kit::group_label("Alignment");
-        int cur = (int)typo_param_num(lc, "anchorH", 1.f);
-        struct AlignBtn { int v; const char* label; };
-        AlignBtn abtns[] = {{0,"Left"},{1,"Center"},{2,"Right"}};
-        ImGui::PushID("ty_align");
-        for (auto& ab : abtns) {
-            if (kit::chip(ab.label, cur == ab.v)) {
-                typo_param_set(lc, "anchorH", (float)ab.v);
-                touch("Typography alignment");
-            }
-            ImGui::SameLine(0.f, 4.f);
-        }
-        ImGui::PopID();
-        ImGui::NewLine();
-        kit::gap(8.f);
+    if (kit::section("Effects##typo")) {
+        effect("Shadow##tyts", "ts_shadow_enabled", 1.f);
+        effect("Stroke##tyts", "ts_stroke_enabled", 0.f);
+        effect("Glow##tyts", "ts_glow_enabled", 0.f);
+        effect("Box##tyts", "ts_bg_enabled", 0.f);
+        number("Fade in##ty", "fadeIn", 0.f, 0.f, 4.f, "%.2f s", 1.f, "Typography fade");
+        number("Fade out##ty", "fadeOut", 0.f, 0.f, 4.f, "%.2f s", 1.f, "Typography fade");
     }
-
-    {
-        kit::group_label("Vertical");
-        int cur = (int)typo_param_num(lc, "pos", 1.f);
-        struct VBtn { int v; const char* label; };
-        VBtn vbtns[] = {{0,"Bottom"},{1,"Center"},{2,"Top"}};
-        ImGui::PushID("ty_vert");
-        for (auto& vb : vbtns) {
-            if (kit::chip(vb.label, cur == vb.v)) {
-                typo_param_set(lc, "pos", (float)vb.v);
-                touch("Typography vertical");
-            }
-            ImGui::SameLine(0.f, 4.f);
-        }
-        ImGui::PopID();
-        ImGui::NewLine();
-        kit::gap(10.f);
-    }
-
-    ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
-    bool adv_open = ImGui::TreeNodeEx("Advanced##typo_adv",
-        ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding);
-    ImGui::PopStyleColor();
-    if (adv_open) {
-        kit::gap(6.f);
-
-        kit::group_label("Letter case");
-        int cur_case = (int)typo_param_num(lc, "textCase", 0.f);
-        struct CaseBtn { int v; const char* label; };
-        CaseBtn cbtns[] = {{0,"As typed"},{1,"AA"},{2,"aa"}};
-        for (auto& cb : cbtns) {
-            if (kit::chip(cb.label, cur_case == cb.v)) {
-                typo_param_set(lc, "textCase", (float)cb.v);
-                touch("Typography case");
-            }
-            ImGui::SameLine(0.f, 4.f);
-        }
-        ImGui::NewLine();
-
-        kit::gap(8.f);
-        kit::group_label("Letter spacing");
-        float trk = typo_param_num(lc, "tracking", 0.f);
-        ImGui::SetNextItemWidth(full_w);
-        if (kit::slider("##tytrk", &trk, -0.1f, 0.5f, "%.2f")) {
-            typo_param_set(lc, "tracking", trk);
-            touch("Typography tracking");
-        }
-
-        kit::gap(8.f);
-        kit::group_label("Wrap width");
-        float wrp = typo_param_num(lc, "wrapW", 0.85f);
-        ImGui::SetNextItemWidth(full_w);
-        if (kit::slider("##tywrap", &wrp, 0.2f, 1.0f, "%.2f")) {
-            typo_param_set(lc, "wrapW", wrp);
-            touch("Typography wrap");
-        }
-
-        kit::gap(8.f);
-        kit::group_label("X offset");
-        float px = typo_param_num(lc, "posX", 0.5f);
-        ImGui::SetNextItemWidth(full_w);
-        if (kit::slider("##typx", &px, 0.f, 1.f, "%.2f")) {
-            typo_param_set(lc, "posX", px);
-            touch("Typography X offset");
-        }
-
-        kit::gap(8.f);
-        kit::group_label("Karaoke highlight");
-        float kh[4]; const float dkh[4] = {1, 0.85f, 0.1f, 1};
-        typo_params_get4(lc, "karaokeHi", kh, dkh);
-        ImGui::SetNextItemWidth(full_w);
-        if (kit::color_swatch("##tykhi", kh, true)) {
-            typo_param_set4(lc, "karaokeHi", kh);
-            touch("Typography karaoke highlight");
-        }
-        kit::gap(8.f);
-
-        kit::gap(10.f);
-        kit::group_label("Fade");
-        float fi = typo_param_num(lc, "fadeIn", 0.f);
-        float fo = typo_param_num(lc, "fadeOut", 0.f);
-        if (section_fade(state, fi, fo)) {
-            typo_param_set(lc, "fadeIn", fi);
-            typo_param_set(lc, "fadeOut", fo);
-            touch("Typography fade");
-        }
-
-        kit::gap(10.f);
-        kit::group_label("Text style");
-        {
-            float se = typo_param_num(lc, "ts_shadow_enabled", 1.f);
-            float sw = typo_param_num(lc, "ts_stroke_enabled", 0.f);
-            float gl = typo_param_num(lc, "ts_glow_enabled", 0.f);
-            float bg = typo_param_num(lc, "ts_bg_enabled", 0.f);
-            bool sh = se > 0.5f, st = sw > 0.5f, go = gl > 0.5f, bo = bg > 0.5f;
-            bool changed = false;
-            if (kit::checkbox("Shadow##tyts_sh", &sh)) { typo_param_set(lc, "ts_shadow_enabled", sh ? 1.f : 0.f); changed = true; }
-            ImGui::SameLine();
-            if (kit::checkbox("Stroke##tyts_st", &st)) { typo_param_set(lc, "ts_stroke_enabled", st ? 1.f : 0.f); changed = true; }
-            ImGui::SameLine();
-            if (kit::checkbox("Glow##tyts_gl", &go)) { typo_param_set(lc, "ts_glow_enabled", go ? 1.f : 0.f); changed = true; }
-            ImGui::SameLine();
-            if (kit::checkbox("Box##tyts_bg", &bo)) { typo_param_set(lc, "ts_bg_enabled", bo ? 1.f : 0.f); changed = true; }
-            if (changed) touch("Typography text style");
-        }
-
-        kit::gap(8.f);
-        if (kit::button("Reset all to preset")) {
-            lc.script_params = "{}";
-            touch("Typography reset");
-        }
-
-        ImGui::TreePop();
+    kit::gap(kit::space::s);
+    if (kit::button("Reset to preset", {.kind = kit::Kind::Ghost, .icon = ico::arrow_counter_clockwise})) {
+        lc.script_params = "{}";
+        touch("Typography reset");
     }
 }
 
