@@ -157,7 +157,7 @@ static bool grips(Session& s, ImDrawList* dl, ImVec2 o, bool hovered, bool visib
 
 static void dropper(ImDrawList* dl, ImVec2 o, bool hovered) {
     Ui& u = ui();
-    pill(dl, {(u.stage_min.x + u.stage_max.x) * 0.5f, u.stage_min.y + 12.f}, "Click a colour on the face. Esc cancels", Align::Center);
+    pill(dl, {(u.stage_min.x + u.stage_max.x) * 0.5f, u.stage_min.y + 12.f}, "Click a color on the face. Esc cancels", Align::Center);
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { dropper_cancel(); return; }
     if (!hovered) return;
     const ImVec2 m = ImGui::GetIO().MousePos;
