@@ -38,7 +38,8 @@ static void export_start(AppState& state) {
     std::error_code ec;
     fs::create_directories(fs::path(p.mp4).parent_path(), ec);
     if (ec) {
-        toast(Note::Error, "Could not create " + fs::path(p.mp4).parent_path().string());
+        state.render_done = false;
+        state.render.stage = "Error: The folder " + fs::path(p.mp4).parent_path().string() + " could not be made. Save the project somewhere else and try again.";
         return;
     }
     state.out_mp4 = p.mp4;
@@ -108,7 +109,7 @@ static void video_options(AppState& state) {
             rs.crf = kCrf[q];
     }
 
-    if (section("Encoder", false)) {
+    if (section("More options", false)) {
         const bool gpu = gpu_encoder_present();
         int enc = rs.use_vaapi && gpu ? 0 : 1;
         const Seg kinds[] = {{"Graphics card", 0, gpu ? "Many times faster" : "No supported graphics card found", !gpu},
@@ -244,7 +245,7 @@ static void running_view(AppState& state, bool* open_when_done) {
     char pct[16];
     snprintf(pct, sizeof pct, "%d%%", (int)(r.progress * 100.f));
     draw_text(dl, Text::Display, {p.x, p.y}, {p.x + w, p.y + 40.f}, color::text, pct);
-    const std::string left = r.stage.starts_with("Finding") ? r.stage : r.eta_secs >= 1.f ? clock_text((int)std::lround(r.eta_secs)) + " left" : r.progress > 0.98f ? "Finishing the file" : "Getting ready";
+    const std::string left = r.stage.starts_with("Finding") ? r.stage : r.eta_secs >= 1.f ? clock_text((int)std::lround(r.eta_secs)) + " left" : r.progress > 0.98f ? "Finishing the file" : r.progress > 0.f ? "Making the video" : "Getting ready";
     draw_text(dl, Text::Label, {p.x, p.y + 10.f}, {p.x + w, p.y + 38.f}, color::text_2, left, Align::Right);
     progress(dl, {p.x, p.y + 50.f}, w, r.progress > 0.001f ? r.progress : -1.f, color::accent, 6.f);
     ImGui::Dummy({w, 62.f});
@@ -282,6 +283,8 @@ void draw_export_modal(AppState& state) {
         } else s_view = View::Setup;                // cancelled
     }
     s_was_running = state.render.running;
+    // Refused before it began, for example because the folder is read-only.
+    if (s_view == View::Setup && !state.render.running && state.render.stage.starts_with("Error")) s_view = View::Failed;
     // A result is shown once; opening the sheet again starts a new export.
     if (s_was_open && !state.show_export_modal && !state.render.running && s_view == View::Finished) s_view = View::Setup;
     s_was_open = state.show_export_modal;
@@ -309,6 +312,6 @@ void draw_export_modal(AppState& state) {
         sheet_footer(140.f);
         if (button("Export", {.kind = Kind::Primary, .icon = ico::export_, .width = 140.f, .height = metric::row_large, .disabled = !any})) export_start(state);
     }
-    if (setup) s_view = View::Setup;
+    if (setup) { s_view = View::Setup; state.render.stage.clear(); }
     sheet_end();
 }

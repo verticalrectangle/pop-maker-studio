@@ -220,7 +220,10 @@ static void filter_rows(Rows& r) {
 void effect_rows(Rows& r) {
     Clip& clip = r.c;
     AppState& s = r.s;
-    auto kfs = [&](const char* p, const char* l, float* v, float lo, float hi, const char* fmt, float disp = 1.f) { r.key(p, l, v, lo, hi, fmt, disp); };
+    auto kfs = [&](const char* p, const char* l, float* v, float lo, float hi, const char* fmt, float disp = 1.f) {
+        next_prop_inset(metric::row_small + 2.f);       // lines up with the rows that can follow the beat
+        r.key(p, l, v, lo, hi, fmt, disp);
+    };
     auto kfb = [&](const char* p, const char* l, float* v, float* b, float lo, float hi, const char* fmt, float disp = 1.f) { beat_row(r, p, l, v, b, lo, hi, fmt, disp); };
     auto kfc = [&](const char* p, const char* l, float* cr, float* cg, float* cb, float* br, float* bg, float* bb) { beat_color_row(r, p, l, cr, cg, cb, br, bg, bb); };
     auto kfo = [&](const char* p, const char* l, float* v, std::initializer_list<const char*> n) { choice_row(r, p, l, v, n); };
