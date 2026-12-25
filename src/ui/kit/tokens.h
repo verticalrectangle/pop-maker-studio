@@ -28,6 +28,9 @@ inline constexpr ImU32 line        = hex(0xFFFFFF, 0.07f);
 inline constexpr ImU32 line_strong = hex(0xFFFFFF, 0.14f);
 inline constexpr ImU32 scrim       = hex(0x000000, 0.55f);
 inline constexpr ImU32 none        = 0;
+// Around a picture whose colours are being judged: neutral, and light enough
+// that skin does not look brighter than it is.
+inline constexpr ImU32 neutral     = hex(0x3A3A3A);
 
 inline constexpr ImU32 text        = hex(0xEDEDF1);
 inline constexpr ImU32 text_2      = hex(0xA9A9B3);   // labels, secondary text

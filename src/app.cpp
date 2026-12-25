@@ -27,6 +27,7 @@
 #include "ui/settings.h"
 #include "ui/shell.h"
 #include "ui/studio_tick.h"
+#include "ui/workspace_makeup.h"
 #include "ui/studio_shared.h"   // last_playable_time
 #include "engine_runtime.h"
 #include <imgui.h>
@@ -155,7 +156,12 @@ void app_frame(AppState& state) {
 
     if (!state.models_ready && !state.models_skipped) ui_setup(state);
     if (state.models_ready || state.models_skipped) {
-        if (!state.in_studio) {
+        if (!state.in_studio && shell_workspace() == Workspace::Makeup) {
+            commands_shortcuts(state);
+            shell_draw(state);
+            palette_draw(state);
+        } else if (!state.in_studio) {
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_2) && !io.WantTextInput) shell_show(Workspace::Makeup);
             ui_home(state);
         } else {
             autosave_tick(state, io.DeltaTime);   // periodic crash-recovery write
@@ -182,6 +188,7 @@ void app_shutdown(AppState& state) {
     agent_shutdown();
     ipc_server_stop();
     vrecorder_shutdown();   // kill the camera-capture child so it isn't orphaned
+    workspace_makeup_shutdown();
     av_measure_shutdown();  // join any in-flight A/V-offset measurement
     runtime_fx_shutdown();
     audio_shutdown();

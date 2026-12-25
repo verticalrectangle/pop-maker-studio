@@ -24,7 +24,10 @@ static json to_json(const Prefs& p) {
             {"timeline_h", p.timeline_h}, {"dock_h", p.dock_h},
             {"library_open", p.library_open}, {"inspector_open", p.inspector_open},
             {"timeline_open", p.timeline_open}, {"library", p.library},
-            {"setup_seen", p.setup_seen}};
+            {"setup_seen", p.setup_seen},
+            {"makeup", {{"looks_w", p.makeup_looks_w}, {"controls_w", p.makeup_controls_w}, {"look", p.makeup_look},
+                        {"capture", p.makeup_capture}, {"loop", p.makeup_loop}, {"handles", p.makeup_handles},
+                        {"link", p.makeup_link}}}};
 }
 
 Prefs& prefs() {
@@ -48,6 +51,14 @@ Prefs& prefs() {
                 v.timeline_open  = j.value("timeline_open", v.timeline_open);
                 v.library        = j.value("library", v.library);
                 v.setup_seen     = j.value("setup_seen", v.setup_seen);
+                const json m     = j.value("makeup", json::object());
+                v.makeup_looks_w    = m.value("looks_w", v.makeup_looks_w);
+                v.makeup_controls_w = m.value("controls_w", v.makeup_controls_w);
+                v.makeup_look       = m.value("look", v.makeup_look);
+                v.makeup_capture    = m.value("capture", v.makeup_capture);
+                v.makeup_loop       = m.value("loop", v.makeup_loop);
+                v.makeup_handles    = m.value("handles", v.makeup_handles);
+                v.makeup_link       = m.value("link", v.makeup_link);
             } catch (const json::exception&) { v = Prefs{}; }
         }
         s_saved = v;
@@ -56,16 +67,8 @@ Prefs& prefs() {
     return p;
 }
 
-static bool same(const Prefs& a, const Prefs& b) {
-    return a.window_w == b.window_w && a.window_h == b.window_h && a.window_maximized == b.window_maximized &&
-           a.ui_scale == b.ui_scale && a.library_w == b.library_w && a.inspector_w == b.inspector_w &&
-           a.timeline_h == b.timeline_h && a.dock_h == b.dock_h && a.library_open == b.library_open &&
-           a.inspector_open == b.inspector_open && a.timeline_open == b.timeline_open && a.library == b.library &&
-           a.setup_seen == b.setup_seen;
-}
-
 void prefs_flush() {
-    if (same(prefs(), s_saved)) return;
+    if (prefs() == s_saved) return;
     std::error_code ec;
     fs::create_directories(prefs_path().parent_path(), ec);
     std::ofstream(prefs_path()) << to_json(prefs()).dump(2);
@@ -74,7 +77,7 @@ void prefs_flush() {
 
 void prefs_tick() {
     static double s_since = -1.0;
-    if (same(prefs(), s_saved)) { s_since = -1.0; return; }
+    if (prefs() == s_saved) { s_since = -1.0; return; }
     double now = ImGui::GetTime();
     if (s_since < 0.0) s_since = now;
     else if (now - s_since > 1.0) { prefs_flush(); s_since = -1.0; }

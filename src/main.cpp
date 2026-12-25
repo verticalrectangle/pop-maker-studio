@@ -28,6 +28,8 @@
 #include "ui/canvas.h"
 #include "ui/kit/kit.h"
 #include "ui/prefs.h"
+#include "ui/shell.h"
+#include "ui/workspace_makeup.h"
 #include "ui/project_actions.h"
 #include "ui/panel_media.h"  // bin_add for drain_bin_pending()
 #include "proxy.h"           // proxy_is_generating / proxy_ready_epoch
@@ -351,6 +353,7 @@ int main(int argc, char** argv) {
 
     AppState state;
     app_init(state);
+    workspace_makeup_init();
     state.models_ready = models_detect();
 
     // --new: skip the home/launcher and drop straight into a blank project.
@@ -417,7 +420,8 @@ int main(int argc, char** argv) {
             scene_analysis_progress(nullptr, nullptr, nullptr, nullptr) ||
             ImGui::IsMouseDown(0) || ImGui::IsMouseDown(1) ||
             ImGui::IsMouseDown(2) || canvas_shape_pen_active() ||
-            state.crop_edit_track >= 0 || s_scrub_until > 0.0;
+            state.crop_edit_track >= 0 || s_scrub_until > 0.0 ||
+            (shell_workspace() == Workspace::Makeup && workspace_makeup_busy());
         // Playhead motion (drags, transport, bench seeks) plus a 0.5 s settle
         // window so async decodes can land after each seek.
         static float s_last_playhead = 0.f;
@@ -476,6 +480,12 @@ int main(int argc, char** argv) {
             if (ms > 100.0)
                 fprintf(stderr, "[frame] #%d took %.0f ms (in_studio=%d, slot_q=%d)\n",
                         s_fno, ms, (int)state.in_studio, (int)state.slot_open_queue.size());
+        }
+        if (shell_workspace() == Workspace::Makeup) {
+            for (const auto& p : g_drop_batch) workspace_makeup_drop(p);
+            g_drop_batch.clear();
+            g_dropped_queue.clear();
+            g_bin_pending.clear();
         }
         drain_dropped_queue();   // single-file drops: feed one path per frame
         drain_bin_pending(state); // multi-file drops: dump all into the bin

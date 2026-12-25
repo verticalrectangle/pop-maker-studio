@@ -115,7 +115,7 @@ bool picture_box(const ARKitFace3D& face, const std::string& part, PictureBox& o
         for (int i = 0; i < ARKIT_NPTS; ++i) add(s.vertex(face.verts[i]));
     } else if (part == "eyes") {
         // Brows to the cheekbones: everything eye makeup touches.
-        for (float x : {-62.f, 0.f, 62.f}) for (float y : {4.f, 52.f}) add(s.at(x, y));
+        for (float x : {-52.f, 0.f, 52.f}) for (float y : {6.f, 46.f}) add(s.at(x, y));
         for (const auto& eye : kArkitUpper) for (int v : eye) add(s.vertex(face.verts[v]));
     } else if (part == "lips") {
         for (const auto& row : {head_topology().upper_lip[1], head_topology().lower_lip[1]})

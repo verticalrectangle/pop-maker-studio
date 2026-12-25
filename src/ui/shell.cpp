@@ -149,12 +149,17 @@ static void topbar(AppState& state, float W) {
 
     // Right to left first, so the title knows how much room is left.
     float r = W - 10.f;
-    r -= 92.f;
-    ImGui::SetCursorScreenPos({r, y});
-    if (button("Export", {.kind = Kind::Primary, .icon = ico::export_, .width = 92.f, .tip = "Render the video", .shortcut = "Ctrl+E",
-                          .disabled = state.tracks.empty()}))
-        state.show_export_modal = true;
-    r -= 12.f;
+    const bool makeup = s_workspace == Workspace::Makeup;
+    if (makeup) {
+        r = workspace_makeup_actions(r, cy);
+    } else {
+        r -= 92.f;
+        ImGui::SetCursorScreenPos({r, y});
+        if (button("Export", {.kind = Kind::Primary, .icon = ico::export_, .width = 92.f, .tip = "Render the video", .shortcut = "Ctrl+E",
+                              .disabled = state.tracks.empty()}))
+            state.show_export_modal = true;
+        r -= 12.f;
+    }
     if (W >= 1240.f) {
         const float sw = 190.f;
         r -= sw;
@@ -188,8 +193,12 @@ static void topbar(AppState& state, float W) {
     ImGui::SetCursorScreenPos({14.f, cy - 16.f});
     app_menu_button(state);
     ImGui::SetCursorScreenPos({52.f, cy - 16.f});
-    if (icon_button("##home", ico::house, "Back to projects", {.size = 32.f})) project_go_home(state);
+    if (icon_button("##home", ico::house, "Back to projects", {.size = 32.f})) {
+        shell_show(Workspace::Edit);
+        if (state.in_studio) project_go_home(state);
+    }
     float x = 90.f;
+    if (makeup) { workspace_makeup_title(x, wx - 16.f, y); return; }
     x += project_title(state, x, y, std::max(80.f, wx - x - 120.f)) + 6.f;
     save_status(state, x, y);
 }
@@ -202,6 +211,10 @@ void shell_topbar_home(AppState& state) {
     draw_text(dl, Text::Strong, {46.f, 0.f}, {260.f, metric::topbar}, color::text, "Pop Maker Studio");
     ImGui::SetCursorScreenPos({W - 24.f - 32.f, cy - 16.f});
     if (icon_button("##settings", ico::gear_six, "Settings", {.size = 32.f})) state.show_settings_modal = true;
+    // Looks need no project: the studio opens straight from here.
+    const float mw = 138.f;
+    ImGui::SetCursorScreenPos({W - 24.f - 32.f - 8.f - mw, cy - metric::row * 0.5f});
+    if (button("Makeup studio", {.icon = ico::eye_closed, .width = mw, .tip = "Design makeup looks on your own face", .shortcut = "Ctrl+2"})) shell_show(Workspace::Makeup);
 }
 
 // ── Rail and library ─────────────────────────────────────────────────────────

@@ -16,7 +16,7 @@ static struct {
 } s_drop;
 
 static void dropper_arm(ImGuiID owner) { s_drop.owner = owner; s_drop.armed = true; s_drop.has = false; }
-static bool dropper_take(ImGuiID owner, float rgb[3]) {
+bool dropper_take(ImGuiID owner, float rgb[3]) {
     if (!s_drop.has || s_drop.owner != owner) return false;
     std::memcpy(rgb, s_drop.rgb, sizeof s_drop.rgb);
     s_drop.has = false;
@@ -177,12 +177,11 @@ static ColorEvent picker_body(ImGuiID owner, float* rgb, bool alpha, float w) {
     return ev;
 }
 
-ColorEvent color_picker(const char* id, float* rgb, bool alpha, float width) {
+ColorEvent color_picker(const char* id, float* rgb, bool alpha, float width, ImGuiID owner) {
     ImGui::PushID(id);
-    ColorEvent e = picker_body(ImGui::GetID("picker"), rgb, alpha, width);
+    if (!owner) owner = ImGui::GetID("picker");
+    ColorEvent e = picker_body(owner, rgb, alpha, width);
     ImGui::PopID();
-    ImGuiID owner = 0;
-    ImGui::PushID(id); owner = ImGui::GetID("picker"); ImGui::PopID();
     if (dropper_take(owner, rgb)) { remember(rgb); e.changed = e.committed = true; }
     return e;
 }

@@ -9,6 +9,7 @@
 #include "shell.h"
 #include "studio_shared.h"
 #include "canvas.h"
+#include "workspace_makeup.h"
 #include "../history.h"
 #include "../render.h"
 #include <imgui_internal.h>
@@ -25,8 +26,9 @@ static bool has_clip(const AppState& s) {
 }
 static bool can_edit_clip(const AppState& s) { return has_clip(s) && !s.tracks[(size_t)s.selected_track].locked; }
 static bool has_tracks(const AppState& s) { return !s.tracks.empty(); }
-static bool can_undo(const AppState&) { return history_can_undo(); }
-static bool can_redo(const AppState&) { return history_can_redo(); }
+static bool in_makeup() { return shell_workspace() == Workspace::Makeup; }
+static bool can_undo(const AppState&) { return in_makeup() ? makeup_can_undo() : history_can_undo(); }
+static bool can_redo(const AppState&) { return in_makeup() ? makeup_can_redo() : history_can_redo(); }
 
 // ── Actions with a body ──────────────────────────────────────────────────────
 
@@ -82,8 +84,8 @@ static const Command kCommands[] = {
     {"project.settings", "Project format", ico::frame_corners, RUN { s.selected_track = s.selected_clip = -1; s.clip_selection.clear(); s_panel_view = PanelView::Project; prefs().inspector_open = true; }, {}, "frame rate fps aspect ratio size vertical horizontal square"},
     {"project.home", "Back to projects", ico::house, RUN { project_go_home(s); }, {}, "home recent close"},
     // Edit
-    {"edit.undo", "Undo", ico::arrow_u_up_left, RUN { history_undo(s); }, {Ctrl | ImGuiKey_Z}, "", can_undo},
-    {"edit.redo", "Redo", ico::arrow_u_up_right, RUN { history_redo(s); }, {Ctrl | Shift | ImGuiKey_Z, Ctrl | ImGuiKey_Y}, "", can_redo},
+    {"edit.undo", "Undo", ico::arrow_u_up_left, RUN { if (in_makeup()) makeup_undo(); else history_undo(s); }, {Ctrl | ImGuiKey_Z}, "", can_undo},
+    {"edit.redo", "Redo", ico::arrow_u_up_right, RUN { if (in_makeup()) makeup_redo(); else history_redo(s); }, {Ctrl | Shift | ImGuiKey_Z, Ctrl | ImGuiKey_Y}, "", can_redo},
     {"edit.history", "History", ico::clock_counter_clockwise, RUN { s_panel_view = PanelView::History; prefs().inspector_open = true; }, {Ctrl | Shift | ImGuiKey_H}, "undo steps versions"},
     {"edit.settings", "Settings…", ico::gear_six, RUN { s.show_settings_modal = true; }, {Ctrl | ImGuiKey_Comma}, "preferences api key agent pexels cache"},
     // Clip and track
@@ -126,6 +128,21 @@ static const Command kCommands[] = {
     {"add.record_video", "Record camera", ico::video_camera, RUN { add_video_record_brick(s); shell_inspect(PanelView::Clip); }, {}, "webcam video"},
     {"add.photo", "Take a photo", ico::camera, RUN { add_photo_capture_brick(s); shell_inspect(PanelView::Clip); }, {}, "webcam still capture image"},
     {"add.bus", "Add audio bus", ico::tree_structure, RUN { add_bus_brick(s); shell_inspect(PanelView::Clip); }, {}, "submix group mix"},
+    // Makeup studio
+    {"makeup.save", "Save look", ico::floppy_disk, RUN { (void)s; makeup_save(false); }, {Ctrl | ImGuiKey_S}, "keep makeup"},
+    {"makeup.save_as", "Save look as…", ico::floppy_disk_back, RUN { (void)s; makeup_save(true); }, {Ctrl | Shift | ImGuiKey_S}, "copy new name"},
+    {"makeup.new", "New look", ico::plus, RUN { (void)s; makeup_new(); }, {Ctrl | ImGuiKey_N}, "blank bare face create"},
+    {"makeup.duplicate", "Duplicate look", ico::copy, RUN { (void)s; makeup_duplicate(); }, {Ctrl | ImGuiKey_D}, "copy clone"},
+    {"makeup.play", "Play or hold the picture", ico::play, RUN { (void)s; makeup_play(); }, {ImGuiKey_Space, ImGuiKey_K}, "pause freeze"},
+    {"makeup.back", "Previous picture", ico::caret_left, RUN { (void)s; makeup_step(-1); }, {ImGuiKey_Comma, ImGuiKey_LeftArrow}, "step frame"},
+    {"makeup.forward", "Next picture", ico::caret_right, RUN { (void)s; makeup_step(1); }, {ImGuiKey_Period, ImGuiKey_RightArrow}, "step frame"},
+    {"makeup.compare", "Compare with the bare face", ico::square_split_horizontal, RUN { (void)s; makeup_compare(); }, {ImGuiKey_C}, "before after split"},
+    {"makeup.all", "Whole picture", ico::corners_out, RUN { (void)s; makeup_zoom(""); }, {ImGuiKey_1, Ctrl | ImGuiKey_0}, "zoom fit"},
+    {"makeup.face", "Zoom to the face", ico::user_focus, RUN { (void)s; makeup_zoom("face"); }, {ImGuiKey_2}, "closer"},
+    {"makeup.eyes", "Zoom to the eyes", ico::eye, RUN { (void)s; makeup_zoom("eyes"); }, {ImGuiKey_3}, "closer lashes liner"},
+    {"makeup.lips", "Zoom to the lips", ico::magnifying_glass_plus, RUN { (void)s; makeup_zoom("lips"); }, {ImGuiKey_4}, "closer mouth"},
+    {"makeup.cheeks", "Zoom to the cheeks", ico::magnifying_glass_plus, RUN { (void)s; makeup_zoom("cheeks"); }, {ImGuiKey_5}, "closer blush"},
+    {"makeup.phone", "Link iPhone…", ico::qr_code, RUN { (void)s; makeup_phone(); }, {}, "pair connect live camera"},
     // Help
     {"help.start", "Getting started", ico::lifebuoy, RUN { s.show_tutorial = true; s.tutorial_step = 0; }, {}, "tutorial guide learn help"},
 };
@@ -139,7 +156,17 @@ const Command* command(const char* id) {
     IM_ASSERT(!"unknown command");
     return nullptr;
 }
-bool command_enabled(const AppState& s, const Command& c) { return !c.enabled || c.enabled(s); }
+// The editor's and the studio's actions share keys, so each belongs to its
+// workspace; everything else works in both.
+static bool here(const Command& c) {
+    if (!std::strncmp(c.id, "makeup.", 7)) return in_makeup();
+    if (!in_makeup()) return true;
+    for (const char* group : {"clip.", "track.", "play.", "marker.", "add.", "view.zoom", "view.safe", "view.meter", "view.snap",
+                              "view.lib", "view.insp", "view.time", "view.agent", "view.term", "project.export", "project.import", "project.settings", "edit.history"})
+        if (!std::strncmp(c.id, group, std::strlen(group))) return false;
+    return true;
+}
+bool command_enabled(const AppState& s, const Command& c) { return here(c) && (!c.enabled || c.enabled(s)); }
 
 const char* command_keys(const Command& c) {
     if (!c.keys[0]) return nullptr;
@@ -187,7 +214,7 @@ void commands_shortcuts(AppState& state) {
     // Arrows move the playhead even while a slider holds the focus. A plain
     // step is at least one frame and about 5 px at the current zoom.
     bool right = ImGui::IsKeyPressed(ImGuiKey_RightArrow, true), left = ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true);
-    if (right || left) {
+    if ((right || left) && !in_makeup()) {
         float d = io.KeyShift ? 5.f : std::max(1.f / std::max(tl_fps(state), 1.f), state.tl_zoom > 0.001f ? 5.f / state.tl_zoom : 0.f);
         seek_to(state, std::clamp(state.playhead + (right ? d : -d), 0.f, std::max(state.duration, 0.f)));
         if (ImGui::GetActiveID()) ImGui::ClearActiveID();
@@ -195,13 +222,17 @@ void commands_shortcuts(AppState& state) {
     }
     if (ImGui::IsAnyItemActive()) return;
 
-    if (ImGui::IsKeyPressed(ImGuiKey_L, false) && !io.KeyCtrl && !state.playing) { toggle_play(state); return; }
-    for (const Command& c : kCommands)
-        for (ImGuiKeyChord k : c.keys)
-            if (k && ImGui::IsKeyChordPressed(k)) {
-                if (command_enabled(state, c)) c.run(state);
-                return;
-            }
+    if (ImGui::IsKeyPressed(ImGuiKey_L, false) && !io.KeyCtrl && !state.playing && !in_makeup()) { toggle_play(state); return; }
+    // The studio's own meaning of a key comes first while it shows.
+    for (const bool own : {true, false})
+        for (const Command& c : kCommands) {
+            if (own != !std::strncmp(c.id, "makeup.", 7) || !here(c)) continue;
+            for (ImGuiKeyChord k : c.keys)
+                if (k && ImGui::IsKeyChordPressed(k)) {
+                    if (command_enabled(state, c)) c.run(state);
+                    return;
+                }
+        }
 }
 
 // ── Menu ─────────────────────────────────────────────────────────────────────

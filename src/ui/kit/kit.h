@@ -184,8 +184,11 @@ struct ColorEvent { bool changed = false; bool committed = false; };
 ColorEvent color_field(const char* label, float* rgb, bool alpha = false);
 // Swatch only, for rows of several colours and as ImGui::ColorEdit drop-in.
 bool color_swatch(const char* id, float* rgb, bool alpha = false, float size = metric::row_small);
-// The picker body, for custom popovers.
-ColorEvent color_picker(const char* id, float* rgb, bool alpha = false, float width = 216.f);
+// The picker body, for custom popovers. The popover closes while a colour is
+// picked from the preview: pass an `owner` id and call dropper_take(owner)
+// outside the popover every frame to receive it.
+ColorEvent color_picker(const char* id, float* rgb, bool alpha = false, float width = 216.f, ImGuiID owner = 0);
+bool dropper_take(ImGuiID owner, float rgb[3]);
 
 // Eyedropper. Arm it from the picker or dropper_button(); the canvas feeds the
 // sampled pixel back.

@@ -224,6 +224,18 @@ set(PMS_APP_SOURCES
     src/ui/transport.cpp
     src/ui/tutorial.cpp
     src/ui/workspace_makeup.cpp
+    src/ui/makeup/controls.cpp
+    src/ui/makeup/document.cpp
+    src/ui/makeup/history.cpp
+    src/ui/makeup/icons.cpp
+    src/ui/makeup/levers.cpp
+    src/ui/makeup/looks.cpp
+    src/ui/makeup/render.cpp
+    src/ui/makeup/session.cpp
+    src/ui/makeup/sheets.cpp
+    src/ui/makeup/stage.cpp
+    src/ui/makeup/transport.cpp
+    src/ui/makeup/view.cpp
     src/ui/studio_shared.cpp
     src/ui/canvas.cpp
     src/ui/timeline.cpp

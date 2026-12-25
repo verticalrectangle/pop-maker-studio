@@ -165,7 +165,8 @@ camera frame, never the made-up one, and keeps at most two unacknowledged
 frames in flight: it drops frames instead of building latency.
 
 When a connection starts the desktop sends its library and its look, and that
-look wins: the phone sends its own only once the wearer changes it.
+look wins: the phone sends its own only once the wearer changes it, or right
+after when a look was edited there while the two were apart.
 
 Look sync: while dragging, senders coalesce to 30 Hz and send the final value.
 Last writer wins; a receiver never echoes a look it received. Saved user looks

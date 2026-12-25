@@ -9,6 +9,8 @@ std::string filepicker_open(const char* title,
                              const char* filter_name,
                              const char* filter_patterns);
 
+std::string filepicker_folder(const char* title);
+
 // Save-as file picker. Returns the chosen path (with extension appended if needed)
 // or empty string if cancelled. default_path (optional) seeds the dialog's
 // starting directory + suggested filename (e.g. "<dir>/Untitled.pms").
