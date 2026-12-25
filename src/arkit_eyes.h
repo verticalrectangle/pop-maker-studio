@@ -27,7 +27,8 @@ struct ArkitPixels {               // CPU view of the face's frame, 8-bit sRGB
     const uint8_t* data = nullptr;
     int w = 0, h = 0;              // must equal the face's viewport (f->w, f->h)
     int stride = 0;                // bytes per row
-    int bpp = 4;                   // 4 = BGRA, 3 = RGB
+    int bpp = 4;                   // 4 = BGRA (RGBA with `rgba`), 3 = RGB
+    bool rgba = false;
 };
 
 // Measure the lids on `px` (the frame `f` was tracked on), move f->verts' eye

@@ -166,7 +166,8 @@ struct Model {
 // Crop point q (crop px) ↔ frame c + R(roll)·(q/256·size − size/2).
 void sample_crop(const ArkitPixels& px, float cx, float cy, float size, float roll, float* out) {
     const float cr = std::cos(roll), sr = std::sin(roll), k = size / (float)kCrop;
-    const int ri = px.bpp == 4 ? 2 : 0, bi = px.bpp == 4 ? 0 : 2;   // BGRA or RGB
+    const bool bgr = px.bpp == 4 && !px.rgba;
+    const int ri = bgr ? 2 : 0, bi = bgr ? 0 : 2;
     for (int y = 0; y < kCrop; ++y) {
         const float ly = ((float)y + 0.5f) * k - 0.5f * size;
         for (int x = 0; x < kCrop; ++x) {
