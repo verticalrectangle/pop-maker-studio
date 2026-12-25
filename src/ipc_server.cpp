@@ -11,6 +11,7 @@
 #include "face_filters.h"
 #include "arkit_face.h"     // g_face_overlay (face_overlay command)
 #include "agent_harness.h"
+#include "makeup/makeup.h"
 #include "render.h"
 #include "bg_presets.h"
 #include "bg_remove.h"
@@ -1130,8 +1131,10 @@ static json project_summary_json(const std::string& path, std::string& err) {
     if (!project_load(tmp, path)) { err = "project_load failed for " + path; return {}; }
     float dur = tmp.duration;
     int clip_count = 0, fx_count = 0;
+    const Clip* cover = nullptr;   // earliest video clip, for a list thumbnail
     for (const auto& t : tmp.tracks) {
         for (const auto& c : t.clips) {
+            if (c.clip_type == ClipType::Video && (!cover || c.start < cover->start)) cover = &c;
             if (c.end > dur) dur = c.end;
             if (c.clip_type == ClipType::Effect  || c.clip_type == ClipType::MultiFX ||
                 c.clip_type == ClipType::AudioMultiFX || c.clip_type == ClipType::BodyFX)
@@ -1149,6 +1152,7 @@ static json project_summary_json(const std::string& path, std::string& err) {
     r["clip_count"]    = clip_count;
     r["fx_count"]      = fx_count;
     r["modified_unix"] = (int64_t)st.st_mtime;
+    if (cover) r["cover"] = {{"path", cover->text}, {"time", cover->in_point}};
     return r;
 }
 
@@ -1423,6 +1427,9 @@ static json dispatch(AppState& state, const std::string& method, const json& par
         bool verbose = params.value("verbose", false);
         json r = verbose ? state_to_json(state) : state_to_json_slim(state);
         r["timeline"] = build_timeline_ascii(state);
+        r["can_undo"]    = history_can_undo();
+        r["can_redo"]    = history_can_redo();
+        r["history_pos"] = history_pos();
         return r;
     }
     // ── th/perf: preview-stage timers + scrub/playback bench ───────────────────
@@ -3030,6 +3037,53 @@ static json dispatch(AppState& state, const std::string& method, const json& par
         return json{{"ok", true}, {"on", g_face_overlay}};
     }
 
+    // ── Makeup looks (docs/MAKEUP.md) ─────────────────────────────────────────
+    if (method == "makeup_schema") return makeup::schema_json();
+    if (method == "makeup_list") {
+        json looks = json::array();
+        for (const makeup::LookInfo& l : makeup::list())
+            looks.push_back({{"id", l.id}, {"name", l.name}, {"builtin", l.builtin}, {"dirty", l.dirty},
+                             {"tags", l.tags}, {"swatches", l.swatches}});
+        return json{{"looks", std::move(looks)}};
+    }
+    if (method == "makeup_get") {
+        const std::string id = params.value("id", "");
+        json look;
+        if (!makeup::get(id, look)) { err = "no look with id " + id; return {}; }
+        return json{{"id", id}, {"look", std::move(look)}, {"revision", makeup::revision(id)}};
+    }
+    if (method == "makeup_patch" || method == "makeup_put") {
+        const bool whole = method == "makeup_put";
+        const std::string id = params.value("id", "");
+        const char* key = whole ? "look" : "patch";
+        if (!params.contains(key)) { err = std::string(key) + " is required"; return {}; }
+        if (!(whole ? makeup::put(id, params[key], &err) : makeup::patch(id, params[key], &err))) return {};
+        return json{{"revision", makeup::revision(id)}};
+    }
+    if (method == "makeup_revert") {
+        const std::string id = params.value("id", "");
+        if (!makeup::revert(id)) { err = "no look with id " + id; return {}; }
+        return json{{"revision", makeup::revision(id)}};
+    }
+    if (method == "makeup_save") {
+        const std::string id = makeup::save(params.value("id", ""), params.value("name", ""), &err);
+        if (id.empty()) return {};
+        return json{{"id", id}};
+    }
+    if (method == "makeup_rename") {
+        const std::string id = params.value("id", "");
+        if (!makeup::rename(id, params.value("name", ""))) {
+            err = "cannot rename " + id + ": only your own looks, to a name of 1 to 80 characters";
+            return {};
+        }
+        return json::object();
+    }
+    if (method == "makeup_delete") {
+        const std::string id = params.value("id", "");
+        if (!makeup::remove(id)) { err = "cannot delete " + id + ": only your own looks can be deleted"; return {}; }
+        return json::object();
+    }
+
     if (method == "face_debug") {           // tracker status for the record UI / tests
         extern std::atomic<int> g_dbg_cycle_us, g_dbg_lmk_us, g_dbg_read_age_us;
         FaceObs faces[4];
@@ -3679,9 +3733,11 @@ static json dispatch(AppState& state, const std::string& method, const json& par
             proxy_start(text);
             state.proxy_scan_needed = true;
         }
+#ifndef PMS_HEADLESS   // no media decoder there: it could only fail, in front of the user
         if (cl.clip_type == ClipType::Video && !is_image_clip && !state.audio_path.empty() &&
             state.words_json_path.empty() && !transcribe_running())
             kick_pipeline(state, state.audio_path, PipelineMode::TranscribeOnly);
+#endif
         if (cl.clip_type == ClipType::BodyFX) {
             for (int vi = 0; vi < new_ci; ++vi) {
                 Clip& vc = state.tracks[ti].clips[vi];
