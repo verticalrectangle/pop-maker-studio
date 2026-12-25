@@ -577,6 +577,7 @@ static ma_device           g_device;               // output thread only
 static std::atomic<bool>   g_out_running{false};
 static std::atomic<float>  g_out_latency{0.f};
 static std::atomic<double> g_out_asked{0.0};       // when playback last asked for sound
+static std::atomic<bool>   g_out_stalled{false};   // claims to run but takes no samples
 
 static void device_notification(const ma_device_notification* n) {
     if (n->type == ma_device_notification_type_started) g_out_running.store(true);
@@ -591,9 +592,19 @@ static bool open_device() {
     cfg.dataCallback         = data_callback;
     cfg.notificationCallback = device_notification;
     if (ma_device_init(nullptr, &cfg, &g_device) != MA_SUCCESS) return false;
+    fprintf(stderr, "[audio] output: %s, %s\n", ma_get_backend_name(g_device.pContext->backend), g_device.playback.name);
     const ma_uint32 rate = g_device.playback.internalSampleRate;
     g_out_latency.store(rate ? (float)g_device.playback.internalPeriodSizeInFrames / (float)rate : 0.f);
     return true;
+}
+
+// Opened while the sound server was away, the device is a bare or a pretend
+// one: worth another look now that the server is back.
+static bool better_output() {
+    const ma_backend now = g_device.pContext->backend;
+    if (now == ma_backend_null) return true;
+    const char* dir = getenv("XDG_RUNTIME_DIR");
+    return now == ma_backend_alsa && dir && access((std::string(dir) + "/pulse/native").c_str(), F_OK) == 0;
 }
 
 static void output_main() {
@@ -615,11 +626,11 @@ static void output_main() {
             seen  = g_out.asks;
             run   = g_out.run;
         }
-        // Playing again after the device went away, or while there is none and
-        // miniaudio only pretends: look for a real one.
+        // Playing again after the device went away: look for one that works.
         if (asked && open && run &&
-            ((running && !ma_device_is_started(&g_device)) || g_device.pContext->backend == ma_backend_null))
+            ((running && !ma_device_is_started(&g_device)) || g_out_stalled.load() || (!running && better_output())))
             close_device();
+        if (asked) g_out_stalled.store(false);
         if (asked && !open) open = open_device();
         if (!open || run == running) continue;
         if (run) {
@@ -676,8 +687,21 @@ void audio_shutdown() {
 }
 
 AudioClock audio_clock() {
-    if (g_cap_init || g_out_running.load()) return AudioClock::Running;
-    return mono_now() - g_out_asked.load() < 0.5 ? AudioClock::Starting : AudioClock::None;
+    const double now = mono_now();
+    if (now - g_out_asked.load() < 0.5)
+        return g_cap_init || g_out_running.load() ? AudioClock::Running : AudioClock::Starting;
+    // A sound server that dies can leave the device "running" without ever
+    // asking for samples again.
+    static size_t s_pos = 0;
+    static double s_moved = 0.0, s_seen = 0.0;
+    const size_t pos = g_read_pos.load(std::memory_order_relaxed);
+    if (pos != s_pos) g_out_stalled.store(false);
+    if (pos != s_pos || now - s_seen > 0.25) s_moved = now;   // moving, or nobody was looking
+    s_pos  = pos;
+    s_seen = now;
+    if (now - s_moved > 0.5) g_out_stalled.store(true);
+    if (g_out_stalled.load()) return AudioClock::None;
+    return g_cap_init || g_out_running.load() ? AudioClock::Running : AudioClock::None;
 }
 
 void audio_play() {
