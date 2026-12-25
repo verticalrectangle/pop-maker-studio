@@ -26,13 +26,15 @@ enum class BodyFXType : int {
 };
 
 struct BodyFXParamDef {
-    const char* label;
+    const char* label;         // id, like BodyFXInfo::name
     float min_val, max_val, default_val;
+    const char* title;         // shown in the interface
 };
 
 struct BodyFXInfo {
     BodyFXType      type;
-    const char*     name;
+    const char*     name;      // id for agents and the phone app: never rename
+    const char*     title;     // shown in the interface
     const char*     tagline;
     const char*     category;
     unsigned        accent;   // ImU32

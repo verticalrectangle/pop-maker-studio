@@ -257,7 +257,8 @@ void render_text_block(TextRenderCtx ctx, const std::vector<std::string>& lines)
     float       alpha     = ctx.anim_alpha;
     float       anim_dx   = ctx.anim_dx;
     const Clip* clip      = ctx.clip;
-    const TextStyle& ts   = clip->ts;
+    TextStyle ts          = clip->ts;
+    for (float* v : {&ts.shadow_ox, &ts.shadow_oy, &ts.stroke_w, &ts.glow_r, &ts.bg_pad_x, &ts.bg_pad_y, &ts.bg_corner}) *v *= ctx.px;
 
     // Japanese text (or any CJK string) has no glyphs in the Latin display
     // faces — swap in the CJK-capable face so it renders instead of blank.
@@ -367,8 +368,7 @@ void render_text_block(TextRenderCtx ctx, const std::vector<std::string>& lines)
         else                        bx_anchor = ctx.block_cx - block_max_w * 0.5f;
         float bx0 = bx_anchor - pad_x + anim_dx;
         float bx1 = bx_anchor + block_max_w + pad_x + anim_dx;
-        ImU32 bgcol = IM_COL32((int)(ts.bg_col[0]*255), (int)(ts.bg_col[1]*255),
-                                (int)(ts.bg_col[2]*255), (int)(ts.bg_col[3]*255));
+        ImU32 bgcol = col_f4_alpha(ts.bg_col, alpha);
         dl->AddRectFilled({bx0, ctx.ty - pad_y},
                           {bx1, ctx.ty + block_h + pad_y},
                           bgcol, ts.bg_corner);

@@ -32,6 +32,9 @@ void ipc_debug_input_tick();
 // is a thin wrapper over the same dispatch.
 std::string engine_command(AppState& state, const std::string& json_request);
 
+// "add_effect_brick" -> "Add effect clip": a method in words for people.
+std::string action_words(const std::string& method);
+
 // Live scene-analysis (describe_video) progress for the canvas banner. Returns
 // true while a run is active; fills the counts (any pointer may be null).
 bool scene_analysis_progress(int* vid_idx, int* vid_total, int* frame_idx, int* frame_total);

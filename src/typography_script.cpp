@@ -141,7 +141,7 @@ bool lay_typography_script(AppState& state, const std::string& preset,
         err = "unknown typography preset '" + preset + "'";
         return false;
     }
-    if (state.words_cache.empty()) { err = "no transcript words — transcribe or set_transcript first"; return false; }
+    if (state.words_cache.empty()) { err = "The lyrics of the song are not known yet (find them, or call set_transcript)."; return false; }
     if (state.audio_path.empty()) { err = "no audio source on project"; return false; }
 
     // Words are source seconds; map to timeline seconds through the timeline
@@ -216,7 +216,7 @@ bool lay_typography_script(AppState& state, const std::string& preset,
     lay_typo_fx_clips(state, fx, typo_ti, t1);
     script_clip_invalidate(script_clip_key(typo_ti, ci));
     app_focus_typography_panel();
-    history_push(state, std::string("Typography — ") + preset);
+    history_push(state, std::string("Lyric style: ") + preset);
     return true;
 }
 

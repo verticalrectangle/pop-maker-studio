@@ -1,3 +1,4 @@
+#include <cstdio>
 #include "vc_job.h"
 #include "platform.h"
 #include "vc_onnx.h"
@@ -57,13 +58,11 @@ static void run_job(std::shared_ptr<VcJobData> data,
 
     // ── Model availability checks (fail fast, before the slow export) ────────
     if (!hubert_onnx_exists()) {
-        set_err("HuBERT model not found. Download hubert.onnx to:\n"
-                + hubert_onnx_path());
+        set_err("Changing the voice needs extra files that are not installed. See Settings.");
         return;
     }
     if (!rmvpe_onnx_exists()) {
-        set_err("RMVPE pitch model not found. Download rmvpe.onnx to:\n"
-                + rmvpe_onnx_path());
+        set_err("Changing the voice needs extra files that are not installed. See Settings.");
         return;
     }
 
@@ -84,10 +83,10 @@ static void run_job(std::shared_ptr<VcJobData> data,
     if (need_export) {
         set_prog(0.05f, "exporting model");
         PthModel pth = pth_open(model_path);
-        if (!pth.err.empty()) { set_err("Failed to read model: " + pth.err); return; }
+        if (!pth.err.empty()) { fprintf(stderr, "[voice] %s\n", pth.err.c_str()); set_err("This voice file could not be read. Choose another one."); return; }
         std::string conv_err = pth_to_onnx(pth, voice_onnx);
         pth_close(pth);
-        if (!conv_err.empty()) { set_err("Model export failed: " + conv_err); return; }
+        if (!conv_err.empty()) { fprintf(stderr, "[voice] %s\n", conv_err.c_str()); set_err("This voice file could not be used. Choose another one."); return; }
         set_prog(0.20f, "model exported");
     }
 
@@ -98,7 +97,7 @@ static void run_job(std::shared_ptr<VcJobData> data,
                           " -i \"" + source_path + "\""
                           " -vn -ar 44100 -ac 1 \"" + wav_in + "\" 2>/dev/null";
     if (pms_system(dec_cmd.c_str()) != 0 || !fs::exists(wav_in)) {  // NOLINT
-        set_err("Failed to decode source audio");
+        set_err("The sound of this clip could not be read.");
         return;
     }
 
@@ -109,7 +108,7 @@ static void run_job(std::shared_ptr<VcJobData> data,
             set_prog(0.62f + p * 0.38f, "converting:" + msg);
         });
     fs::remove(wav_in);
-    if (!err.empty()) { set_err(err); return; }
+    if (!err.empty()) { fprintf(stderr, "[voice] %s\n", err.c_str()); set_err("The voice could not be changed. Close some programs and try again."); return; }
 
     data->progress.store(1.f);
     {

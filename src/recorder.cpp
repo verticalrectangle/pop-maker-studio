@@ -125,7 +125,7 @@ static Clip* target_brick(AppState& state) {
     return nullptr;
 }
 
-static std::string takes_dir() {
+std::string recorder_takes_dir() {
     std::string dir = g_managed_dir + "/takes";
     std::error_code ec;
     fs::create_directories(dir, ec);
@@ -137,7 +137,7 @@ static std::string next_take_path() {
     long ms = std::chrono::duration_cast<std::chrono::milliseconds>(now).count();
     char buf[160];
     snprintf(buf, sizeof(buf), "%s/take_%ld_%02d.wav",
-             takes_dir().c_str(), ms, s_take_count + 1);
+             recorder_takes_dir().c_str(), ms, s_take_count + 1);
     return buf;
 }
 
@@ -283,7 +283,7 @@ void recorder_stop(AppState& state, bool keep_partial) {
     }
 
     if (s_take_count > 0)
-        history_push(state, "Record " + std::to_string(s_take_count) + " take(s)");
+        history_push(state, s_take_count == 1 ? "Record a take" : "Record " + std::to_string(s_take_count) + " takes");
 
     state.playing = false;
     audio_pause();

@@ -760,16 +760,16 @@
         case FXType::HoneyGlow:
             cfx.honey_glow_on = true;
             cfx.honey_glow_amount = 1.0f;
-            cfx.honey_glow_glow = 0.6f;
-            cfx.honey_glow_warmth = 0.5f;
+            cfx.honey_glow_glow = 0.3f;
+            cfx.honey_glow_warmth = 0.3f;
             cfx.honey_glow_lift = 0.3f;
             break;
         case FXType::SoftGlam:
             cfx.soft_glam_on = true;
             cfx.soft_glam_amount = 1.0f;
-            cfx.soft_glam_glam = 0.6f;
-            cfx.soft_glam_split = 0.5f;
-            cfx.soft_glam_sparkle = 0.3f;
+            cfx.soft_glam_glam = 0.8f;
+            cfx.soft_glam_split = 0.8f;
+            cfx.soft_glam_sparkle = 0.5f;
             break;
         case FXType::AcidTrip:
             cfx.acid_trip_on = true;

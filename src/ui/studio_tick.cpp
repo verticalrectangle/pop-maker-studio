@@ -171,7 +171,7 @@ void studio_tick(AppState& state) {
                 }
                 s_drop_flash_track = target;
                 s_drop_flash_t     = 0.6f;
-                history_push(state, "Import SRT \"" + fp.filename().string() + "\"");
+                history_push(state, "Import subtitles " + fp.filename().string());
             }
         } else if (is_image_path(dp)) {
             // Dropped image: 5-second clip at playhead on an empty track
@@ -265,8 +265,7 @@ void studio_tick(AppState& state) {
                 state.video_loaded = true;
                 s_drop_flash_track = target;
                 s_drop_flash_t     = 0.6f;
-                history_push(state, "Sequence " + std::to_string(placed) +
-                                    " clips on " + state.tracks[target].name);
+                history_push(state, "Add " + std::to_string(placed) + " clips to " + state.tracks[target].name);
             }
         }
         // A dropped directory dumps its media into the Bin — surface it by
@@ -490,7 +489,7 @@ void studio_tick(AppState& state) {
 
         std::string stem = state.audio_path.empty() ? "audio"
             : fs::path(state.audio_path).stem().string();
-        history_push(state, "Pipeline complete — " + stem);
+        history_push(state, state.last_pipeline_mode == PipelineMode::SeparateOnly ? "Separate the vocals of " + stem : "Find the words of " + stem);
         run_beat_detect(state);
         run_envelope_extract(state);
 

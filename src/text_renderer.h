@@ -22,6 +22,7 @@ struct TextRenderCtx {
     float       canvas_x0 = 0.f; // canvas left edge, same px space as block_cx
     float       canvas_h = 0.f;  // canvas height px (0 = no vertical safe-zone clamp)
     float       canvas_y0 = 0.f; // canvas top edge, same px space as ty
+    float       px = 1.f;        // size of one export pixel here: TextStyle lengths are in export pixels
     // Non-null when clip->karaoke is active
     const std::vector<const WordEntry*>* clip_words;
 };

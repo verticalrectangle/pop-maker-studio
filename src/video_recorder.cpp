@@ -411,11 +411,11 @@ static bool capture_start() {
     // dead IPC). With the pid in hand we can kill the process group and wait
     // with a bound.
     int fds[2];
-    if (pipe(fds) != 0) { s_error = "pipe() failed"; return false; }
+    if (pipe(fds) != 0) { s_error = "The camera recording could not be started. Close some programs and try again."; return false; }
     pid_t pid = fork();
     if (pid < 0) {
         close(fds[0]); close(fds[1]);
-        s_error = "fork() failed";
+        s_error = "The camera recording could not be started. Close some programs and try again.";
         return false;
     }
     if (pid == 0) {
@@ -431,7 +431,7 @@ static bool capture_start() {
         close(fds[0]);
         kill(-pid, SIGKILL);
         waitpid(pid, nullptr, 0);
-        s_error = "fdopen() failed";
+        s_error = "The camera recording could not be started. Close some programs and try again.";
         return false;
     }
     s_cap_pid = pid;
@@ -553,7 +553,7 @@ bool vrecorder_capture_photo(AppState& state, int ti, int ci) {
     // click captures once a frame has arrived (mirrors a camera app: aim, snap).
     if (s_last_jpeg.empty()) {
         vrecorder_monitor_set(true);
-        s_error = "warming camera \xe2\x80\x94 click capture again once the preview is live";
+        s_error = "The camera is still starting. Take the photo once you see the picture.";
         return false;
     }
 
@@ -565,7 +565,7 @@ bool vrecorder_capture_photo(AppState& state, int ti, int ci) {
     std::string path = buf;
 
     FILE* f = fopen(path.c_str(), "wb");
-    if (!f) { s_error = "could not write photo file"; return false; }
+    if (!f) { s_error = "The photo could not be saved. Check that there is free disk space."; return false; }
     fwrite(s_last_jpeg.data(), 1, s_last_jpeg.size(), f);
     fclose(f);
 
@@ -576,7 +576,7 @@ bool vrecorder_capture_photo(AppState& state, int ti, int ci) {
     cl.src_fps      = -1.f;     // mark as a still (never frame-rate conform)
     state.proxy_scan_needed = true;
     s_error.clear();
-    history_push(state, "Capture photo");
+    history_push(state, "Take photo");
     return true;
 }
 
@@ -588,7 +588,7 @@ bool vrecorder_start(AppState& state, int ti, int ci) {
     Clip* cl = target_brick(state);
     if (!cl || cl->end - cl->start < 0.25f) {
         s_ti = s_ci = -1;
-        s_error = "brick too short to loop (needs at least 0.25 s)";
+        s_error = "This clip is too short to record. Make it longer than a quarter of a second.";
         s_state = s_monitor_want && s_cap ? VRecState::Monitor : VRecState::Idle;
         return false;
     }
@@ -687,8 +687,7 @@ void vrecorder_stop(AppState& state, bool keep_partial) {
     s_frames.clear();
 
     if (s_take_count > 0)
-        history_push(state, "Record " + std::to_string(s_take_count) +
-                            " video take(s)");
+        history_push(state, s_take_count == 1 ? "Record a video take" : "Record " + std::to_string(s_take_count) + " video takes");
 
     // Stop the mic twin we started — its recorder_stop finalizes the audio
     // side's partial pass and tears the shared transport down.
@@ -725,7 +724,7 @@ void vrecorder_tick(AppState& state) {
         if (s_cap && feof(s_cap)) {
             capture_stop();
             s_last_jpeg.clear();
-            s_error = "camera stream ended";
+            s_error = "The camera stopped. Check the cable and try again.";
             s_state = VRecState::Idle;
         }
         return;
@@ -748,8 +747,7 @@ void vrecorder_tick(AppState& state) {
         float waited = std::chrono::duration<float>(
                            std::chrono::steady_clock::now() - s_warm_t0).count();
         if (waited > 6.f) {
-            s_error = "camera produced no frames — check the device picker "
-                      "(is the camera app/stream running?)";
+            s_error = "The camera sends no picture. Close other programs that use it, or choose another camera.";
             capture_stop();
             s_last_jpeg.clear();
             s_ti = s_ci = -1;

@@ -1491,7 +1491,7 @@ void render_start_gl(AppState& state) {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &col_tex);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        state.render.stage = "Error: FBO setup failed";
+        state.render.stage = "Error: The graphics card could not hold a picture of this size.";
         return;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1983,7 +1983,7 @@ void render_start_gl(AppState& state) {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &col_tex);
         glDeleteTextures(MAX_VIDEO_TRACKS * 2, vid_texs);
-        state.render.stage = "Error: pipe()";
+        state.render.stage = "Error: The computer could not start the video encoder. Close some programs and try again.";
         return;
     }
     pid_t pid = fork();
@@ -1992,7 +1992,7 @@ void render_start_gl(AppState& state) {
         glDeleteFramebuffers(1, &fbo);
         glDeleteTextures(1, &col_tex);
         glDeleteTextures(MAX_VIDEO_TRACKS * 2, vid_texs);
-        state.render.stage = "Error: fork()";
+        state.render.stage = "Error: The computer could not start the video encoder. Close some programs and try again.";
         return;
     }
     if (pid == 0) {
@@ -2051,7 +2051,7 @@ void render_start_gl(AppState& state) {
     state.render.frame        = 0;
     state.render.total_frames = total_frames;
     state.render.eta_secs     = 0.f;
-    state.render.stage        = "Encoding…";
+    state.render.stage        = "Exporting";
 
     if (!state.out_srt.empty())
         render_export_srt(state, state.out_srt);
@@ -2096,7 +2096,7 @@ static void gl_collect_pbo_frame(int frame_idx) {
                 // notice on next finalize attempt and clean up.
                 if (errno == EPIPE) {
                     rlog("pipe_write: EPIPE — ffmpeg gone, abandoning frame %d\n", frame_idx);
-                    if (g_fail_reason.empty()) g_fail_reason = "Error: the video encoder stopped";
+                    if (g_fail_reason.empty()) g_fail_reason = "Error: The video encoder stopped. Check that there is free disk space, or choose Processor under Encoder.";
                     g_cancel.store(true);
                 }
                 break;
@@ -2145,12 +2145,12 @@ void render_tick_gl(AppState& state) {
         }
         if (!fw.empty()) {
             char buf[64];
-            snprintf(buf, sizeof(buf), "Tracking faces… %d%%",
+            snprintf(buf, sizeof(buf), "Finding faces, %d%%",
                      (int)(worst * 100.f));
             state.render.stage = buf;
             return;
         }
-        state.render.stage = "Encoding…";
+        state.render.stage = "Exporting";
     }
 
     auto tick_t0 = perf_clock::now();
@@ -2187,7 +2187,7 @@ void render_tick_gl(AppState& state) {
         gl_cleanup_export();
         state.render.running  = false;
         state.render.progress = ok ? 1.f : state.render.progress;
-        state.render.stage    = ok ? "Done" : "Error — ffmpeg failed";
+        state.render.stage    = ok ? "Done" : "Error: The video encoder stopped. Check that there is free disk space, or choose Processor under Encoder.";
         if (ok) state.render_done = true;
         // Multi-format chain: advance the queued pass (engine_runtime.cpp
         // owns the queue; this hook runs on the GL thread right here).
@@ -2368,7 +2368,7 @@ void render_tick_gl(AppState& state) {
             std::string fail = draw_script_clips(dl, state, ti, t, g_gl_ex.out_w, g_gl_ex.out_h);
             if (!fail.empty() && g_fail_reason.empty()) {
                 rlog("script failure at t=%.3f: %s\n", (double)t, fail.c_str());
-                g_fail_reason = "Error — " + fail;
+                g_fail_reason = "Error: " + fail;
                 g_cancel.store(true);
             }
         }

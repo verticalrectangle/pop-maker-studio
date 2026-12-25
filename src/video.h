@@ -177,6 +177,7 @@ uintptr_t video_adj_preview_big(uintptr_t src_tex, int w, int h,
                                 float blur, float vignette);
 // The default preview source (built-in portrait) as a GL texture.
 uintptr_t video_default_preview_tex();
+uintptr_t video_face_preview_tex();         // the picture beauty effects are previewed on
 
 // Adjustment preset preview — 80×45 GL texture showing the grade applied to source.
 // Keyed by unique_id; regenerated whenever called (caller caches by id if desired).

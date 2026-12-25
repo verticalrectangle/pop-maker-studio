@@ -3082,18 +3082,18 @@ void video_apply_datamosh(VideoFrame* vf, float intensity, float time_sec) {
 }
 
 // ── FX preview thumbnails ─────────────────────────────────────────────────────
-// Source image: portrait_preview.h — 108×192 portrait RGB, embedded at build time
+// Source image: portrait_preview.h — RGB, 9:16, embedded at build time
 // from assets/imgs/portrait.jpg (center-cropped 9:16, Lanczos-scaled).
-// Animated types (Glitch, VHS) regenerate every frame — 20,736 pixels, negligible.
+// Kept small: the motion clip is held as decoded frames of the same size.
 
 #include "portrait_preview.h"
 #include "fx_motion_webm.h"   // embedded FX-preview motion clip (CC BY 3.0 — see CREDITS)
-#include "fx_face.h"          // embedded AI-woman face for face-centric effect previews
+#include "fx_face.h"          // embedded face for the beauty effect previews
 #include "paths.h"
 #include <fstream>
 
-static const int FXP_W = portrait_preview_w;   // 108
-static const int FXP_H = portrait_preview_h;   // 192
+static const int FXP_W = portrait_preview_w;
+static const int FXP_H = portrait_preview_h;
 static const int FXP_N = 8;  // number of legacy FXType enum values
 
 struct FXPrev { GLuint tex = 0; bool animated = false; int src_ver = -2; };
@@ -3172,8 +3172,8 @@ static uintptr_t ensure_still_gl() {
     return (uintptr_t)s_fxp_still_gl;
 }
 
-// AI-woman face source — for face-centric effects (Skin Smooth, Glow Up) so the
-// smoothing/glow reads on an actual face. (face.jpg — StyleGAN2, see CREDITS.)
+// A frontal face (assets/imgs/face.jpg, see CREDITS), for the effects that do
+// nothing on a building.
 static GLuint s_fxp_face_gl = 0;
 static uintptr_t ensure_face_gl() {
     if (!s_fxp_face_gl) {
@@ -3188,6 +3188,16 @@ static uintptr_t ensure_face_gl() {
         glBindTexture(GL_TEXTURE_2D, 0);
     }
     return (uintptr_t)s_fxp_face_gl;
+}
+
+uintptr_t video_face_preview_tex() { return ensure_face_gl(); }
+
+static bool fx_needs_face(FXType t) {
+    switch (t) {
+        case FXType::SkinSmooth: case FXType::GlowUp: case FXType::RetroBeauty: case FXType::GlassSkin:
+        case FXType::PorcelainSkin: case FXType::BlushDoll: case FXType::HoneyGlow: case FXType::SoftGlam: return true;
+        default: return false;
+    }
 }
 
 // ── FX-preview motion source ──────────────────────────────────────────────────
@@ -3453,10 +3463,8 @@ uintptr_t video_fx_preview_texture(FXType ft, float t, bool live) {
         else if (!s_resting.insert(idx).second) return (uintptr_t)s_gen_fxp_cache[idx];
         ensure_portrait_gl();
 
-        // Per-effect source: face for beauty effects (Skin Smooth, Glow Up),
-        // else the moving clip (default).
         uintptr_t src = live ? (uintptr_t)s_fxp_portrait_gl : ensure_still_gl();
-        if (ft == FXType::SkinSmooth || ft == FXType::GlowUp) src = ensure_face_gl();
+        if (fx_needs_face(ft)) src = ensure_face_gl();
 
         // Render into the shared slot with live t
         uintptr_t shared = fx_preview_gen_effect(ft, src, FXP_W, FXP_H, t);
@@ -3601,11 +3609,9 @@ uintptr_t video_fx_preview_big(FXType ft, float t, uintptr_t src_tex, int w, int
     if (w < 8 || h < 8) return 0;
     big_ensure(w, h);
 
-    // Beauty effects preview on the AI-woman face; Ken Burns gets a faked CPU
-    // zoom+pan (its real transform is render-time, invisible to the shader path).
-    if (ft == FXType::SkinSmooth || ft == FXType::GlowUp) {
-        src_tex = ensure_face_gl();
-    } else if (ft == FXType::KenBurns) {
+    // Ken Burns gets a faked CPU zoom+pan: its real transform happens when the
+    // clip is placed, which the shader path does not see.
+    if (ft == FXType::KenBurns) {
         std::vector<uint8_t> src, out;
         big_source_rgb(ensure_still_gl(), w, h, src);   // portrait.jpg, not the live source
         kenburns_cpu(src.data(), out, w, h, t);

@@ -15,6 +15,8 @@ void draw_text_overlays(ImDrawList* dl, const AppState& state, float t,
                         ImVec2 p, float w, float h, int only_track)
 {
     if (state.tracks.empty()) return;
+    int out_w = 0, out_h = 0;
+    output_format_px(state.format, out_w, out_h);
 
     // If any Lyrics clip is active at time t, suppress Subtitle clips.
     // This prevents the auto-generated subtitle track from double-rendering
@@ -166,6 +168,7 @@ void draw_text_overlays(ImDrawList* dl, const AppState& state, float t,
             anim_alpha = ba.alpha; anim_scale = ba.scale;
         }
 
+        anim_alpha *= active->eval_prop("opacity", t);   // includes the clip's fades
         if (text_fx.any_text) {
             anim_alpha *= text_fx.opacity_mul;
             fsz        *= text_fx.scale_mul;
@@ -210,6 +213,7 @@ void draw_text_overlays(ImDrawList* dl, const AppState& state, float t,
             trc.canvas_x0  = p.x;
             trc.canvas_h   = h;
             trc.canvas_y0  = p.y;
+            trc.px         = h / (float)out_h;
             trc.clip_words = has_karaoke ? &clip_words : nullptr;
             render_text_block(trc, txt_lines);
         }

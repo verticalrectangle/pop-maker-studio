@@ -215,6 +215,8 @@ set(PMS_APP_SOURCES
     src/ui/commands.cpp
     src/ui/fx_catalog.cpp
     src/ui/library.cpp
+    src/ui/library_fx.cpp
+    src/ui/library_media.cpp
     src/ui/palette.cpp
     src/ui/prefs.cpp
     src/ui/project_actions.cpp
@@ -247,7 +249,9 @@ set(PMS_APP_SOURCES
     src/ui/timeline/tracks.cpp
     src/ui/timeline/transitions.cpp
     src/ui/panel_animation.cpp
+    src/ui/panel_audio_fx.cpp
     src/ui/panel_fx.cpp
+    src/ui/text_styles.cpp
     src/ui/panel_media.cpp
     src/ui/export_ui.cpp
     src/ui/panel_terminal.cpp
@@ -583,14 +587,14 @@ add_dependencies(pop-maker-studio embed_fx_motion)
 endif()
 add_dependencies(pms-engine embed_fx_motion)
 
-# Embed the beauty-FX preview backdrop (assets/imgs/beauty_fx.jpg) as a 9:16
-# source for face-centric effects (Skin Smooth, Glow Up)
+# Embed the beauty-FX preview backdrop (assets/imgs/face.jpg) as a 9:16
+# source for the beauty effects
 add_custom_command(
     OUTPUT ${CMAKE_BINARY_DIR}/fx_face.h
     COMMAND ${CMAKE_SOURCE_DIR}/scripts/embed_fx_face.sh
-            ${CMAKE_SOURCE_DIR}/assets/imgs/beauty_fx.jpg
+            ${CMAKE_SOURCE_DIR}/assets/imgs/face.jpg
             ${CMAKE_BINARY_DIR}/fx_face.h
-    DEPENDS ${CMAKE_SOURCE_DIR}/assets/imgs/beauty_fx.jpg
+    DEPENDS ${CMAKE_SOURCE_DIR}/assets/imgs/face.jpg
             ${CMAKE_SOURCE_DIR}/scripts/embed_fx_face.sh
     COMMENT "Embedding beauty-FX preview source"
 )

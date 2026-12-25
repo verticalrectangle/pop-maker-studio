@@ -179,8 +179,7 @@ static bool separate_channels(
 
     if (!err.empty()) {
         status.stage = PipelineStage::Error;
-        status.error = "Stem separation failed: " + err +
-                       "\nPlace the models/ folder next to the binary.";
+        status.error = "The vocals could not be separated. The song may be too long for the free memory.";
         return false;
     }
     return true;
@@ -316,7 +315,7 @@ static void do_transcribe(
     if (mode == PipelineMode::Both || mode == PipelineMode::SeparateOnly) {
         status.stage    = PipelineStage::Extract;
         status.progress = 0.02f;
-        status.message  = "Separating vocals (MDX-Net)…";
+        status.message  = "Separating the vocals";
         if (!separate_channels(audio_path, out_vocals_wav, inst_wav, status, clip_in, clip_dur)) {
             g_running.store(false);
             return;
@@ -333,7 +332,7 @@ static void do_transcribe(
     if (mode == PipelineMode::SeparateOnly) {
         status.stage    = PipelineStage::Done;
         status.progress = 1.0f;
-        status.message  = "Separation complete";
+        status.message  = "Vocals separated";
         g_running.store(false);
         return;
     }
@@ -342,8 +341,7 @@ static void do_transcribe(
     fs::path mp = whisper_model_path();
     if (!fs::exists(mp)) {
         status.stage = PipelineStage::Error;
-        status.error = "Whisper model not found: " + mp.string() +
-                       "\nPlace the models/ folder next to the binary.";
+        status.error = "Finding the lyrics needs extra files that are not installed. See Settings.";
         g_running.store(false);
         return;
     }
@@ -357,7 +355,7 @@ static void do_transcribe(
     // ── Decode audio to 16 kHz ────────────────────────────────────────────────
     status.stage    = PipelineStage::Transcribe;
     status.progress = 0.25f;
-    status.message  = "Loading audio…";
+    status.message  = "Loading the audio";
 
     // Transcribe vocals if we separated, else original.
     // When using the separated vocals.wav, the clip window was already applied
@@ -371,7 +369,7 @@ static void do_transcribe(
     std::vector<float> pcm = decode_16k(tx_src, tx_in, tx_dur);
     if (pcm.empty()) {
         status.stage = PipelineStage::Error;
-        status.error = "Failed to decode audio";
+        status.error = "The sound of this file could not be read.";
         g_running.store(false);
         return;
     }
@@ -398,7 +396,7 @@ static void do_transcribe(
 
     // ── Init whisper ──────────────────────────────────────────────────────────
     status.progress = 0.28f;
-    status.message  = "Loading whisper large-v3-turbo…";
+    status.message  = "Getting ready to listen";
 
     // DTW-based word timestamps live in context params (experimental).
     whisper_context_params cparams     = whisper_context_default_params();
@@ -410,14 +408,14 @@ static void do_transcribe(
         mp.string().c_str(), cparams);
     if (!ctx) {
         status.stage = PipelineStage::Error;
-        status.error = "Failed to load whisper model";
+        status.error = "The files for finding lyrics are damaged. Download them again; see Settings.";
         g_running.store(false);
         return;
     }
 
     // ── Transcribe ────────────────────────────────────────────────────────────
     status.progress = 0.35f;
-    status.message  = "Transcribing (whisper large-v3-turbo + DTW alignment)…";
+    status.message  = "Listening for the words";
 
     whisper_full_params wp = whisper_full_default_params(WHISPER_SAMPLING_BEAM_SEARCH);
     wp.language                   = "en";
@@ -466,7 +464,7 @@ static void do_transcribe(
     if (whisper_full(ctx, wp, pcm.data(), (int)pcm.size()) != 0) {
         whisper_free(ctx);
         status.stage = PipelineStage::Error;
-        status.error = "Whisper inference failed";
+        status.error = "Listening stopped before the end. Close some programs and try again.";
         g_running.store(false);
         return;
     }
@@ -474,7 +472,7 @@ static void do_transcribe(
     // ── Build JSON ────────────────────────────────────────────────────────────
     status.stage    = PipelineStage::Align;
     status.progress = 0.90f;
-    status.message  = "Building word timestamps…";
+    status.message  = "Timing the words";
 
     nlohmann::json words_arr = nlohmann::json::array();
     nlohmann::json segs_arr  = nlohmann::json::array();
@@ -515,7 +513,7 @@ static void do_transcribe(
     // ── CTC forced alignment ──────────────────────────────────────────────────
     if (!words_arr.empty() && !pcm.empty()) {
         status.progress = 0.92f;
-        status.message  = "CTC forced alignment…";
+        status.message  = "Timing the words more closely";
 
         std::vector<WordEntry> we_in;
         we_in.reserve(words_arr.size());
@@ -604,7 +602,7 @@ static void do_transcribe(
 
     status.stage    = PipelineStage::Done;
     status.progress = 1.0f;
-    status.message  = std::to_string(words_arr.size()) + " words transcribed";
+    status.message  = std::to_string(words_arr.size()) + " words found";
     g_running.store(false);
 }
 
@@ -724,12 +722,12 @@ TranscribeSearchResult transcribe_search(
 {
     TranscribeSearchResult res;
 
-    set_search_status(true, 0.f, 0.f, "Loading Whisper model...");
+    set_search_status(true, 0.f, 0.f, "Getting ready to listen");
 
     whisper_context* ctx = load_whisper_ctx();
     if (!ctx) {
-        set_search_status(false, 0.f, 0.f, "whisper model not found");
-        res.error = "whisper model not found";
+        set_search_status(false, 0.f, 0.f, "Searching for words needs extra files that are not installed. See Settings.");
+        res.error = "Searching for words needs extra files that are not installed. See Settings.";
         return res;
     }
 
@@ -807,16 +805,16 @@ TranscribeSearchResult transcribe_search(
         if (do_separate) {
             const std::string range = fmt_time(window_start) + " – " + fmt_time(win_end);
             set_search_status(true, window_start, total_dur,
-                "MDX-Net " + range + ": separating vocals…");
+                "Separating the vocals, " + range);
             std::string sep_err = separate_run(path, tmp_vocals, tmp_inst,
-                [&](float /*p*/, const std::string& msg) {
+                [&](float /*p*/, const std::string&) {
                     set_search_status(true, window_start, total_dur,
-                        "MDX-Net " + range + ": " + msg);
+                        "Separating the vocals, " + range);
                 },
                 window_start, dur);
             if (sep_err.empty() && fs::exists(tmp_vocals)) {
                 set_search_status(true, window_start, total_dur,
-                    "MDX-Net " + range + ": decoding vocal stem…");
+                    "Reading the vocals, " + range);
                 pcm = decode_16k(tmp_vocals);
                 if (!pcm.empty()) used_vocal_stem = true;
             }
@@ -843,7 +841,7 @@ TranscribeSearchResult transcribe_search(
         if (!used_vocal_stem) vad_gate_inplace(pcm);
 
         set_search_status(true, window_start, total_dur,
-            "Whisper " + fmt_time(window_start) + " – " + fmt_time(win_end) + "…");
+            "Listening, " + fmt_time(window_start) + " – " + fmt_time(win_end));
 
         if (whisper_full(ctx, wp, pcm.data(), (int)pcm.size()) != 0) {
             window_start += step_sec; continue;
@@ -1040,8 +1038,8 @@ TranscribeSearchResult transcribe_search(
 
     if (!res.found) {
         res.error = candidates.empty()
-            ? "query not found in transcript"
-            : "query not found exactly — see candidates for closest fuzzy hits";
+            ? "These words are not in the song."
+            : "These exact words are not in the song, but something close is.";
     }
     {
         std::lock_guard<std::mutex> lk(g_search_mu);
@@ -1080,7 +1078,7 @@ void transcribe_start(
 
     status.stage    = PipelineStage::Extract;
     status.progress = 0.01f;
-    status.message  = "Starting pipeline…";
+    status.message  = "Starting";
 
     g_thread = std::thread(do_transcribe,
         audio_path, std::ref(status),
@@ -1102,7 +1100,7 @@ void transcribe_search_start(
         if (g_search_status.running) return;
         g_search_status = SearchStatus{};
         g_search_status.running = true;
-        g_search_status.message = "Starting search...";
+        g_search_status.message = "Starting to listen";
     }
     g_search_thread = std::thread([path, query_words, buffer_sec]() {
         transcribe_search(path, query_words, buffer_sec);

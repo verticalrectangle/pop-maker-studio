@@ -1,4 +1,5 @@
 #include "audio_fx.h"
+#include "recorder.h"
 #include "paths.h"
 #include <cmath>
 #include <cstring>
@@ -678,7 +679,7 @@ void tts_generate(const std::string& text, const std::string& voice,
     out_state.progress = 0.f;
     out_state.error.clear();
 
-    std::string out_path = "/tmp/pms_tts_" +
+    std::string out_path = recorder_takes_dir() + "/speech_" +
         std::to_string(std::hash<std::string>{}(text + voice)) + ".wav";
     out_state.out_path = out_path;
 
@@ -699,15 +700,14 @@ void tts_generate(const std::string& text, const std::string& voice,
             cfg_path  = onnx_path + ".json";
 
             if (!fs::exists(onnx_path) || !fs::exists(cfg_path)) {
-                out_state.error  = "Piper voice not found: " + voice_id +
-                                   "\nPlace the models/piper/ folder next to the binary.";
+                out_state.error  = "This voice needs extra files that are not installed. See Settings.";
                 out_state.status = TTSStatus::Error;
                 return;
             }
         }
 
         if (!fs::exists(cfg_path)) {
-            out_state.error  = "Missing piper config: " + cfg_path;
+            out_state.error  = "The files of this voice are incomplete. Install them again.";
             out_state.status = TTSStatus::Error;
             return;
         }
@@ -732,7 +732,7 @@ void tts_generate(const std::string& text, const std::string& voice,
 
         FILE* p = popen(cmd.c_str(), "r");
         if (!p) {
-            out_state.error  = "Failed to launch piper";
+            out_state.error  = "The program that speaks could not be started.";
             out_state.status = TTSStatus::Error;
             return;
         }
@@ -748,7 +748,7 @@ void tts_generate(const std::string& text, const std::string& voice,
             out_state.progress = 1.f;
             out_state.status   = TTSStatus::Done;
         } else {
-            out_state.error  = tail.empty() ? "Piper TTS failed" : tail;
+            out_state.error  = "The text could not be spoken. Try a shorter one.";
             out_state.status = TTSStatus::Error;
         }
     }).detach();

@@ -1,39 +1,18 @@
-#include "screens.h"
-#include "panel_media.h"
-#include "studio_types.h"
-#include "studio_shared.h"
+// Lyric video styles: the animated look of a whole song, and its settings.
 #include "panel_animation.h"
-#include "panel_clip.h"   // section_fade / section_text_style (shared style controls)
-#include "text_styles.h"
+#include "inspector.h"
 #include "pipeline.h"
-#include "app.h"
-#include "audio.h"
-#include "history.h"
-#include "typography_script.h"
-#include "script_clip.h"
+#include "screens.h"
+#include "../history.h"
+#include "../script_clip.h"
+#include "../transcribe.h"
+#include "../typography_script.h"
 #include "generated/typography_js_presets.h"
-#include "kit/kit.h"
-#include <imgui.h>
-#include <imgui_internal.h>
 #include "json.hpp"
-#include <filesystem>
-#include <fstream>
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 #include <vector>
-
-namespace fs = std::filesystem;
-// ── Typography as Script clips ────────────────────────────────────────────────
-// A typography layer is ONE Script clip (`pms:typography/<id>`, params = Tune
-// overrides). The picker lists the 76 JS presets by category with live
-// thumbnails rendered through the Script clip pipeline; Tune edits the
-// selected layer's params JSON in place.
-
-#include "typography_script.h"
-#include "script_clip.h"
-#include "generated/typography_js_presets.h"
 
 // The selected typography layer, if any (a Script clip with a pms:typography/
 // entry). Tune edits its params; the picker replaces its preset.
@@ -254,115 +233,70 @@ void panel_typography(AppState& state, float /*w*/) {
         script_clip_invalidate(script_clip_key(lti, lci));
         history_push(state, action);
     };
-    auto number = [&](const char* label, const char* param, float def, float lo, float hi, const char* fmt, float scale, const char* action) {
-        float v = typo_param_num(lc, param, def) * scale;
-        kit::PropEvent e = kit::prop(label, &v, {.min = lo * scale, .max = hi * scale, .def = def * scale, .fmt = fmt});
-        if (!e.changed && !e.committed) return;
-        typo_param_set(lc, param, v / scale);
-        script_clip_invalidate(script_clip_key(lti, lci));
-        if (e.committed) history_push(state, action);
+    auto number = [&](const char* label, const char* param, float def, float lo, float hi, const char* fmt, float scale) {
+        float v = typo_param_num(lc, param, def);
+        kit::PropEvent e = kit::prop(label, &v, {.min = lo * scale, .max = hi * scale, .def = def, .fmt = fmt, .scale = scale});
+        if (e.changed) {
+            typo_param_set(lc, param, v);
+            script_clip_invalidate(script_clip_key(lti, lci));
+        }
+        if (e.committed) history_push(state, std::string("Lyric style: ") + label);
     };
-    auto choice = [&](const char* label, const char* param, float def, std::initializer_list<kit::Seg> items, const char* action) {
+    auto choice = [&](const char* label, const char* param, float def, std::initializer_list<kit::Seg> items) {
         int v = (int)typo_param_num(lc, param, def);
         kit::prop_label(label);
-        if (kit::segmented(param, &v, items)) { typo_param_set(lc, param, (float)v); touch(action); }
+        if (kit::segmented(param, &v, items)) { typo_param_set(lc, param, (float)v); touch((std::string("Lyric style: ") + label).c_str()); }
     };
-    auto color = [&](const char* label, const char* param, const float (&def)[4], const char* action) {
+    auto color = [&](const char* label, const char* param, const float (&def)[4]) {
         float c[4];
         typo_params_get4(lc, param, c, def);
-        kit::ColorEvent e = kit::color_field(label, c, true);
+        kit::ColorEvent e = kit::color_field(label, c, {.alpha = true, .def = def});
         if (e.changed) { typo_param_set4(lc, param, c); script_clip_invalidate(script_clip_key(lti, lci)); }
-        if (e.committed) history_push(state, action);
+        if (e.committed) history_push(state, std::string("Lyric style: ") + label);
     };
     auto effect = [&](const char* label, const char* param, float def) {
         bool on = typo_param_num(lc, param, def) > 0.5f;
-        if (kit::toggle(label, &on)) { typo_param_set(lc, param, on ? 1.f : 0.f); touch("Typography text style"); }
+        if (kit::toggle(label, &on)) { typo_param_set(lc, param, on ? 1.f : 0.f); touch((std::string("Lyric style: ") + label + (on ? " on" : " off")).c_str()); }
     };
 
-    if (kit::section("Text##typo")) {
-        number("Font size", "fontSize", 0.09f, 0.03f, 0.30f, "%.0f px", output_px_height(state), "Typography font size");
-        color("Color##ty", "color", {1, 1, 1, 1}, "Typography color");
-        color("Highlight##ty", "karaokeHi", {1, 0.85f, 0.1f, 1}, "Typography karaoke highlight");
-        choice("Case", "textCase", 0.f, {{"As typed"}, {"AA"}, {"aa"}}, "Typography case");
-        number("Spacing", "tracking", 0.f, -0.1f, 0.5f, "%.2f", 1.f, "Typography tracking");
-        float c[4];
-        const float white[4] = {1, 1, 1, 1};
+    if (kit::section("Look of this style")) {
+        color("Color", "color", {1, 1, 1, 1});
+        color("Sung word", "karaokeHi", {1, 0.85f, 0.1f, 1});
+        float c[4], hi[4];
+        const float white[4] = {1, 1, 1, 1}, gold[4] = {1, 0.85f, 0.1f, 1};
         typo_params_get4(lc, "color", c, white);
-        float was[3] = {c[0], c[1], c[2]};
-        palette_widget("##pal_typo", c);
-        if (memcmp(was, c, sizeof was) != 0) { typo_param_set4(lc, "color", c); touch("Typography color"); }
+        typo_params_get4(lc, "karaokeHi", hi, gold);
+        float* slots[] = {c, hi};
+        static constexpr const char* kSlots[] = {"Color", "Sung word"};
+        if (palette_button("lyrics", slots, kSlots)) {
+            typo_param_set4(lc, "color", c);
+            typo_param_set4(lc, "karaokeHi", hi);
+            touch("Lyric style: palette");
+        }
+        number("Text size", "fontSize", 0.09f, 0.03f, 0.30f, "%.0f px", output_px_height(state));
+        choice("Place", "pos", 1.f, {{"Bottom"}, {"Middle"}, {"Top"}});
+        number("X", "posX", 0.5f, 0.f, 1.f, "%.0f%%", 100.f);
     }
-    if (kit::section("Position##typo")) {
+    if (kit::section("Letters", false)) {
         choice("Align", "anchorH", 1.f, {{nullptr, ico::text_align_left, "Left"}, {nullptr, ico::text_align_center, "Center"},
-                                         {nullptr, ico::text_align_right, "Right"}}, "Typography alignment");
-        choice("Place", "pos", 1.f, {{"Bottom"}, {"Center"}, {"Top"}}, "Typography vertical");
-        number("X", "posX", 0.5f, 0.f, 1.f, "%.2f", 1.f, "Typography X offset");
-        number("Wrap width", "wrapW", 0.85f, 0.2f, 1.f, "%.2f", 1.f, "Typography wrap");
+                                         {nullptr, ico::text_align_right, "Right"}});
+        choice("Case", "textCase", 0.f, {{"As typed"}, {"AA"}, {"aa"}});
+        number("Spacing", "tracking", 0.f, -0.1f, 0.5f, "%.0f%%", 100.f);
+        number("Line width", "wrapW", 0.85f, 0.2f, 1.f, "%.0f%%", 100.f);
     }
-    if (kit::section("Effects##typo")) {
-        effect("Shadow##tyts", "ts_shadow_enabled", 1.f);
-        effect("Stroke##tyts", "ts_stroke_enabled", 0.f);
-        effect("Glow##tyts", "ts_glow_enabled", 0.f);
-        effect("Box##tyts", "ts_bg_enabled", 0.f);
-        number("Fade in##ty", "fadeIn", 0.f, 0.f, 4.f, "%.2f s", 1.f, "Typography fade");
-        number("Fade out##ty", "fadeOut", 0.f, 0.f, 4.f, "%.2f s", 1.f, "Typography fade");
+    if (kit::section("Shadow, outline, glow", false)) {
+        effect("Shadow", "ts_shadow_enabled", 1.f);
+        effect("Outline", "ts_stroke_enabled", 0.f);
+        effect("Glow", "ts_glow_enabled", 0.f);
+        effect("Box", "ts_bg_enabled", 0.f);
+    }
+    if (kit::section("Fade", false)) {
+        number("Fade in", "fadeIn", 0.f, 0.f, 4.f, "%.2f s", 1.f);
+        number("Fade out", "fadeOut", 0.f, 0.f, 4.f, "%.2f s", 1.f);
     }
     kit::gap(kit::space::s);
-    if (kit::button("Reset to preset", {.kind = kit::Kind::Ghost, .icon = ico::arrow_counter_clockwise})) {
+    if (kit::button("Reset this style", {.kind = kit::Kind::Ghost, .icon = ico::arrow_counter_clockwise})) {
         lc.script_params = "{}";
-        touch("Typography reset");
+        touch("Lyric style: reset");
     }
-}
-
-// ── Text brick library ────────────────────────────────────────────────────────
-// Human entry point: add a PLAIN text brick, then style + animate it in the
-// Typography tab (the single styling surface for all text-like clips). The
-// per-animation picker that used to live here was folded into Typography —
-// AnimStyle now comes from a typography preset, not a pre-add choice.
-
-// Animation display names — kept for the timeline drop-history label and any
-// other AnimStyle → text lookups; this is no longer a visible card list.
-static const TextStyleCard TEXT_STYLES[] = {
-    {AnimStyle::None,       "Plain",      "Static — no animation", "plain"},
-    {AnimStyle::Fade,       "Fade",       "Opacity in/out — clean and invisible", "soft"},
-    {AnimStyle::Glitch,     "Glitch",     "Digital artefact noise — corrupt feel", "glitch"},
-    {AnimStyle::Typewriter, "Typewriter", "Character-by-character reveal", "retro"},
-    {AnimStyle::Bounce,     "Bounce",     "Drops in with spring overshoot", "lively"},
-    {AnimStyle::Scale,      "Scale",      "Punches in from small — zoom", "punchy"},
-    {AnimStyle::Slide,      "Slide",      "Enters from the left, holds, exits right", "motion"},
-    {AnimStyle::Stack,      "Stack",      "Lines pile — previous dims on entry", "dense"},
-    {AnimStyle::Block,      "Block",      "White background fill — high contrast", "sharp"},
-};
-
-const char* text_style_name(AnimStyle st) {
-    for (auto& sc : TEXT_STYLES)
-        if (sc.style == st) return sc.name;
-    return "Text";
-}
-
-// Build the clip a card creates/drops. Centered on the canvas so it's never
-// off-screen (the Clip defaults put text at the bottom subtitle slot).
-// Also used by the timeline's TEXT_STYLE drop handlers.
-Clip make_text_brick(AnimStyle style, float start) {
-    Clip c;
-    c.clip_type  = ClipType::Text;
-    c.text       = "Your text";
-    c.clip_style = style;
-    c.sub_pos    = 1;            // canvas center
-    c.start      = start;
-    c.end        = start + 4.f;
-    return c;
-}
-
-// A 2 s freestanding lyric brick at `start` (empty source_id so a
-// transcript regen never wipes it). Manual Text-clip styling applies.
-Clip make_lyric_brick(AppState& state, float start) {
-    (void)state;
-    Clip c;
-    c.clip_type = ClipType::Lyrics;
-    c.text      = "Lyric";
-    c.start     = start;
-    c.end       = start + 2.f;
-    c.sub_pos   = 1;
-    return c;
 }
