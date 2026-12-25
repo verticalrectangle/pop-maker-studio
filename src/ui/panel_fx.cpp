@@ -635,7 +635,7 @@ void audio_fx_settings_ui(AppState& state, float w, FXType fx_type, AudioFX& afx
             } else if (afx.voice_model_path.empty()) {
                 kit::text(kit::Text::Caption, "Load a model below, then hit Convert.", kit::color::text_3);
             } else {
-                kit::text_wrapped(kit::Text::Caption, "No audio clips overlap this brick on the timeline.", kit::color::text_3);
+                kit::text_wrapped(kit::Text::Caption, "No audio under this effect in the timeline.", kit::color::text_3);
             }
 
             kit::gap(10.f);
@@ -1757,7 +1757,7 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
 
     kit::gap(12.f); kit::divider(0.f, 0.f); kit::gap(8.f);
     if (track.locked) ImGui::BeginDisabled();
-    if (kit::button("Delete Video Multi-FX brick")) {
+    if (kit::button("Delete effects", {.kind = kit::Kind::Ghost, .icon = ico::trash})) {
         if (track.locked) ImGui::EndDisabled();
         track.clips.erase(track.clips.begin() + b_ci);
         if (state.selected_track == b_ti && state.selected_clip == b_ci)
@@ -1817,7 +1817,7 @@ void panel_audio_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
 
     kit::gap(12.f); kit::divider(0.f, 0.f); kit::gap(8.f);
     if (track.locked) ImGui::BeginDisabled();
-    if (kit::button("Delete Audio Multi-FX brick")) {
+    if (kit::button("Delete effects", {.kind = kit::Kind::Ghost, .icon = ico::trash})) {
         if (track.locked) ImGui::EndDisabled();
         track.clips.erase(track.clips.begin() + b_ci);
         if (state.selected_track == b_ti && state.selected_clip == b_ci)

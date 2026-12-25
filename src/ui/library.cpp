@@ -432,7 +432,7 @@ static void audio_files(AppState& s) {
 // ── Text ─────────────────────────────────────────────────────────────────────
 
 void library_add_text(AppState& s) {
-    place(s, free_track(s, "Text"), make_text_brick(AnimStyle::None, s.playhead), PanelView::Typography, "Add text");
+    place(s, free_track(s, "Text"), make_text_brick(AnimStyle::None, s.playhead), PanelView::Clip, "Add text");
 }
 void library_add_lyric(AppState& s) {
     int track = -1;

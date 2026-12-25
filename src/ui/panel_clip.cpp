@@ -962,12 +962,12 @@ void panel_clip(AppState& state, float w) {
             kit::gap(4.f);
             if (s_edit_focus_next) { ImGui::SetKeyboardFocusHere(); s_edit_focus_next = false; }
             ImGui::SetNextItemWidth(w);
-            if (kit::input_text("##clip_text", s_edit_buf, sizeof(s_edit_buf), ImGuiInputTextFlags_EnterReturnsTrue))
-                clip.text = s_edit_buf;
-            if (ImGui::IsItemDeactivated()) {
-                if (clip.text != s_edit_buf) history_push(state, "Edit text");
-                clip.text = s_edit_buf;
-            }
+            // Written through on every keystroke, so the canvas follows and the
+            // buffer can always be refilled from the clip.
+            if (ImGui::GetActiveID() != ImGui::GetID("##clip_text"))
+                snprintf(s_edit_buf, sizeof(s_edit_buf), "%s", clip.text.c_str());
+            if (kit::input_text("##clip_text", s_edit_buf, sizeof(s_edit_buf))) clip.text = s_edit_buf;
+            if (ImGui::IsItemDeactivatedAfterEdit()) history_push(state, "Edit text");
             kit::gap(4.f);
         }
         if (kit::section("Position", true)) {
@@ -1210,12 +1210,7 @@ void panel_clip(AppState& state, float w) {
 
         // ── Transport ────────────────────────────────────────────────────────
         kit::gap(4.f);
-        ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
-        ImGui::TextWrapped("Loops %s \xe2\x80\x93 %s while recording. Every pass "
-                           "over the loop lands a take below; the newest take "
-                           "plays back on the brick.",
-                           fmt_time(clip.start).c_str(), fmt_time(clip.end).c_str());
-        ImGui::PopStyleColor();
+        kit::text_wrapped(kit::Text::Caption, "The clip loops while recording. Each pass becomes a take; the newest one plays.", kit::color::text_3);
         kit::gap(6.f);
 
         if (rec_here) {
@@ -1306,7 +1301,7 @@ void panel_clip(AppState& state, float w) {
                     else    audio_vmic_set(false);   // without PipeWire — the
                                                      // checkbox just won't stick
                 }
-                kit::tip("Expose this brick's processed signal (gate, noise reduction, live FX) as a system microphone \xe2\x80\x94 pick 'Pop Maker Studio Mic' in your call app. Works with 'Hear yourself' off.");
+                kit::tip("Offers this voice, with its cleanup and live effects, as a microphone called Pop Maker Studio Mic in other apps.");
             }
             if (kit::checkbox("Hear yourself", &mon)) {
                 if (mon) {
@@ -1342,18 +1337,8 @@ void panel_clip(AppState& state, float w) {
                 bool hfx = audio_monitor_fx_get();
                 if (kit::checkbox("Hear effects", &hfx)) audio_monitor_fx_set(hfx);
                 if (!has_fx) ImGui::EndDisabled();
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                    ImGui::BeginTooltip();
-                    if (has_fx)
-                        ImGui::TextUnformatted("Sing through this brick's audio effects\n"
-                                               "(autotune, reverb\xe2\x80\xa6) live in your headphones.\n"
-                                               "Recordings stay dry \xe2\x80\x94 playback applies the\n"
-                                               "same effects.");
-                    else
-                        ImGui::TextUnformatted("Drop an audio effect on this brick first \xe2\x80\x94\n"
-                                               "autotune, reverb, delay\xe2\x80\xa6");
-                    ImGui::EndTooltip();
-                }
+                kit::tip(has_fx ? "Hear this clip's audio effects live in your headphones. Recordings stay dry; playback applies the same effects."
+                                : "Drop an audio effect on this clip first");
             }
 
             // Perf-mode health line: actual device latency + stalls. Only
@@ -1457,18 +1442,9 @@ void panel_clip(AppState& state, float w) {
         bool rec_here = vrecorder_is_target(state.selected_track, state.selected_clip);
 
         kit::gap(4.f);
-        ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
-        if (clip.rec_photo)
-            ImGui::TextWrapped("Snap a still from the webcam. Turn on the camera "
-                               "preview below, frame the shot, then Capture \xe2\x80\x94 "
-                               "each photo lands as a take and the selected one "
-                               "shows on the brick.");
-        else
-            ImGui::TextWrapped("Loops %s \xe2\x80\x93 %s while recording. Every pass "
-                               "over the loop lands a video take below; the newest "
-                               "take plays back on the brick.",
-                               fmt_time(clip.start).c_str(), fmt_time(clip.end).c_str());
-        ImGui::PopStyleColor();
+        kit::text_wrapped(kit::Text::Caption, clip.rec_photo
+            ? "Turn on the preview below, frame the shot, then take the photo. Each photo becomes a take."
+            : "The clip loops while recording. Each pass becomes a take; the newest one plays.", kit::color::text_3);
         kit::gap(6.f);
 
         if (clip.rec_photo) {
@@ -1584,11 +1560,7 @@ void panel_clip(AppState& state, float w) {
                         }
                 }
                 if (pair_ti >= 0) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, kit::color::ok);
-                    ImGui::TextWrapped("\xe2\x9c\x93 Paired with MIC brick on '%s' \xe2\x80\x94 "
-                                       "Record runs both; takes pair by pass.",
-                                       state.tracks[(size_t)pair_ti].name.c_str());
-                    ImGui::PopStyleColor();
+                    kit::text_wrapped(kit::Text::Caption, "Records together with the microphone clip on " + state.tracks[(size_t)pair_ti].name + ".", kit::color::text_2);
                     ImGui::SameLine(0.f, 8.f);
                     if (kit::button("Select##recpair")) {
                         state.selected_track = pair_ti;
@@ -1596,15 +1568,14 @@ void panel_clip(AppState& state, float w) {
                         clip_flash(state, pair_ti, pair_ci, /*reveal=*/true);
                     }
                 } else if (clip.rec_pair_id != 0) {
-                    kit::text_wrapped(kit::Text::Caption, "Paired MIC brick was deleted \xe2\x80\x94 recording is "
-                                       "video-only.", kit::color::warn);
+                    kit::text_wrapped(kit::Text::Caption, "The paired microphone clip was deleted. Recording has no sound.", kit::color::warn);
                 } else {
-                    kit::text_wrapped(kit::Text::Caption, "Video-only brick \xe2\x80\x94 no paired mic.", kit::color::text_3);
+                    kit::text_wrapped(kit::Text::Caption, "Records without sound.", kit::color::text_3);
                 }
                 // Re-create (or first-time create) the mic twin.
                 if (pair_ti < 0) {
                     kit::gap(4.f);
-                    if (kit::button("Add paired MIC brick")) {
+                    if (kit::button("Record sound too")) {
                         int pid = clip.rec_pair_id;
                         if (pid == 0) {
                             for (auto& tr : state.tracks)
@@ -1635,7 +1606,7 @@ void panel_clip(AppState& state, float w) {
                         tm.clips.push_back(std::move(mic));
                         int at = state.selected_track + 1;
                         state.tracks.insert(state.tracks.begin() + at, std::move(tm));
-                        history_push(state, "Add paired MIC brick");
+                        history_push(state, "Record sound too");
                     }
                 }
             }
@@ -1676,7 +1647,7 @@ void panel_clip(AppState& state, float w) {
                  {{"skin_smooth", FXType::SkinSmooth, {{"amount",0.70f}}, 1},
                   {"golden_hour", FXType::GoldenHour, {{"amount",0.90f}}, 1}}, 2},
             };
-            kit::text_wrapped(kit::Text::Caption, "One-tap looks \xe2\x80\x94 lands a Multi-FX brick on the camera.", kit::color::text_3);
+            kit::text_wrapped(kit::Text::Caption, "Adds the look as effects on the camera clip.", kit::color::text_3);
             kit::gap(4.f);
             int hit = -1;
             for (int bi = 0; bi < (int)(sizeof(k_beauty)/sizeof(k_beauty[0])); ++bi) {
@@ -1822,10 +1793,9 @@ void panel_clip(AppState& state, float w) {
             if (is_bus) break;
             grouped++; if (aud) withaud++;
         }
-        ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
-        ImGui::Text("Submixes %d track%s below it (%d with audio),\nwithin this brick's span on the timeline.",
-                    grouped, grouped == 1 ? "" : "s", withaud);
-        ImGui::PopStyleColor();
+        char what[96];
+        snprintf(what, sizeof(what), "Mixes %d track%s below it, %d with sound, for as long as this clip lasts.", grouped, grouped == 1 ? "" : "s", withaud);
+        kit::text_wrapped(kit::Text::Caption, what, kit::color::text_3);
 
         kit::gap(10.f); kit::divider(0.f, 0.f); kit::gap(8.f);
 
