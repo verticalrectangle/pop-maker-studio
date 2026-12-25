@@ -42,6 +42,7 @@ const char* kUsage =
     "  --sheet           one image: a row per frame, bare face then each look\n"
     "  --mp4             the whole capture as video, bare face beside the look\n"
     "  --skin X          darken (-1) or lighten (1) the wearer's skin, to test looks\n"
+    "  --faces FILE      save the measured faces, for arkit-native-replay --faces\n"
     "  --time            print CPU and GPU time per frame\n";
 
 [[noreturn]] void fail(const std::string& m) {
@@ -172,7 +173,7 @@ int main(int argc, char** argv) {
     int every = 15;
     std::set<int> only;
     bool raw = false, sheet = false, mp4 = false, timing = false;
-    std::string part;
+    std::string part, faces;
     float zoom = 2.f, skin = 0.f;
     makeup::RenderOptions opt;
     for (int i = 4; i < argc; ++i) {
@@ -191,6 +192,7 @@ int main(int argc, char** argv) {
         else if (a == "--sheet") sheet = true;
         else if (a == "--mp4") mp4 = true;
         else if (a == "--time") timing = true;
+        else if (a == "--faces") faces = value();
         else if (a == "--crop") part = value();
         else if (a == "--zoom") zoom = (float)atof(value().c_str());
         else if (a == "--skin") skin = (float)atof(value().c_str());
@@ -268,12 +270,17 @@ int main(int argc, char** argv) {
     for (int i = 0; i < n; ++i) if (mp4) visit.insert(i);
     for (int i : pick) for (int k = std::max(i - kLead, 0); k <= i; ++k) visit.insert(k);
 
+    std::ofstream face_file;
+    if (!faces.empty()) face_file.open(faces, std::ios::binary);
     const auto t0 = Clock::now();
     for (int i : visit) {
         const auto fr = cap->frame_wait(i);
         const int number = cap->frames()[(size_t)i].number;
         if (!fr) fail("cannot read frame f" + std::to_string(number));
         const int w = fr->w, h = fr->h;
+        if (!faces.empty() && !(face_file.write((const char*)&number, sizeof(number)) &&
+                                face_file.write((const char*)&fr->face, sizeof(fr->face))))
+            fail("cannot write " + faces);
         if (w != tw || h != th) {
             for (GLuint t : tex) {
                 glBindTexture(GL_TEXTURE_2D, t);

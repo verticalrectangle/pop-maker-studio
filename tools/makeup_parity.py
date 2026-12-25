@@ -2,13 +2,14 @@
 """Do the OpenGL and Metal makeup backends draw the same picture?
 
 Renders the same frames of recorded captures with makeup-replay here and with
-arkit-native-replay on a Mac, then compares them pixel by pixel. Each side runs
-its whole path from the JPEG: decode, eyelid and lip measurement, masks,
-geometry, passes. Both must be built from the same sources.
+arkit-native-replay on a Mac, then compares them pixel by pixel. The Mac draws
+the faces measured here, so only decode, masks, geometry and passes can differ;
+--measure lets each side find the eyelids and lips itself, which adds what two
+CPUs make of the same landmark model. Build both from the same sources.
 
   tools/makeup_parity.py <out dir> --ssh "ssh user@mac" --mac-dir <engine repo there>
       [--build build] [--fixtures ~/arkit_fixtures] [--captures a,b] [--looks a,b]
-      [--frames-per-capture 8] [--amount 1] [--overlay]
+      [--frames-per-capture 8] [--amount 1] [--overlay] [--measure]
 
 The Mac needs the captures in ~/arkit_fixtures and build-mac/arkit-native-replay
 (scripts/build_mac.sh). Differences are in 8-bit levels, the largest channel of
@@ -29,7 +30,7 @@ import sys
 import numpy as np
 from PIL import Image
 
-LIMITS = {"mean": 0.35, "p999": 6.0, "big": 16, "share": 2e-4}
+LIMITS = {"mean": 0.2, "p999": 3.0, "big": 16, "share": 1e-5}
 
 
 def run(cmd):
@@ -72,6 +73,7 @@ def main():
     ap.add_argument("--frames-per-capture", type=int, default=8)
     ap.add_argument("--amount", type=float, default=1.0)
     ap.add_argument("--overlay", action="store_true")
+    ap.add_argument("--measure", action="store_true")
     args = ap.parse_args()
 
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -91,13 +93,18 @@ def main():
         # Frames whose image is on disk, spread over the capture.
         have = sorted(int(m.group(1)) for m in (re.fullmatch(r"f(\d+)\.jpg", f) for f in os.listdir(src)) if m)
         frames = ",".join(map(str, spread(have[10:], args.frames_per_capture)))
-        run([replay, src, gl, ",".join(looks), "--frames", frames, "--raw"] + options)
+        faces = os.path.join(args.out, cap + ".faces")
+        os.makedirs(args.out, exist_ok=True)
+        run([replay, src, gl, ",".join(looks), "--frames", frames, "--raw", "--faces", faces] + options)
         there = f"/tmp/makeup-parity/{cap}"
-        print(run(ssh + [f"cd {args.mac_dir} && rm -rf {there} && build-mac/arkit-native-replay "
+        run(ssh + [f"rm -rf {there} && mkdir -p {there}"])
+        run(["rsync", "-a", "-e", transport, faces, f"{host}:{there}/faces"])
+        os.remove(faces)
+        print(run(ssh + [f"cd {args.mac_dir} && build-mac/arkit-native-replay "
                          f"~/arkit_fixtures/{cap} {there} {','.join(looks)} --frames {frames} --raw --time "
-                         + shlex.join(options)]).strip())
+                         + shlex.join(options + ([] if args.measure else ["--faces", there + "/faces"]))]).strip())
         os.makedirs(mtl, exist_ok=True)
-        run(["rsync", "-a", "--delete", "-e", transport, f"{host}:{there}/", mtl + "/"])
+        run(["rsync", "-a", "--delete", "--exclude", "faces", "-e", transport, f"{host}:{there}/", mtl + "/"])
         run(ssh + [f"rm -rf {there}"])
         for frame in map(int, frames.split(",")):
             for look in ["raw"] + looks:
