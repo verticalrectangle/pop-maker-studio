@@ -143,6 +143,13 @@ Escape itself must first check that no popup is open.
 
 Close every `FontScope` before the `End` call of the window it was opened in.
 
+## Home (`screen_home.cpp`)
+
+Making a video and the makeup studio are equal: the same height, side by side.
+Below them the projects, two rows at most until "Show all", and the makeup looks,
+which open the studio wearing them. With few projects the cards are larger and
+the rest of the row says that files can be dropped.
+
 ## Shell (`shell.h`)
 
 - `shell_show(Workspace::Makeup)` switches between full-window workspaces. The

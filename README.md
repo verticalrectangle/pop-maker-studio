@@ -1,6 +1,11 @@
 # Pop Maker Studio
 
-![BLUE-GRAY lyric on eye close-up](docs/screenshot1.png) ![Glitch effect with timeline](docs/screenshot2.png) ![FLOWED lyric over ocean with FX panel](docs/screenshot3.png)
+![The editor: library, picture, inspector and timeline](docs/editor.png)
+
+| | |
+|---|---|
+| ![The makeup studio](docs/makeup-studio.png) | ![The effects library](docs/effects.png) |
+| ![Titles](docs/titles.png) | ![The home screen](docs/home.png) |
 
 A native C++ music video and lyric video editor built for pop artists. No subscription. No cloud. No Python runtime. Everything — transcription, vocal separation, voice conversion, background removal, GPU effects — runs entirely on your machine.
 
@@ -11,6 +16,20 @@ A native C++ music video and lyric video editor built for pop artists. No subscr
 Pop Maker Studio is a non-linear editor purpose-built for the music video workflow: drop your track, get word-level lyrics in seconds, apply visual effects, and render to MP4. It is not a general-purpose editor with music features bolted on. Every decision — the three-tier preview pipeline, the subtitle animation engine, the audio master clock, the glass FX system, the project bin — was made specifically for this use case.
 
 The application is a single binary with no runtime dependencies beyond what ships with a standard Linux desktop. No Electron. No Python. No Node. No framework. Dear ImGui running on OpenGL, doing exactly what it was designed to do.
+
+---
+
+## The window
+
+The home screen starts a video in one of three formats, opens a project, or goes straight to the makeup studio. In the editor:
+
+- **Library**, on the left: media, audio, text, shapes, backdrops, effects, filters and recording. Press `+` on a card or drag it to the timeline. The star keeps favourites at the top.
+- **Picture**, in the middle: select, move, scale and type on the video itself.
+- **Inspector**, on the right: the few settings a clip needs every day first, the rest folded below. The diamond next to a value adds a keyframe; double-click a value to reset it.
+- **Timeline**, below: tracks with filmstrips and waveforms. Effects sit on the clip they change.
+- **Every command** is in the palette, `Ctrl+K`.
+
+Projects from older versions open. The first save keeps the older file beside the new one as `<name> (old format).pms`. If the app is ended from outside or crashes, unsaved work is offered on the next start, and the reason is in `~/.local/share/pop-maker-studio/exit.log`.
 
 ---
 
@@ -91,13 +110,13 @@ The playhead is driven by the audio callback position, corrected for output buff
 playhead = audio_position() - audio_latency()
 ```
 
-The audio clock advances unconditionally. The video follows it. This gives lip-sync quality synchronization at any scrub position without polling a wall clock.
+The audio clock advances unconditionally. The video follows it. This gives lip-sync quality synchronization at any scrub position. Without a sound device the wall clock takes over, so the preview still plays.
 
 ---
 
 ## Project bin
 
-Adding a media file and placing it on the timeline are two different things. The bin is the project-scoped media library shown in the right-side panel; it holds every file you've added to the project, with thumbnail, duration, and a usage counter. Multi-file drops land in the bin without auto-placement so dropping 5 clips doesn't stack 5 overlapping tracks at the playhead. Single-file drops on a specific track still place directly (and mirror into the bin so the panel reflects everything in the project). Drag from the bin to a track when you're ready to commit a placement.
+Adding a media file and placing it on the timeline are two different things. The bin is the project's own media, under **Media → Project** in the library; it holds every file you've added to the project, with thumbnail, duration, and a usage counter. Multi-file drops land in the bin without auto-placement so dropping 5 clips doesn't stack 5 overlapping tracks at the playhead. Single-file drops on a specific track still place directly (and mirror into the bin so the panel reflects everything in the project). Drag from the bin to a track when you're ready to commit a placement.
 
 The bin is persisted in the project file. Pre-bin projects backfill from existing clip paths on load so older saves still show their media.
 
@@ -157,7 +176,7 @@ The wire protocol and per-tool semantics are in `MCP_SPEC.md`. The tool descript
 
 ## Embedded terminal
 
-A real PTY-backed terminal lives in a draggable strip below the timeline. It runs your login shell (vterm parses escape codes; mouse selection, right-click copy/paste, double-wide character handling, and live resize all work). Drops onto the terminal panel inject the file path at the prompt instead of touching the timeline — useful for running an ad-hoc ffmpeg or ffprobe on a file without leaving the app.
+A real PTY-backed terminal opens in the dock at the bottom of the window. It runs your login shell (vterm parses escape codes; mouse selection, right-click copy/paste, double-wide character handling, and live resize all work). Drops onto the terminal panel inject the file path at the prompt instead of touching the timeline — useful for running an ad-hoc ffmpeg or ffprobe on a file without leaving the app.
 
 ---
 

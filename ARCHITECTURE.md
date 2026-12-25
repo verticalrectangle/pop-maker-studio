@@ -57,9 +57,13 @@ The playhead is:
 pos = audio_position() - audio_latency()
 ```
 
-Wall clock is the fallback only when no audio is loaded. The latency correction accounts for the output buffer depth so the displayed frame matches the audible audio rather than the samples already buffered ahead.
+Wall clock is the fallback when there is no working sound device (`audio_clock()`). The latency correction accounts for the output buffer depth so the displayed frame matches the audible audio rather than the samples already buffered ahead.
 
-The callback mixes three sources: video-embedded audio decoded to a flat PCM buffer, timeline Audio clips each with their own PCM buffer, and silence. It runs on a separate thread and uses snapshots pushed by the main thread each frame (`video_audio_clips_update`, `audio_clips_update`). The callback uses `std::try_to_lock` — one ~10ms dropout on lock contention is inaudible; deadlock would not be.
+The callback mixes the audio of video clips and of Audio clips. It reads an immutable snapshot the main thread publishes each frame (`video_audio_clips_update`, `audio_clips_update`); its only lock is held for one pointer swap.
+
+**Sources** are decoded once, whole, by ffmpeg into a file without a name in the media cache, and mapped (`AudioPcm`). An hour of stereo float audio is 1.3 GB: mapped, the kernel keeps the parts being played and drops the rest under pressure. It is not in `/tmp`, which is memory on most distributions. `read_ahead()` asks for the next two seconds so the callback does not wait for the disk.
+
+**The output device** belongs to one thread (`output_main`). Opening, starting, stopping and closing it can take 100 ms without a sound server and forever with a stuck one, so nobody else touches it: `audio_play()` and the rest only state what is wanted. `audio_clock()` tells whether the audio clock is running.
 
 ---
 
@@ -256,20 +260,20 @@ Layer order per line block:
 `AppState.bin` is a `std::vector<std::string>` of paths "available to the project" — distinct from `state.tracks[i].clips[j].text` paths which are "placed on the timeline". Adding a file and placing a file are two operations.
 
 Routing rules in `main.cpp`:
-- Single-file OS drop → `g_dropped_queue` → existing readers (hover-track placement preserved). `add_clip_to_track` and the screen_studio drop handler call `bin_add` so the bin reflects every placement.
+- Single-file OS drop → `g_dropped_queue` → existing readers (hover-track placement preserved). `add_clip_to_track` and the drop handler in `studio_tick.cpp` call `bin_add` so the bin reflects every placement.
 - Multi-file OS drop → `g_bin_pending` → `bin_add` for each, no auto-placement. Solves the "5 files dropped = 5 stacked tracks" problem.
 - Browse buttons / media library clicks → place + `bin_add` (via `add_clip_to_track`).
 - IPC `add_to_bin` / `remove_from_bin` for agent-driven workflows.
 
 `bin_add` is a no-op for duplicates and mirrors into the cross-project `RecentMedia` list. `bin_remove` drops the bin entry only — clips already on the timeline keep working (the timeline holds its own path reference). `bin_backfill_from_timeline` runs on project load for backward compat (pre-v36 projects don't carry the bin field).
 
-UI: `panel_bin` (single-column compact rows: thumbnail / filename / duration / `used Nx`). Hover × removes. Drag uses the existing `MEDIA_VID/IMG/AUD` payload types so timeline drop sites accept it unchanged.
+UI: the Project tab of the Media library (`library_media.cpp`). Drag uses the `MEDIA_VID/IMG/AUD` payload types that every timeline drop site accepts.
 
 ---
 
 ## Embedded terminal
 
-`src/terminal.cpp` runs a real PTY backed by `libvterm`. The terminal panel lives below the timeline in a draggable splitter (`panel_terminal`). Drops on the terminal panel inject the file path at the shell prompt instead of touching the timeline — handled by the `terminal_claims_drop` check at the top of `screen_studio`'s drop handler.
+`src/terminal.cpp` runs a real PTY backed by `libvterm`. The terminal panel (`panel_terminal`) is a tab of the dock at the bottom of the window. Drops on it inject the file path at the shell prompt instead of touching the timeline.
 
 Mouse selection, right-click copy/paste, double-wide character handling, and live resize (vterm + pty track panel width on every frame) are all wired through `panel_terminal.cpp`.
 
@@ -358,8 +362,9 @@ src/
   main.cpp               Entry point, GL/ImGui init, main loop, drop queues
   app.h                  AppState (incl. bin), Clip, Track, TextStyle, all data model types
   app.cpp                app_frame; collect_effects/creative_fx; glass variants
-  project.cpp            Binary save/load, VERSION=38
-  audio.h / audio.cpp    miniaudio device, PCM mixing, master clock, loop region, mic capture
+  exit_log.h/.cpp        Why the app ended when nobody closed it: signals, lost display, kills
+  project.cpp            Binary save/load, every older format
+  audio.h / audio.cpp    miniaudio output thread, mapped sources, mixing, master clock, mic capture
   recorder.h/.cpp        Loop recorder: cycle takes over a Record brick, WAV tray
   video.h / video.cpp    Three-tier preview (Native libav, MJPEG proxy, Still), GL upload
   proxy.h / proxy.cpp    Parallel MJPEG proxy generation (worker pool, ffmpeg + hwaccel)
@@ -392,19 +397,24 @@ src/
   generated/             Auto-generated from codegen_effects.py — do not edit
 
   ui/
-    screen_studio.cpp    Main editor UI, library button row, drop handler, overlay fades
+    kit/                 Controls, colours, type and icons every panel is built from (docs/UI.md)
+    shell.cpp            Top bar, panel layout, workspaces, library groups
+    screen_home.cpp      Home: new video, makeup studio, projects, looks; crash recovery
     screen_splash.cpp    Splash screen
-    screen_setup.cpp     First-run setup
+    screen_setup.cpp     First-run note about optional models
+    commands.cpp         Every command: menus, palette, shortcuts, tooltips
+    studio_tick.cpp      Per-frame editor work without drawing: drops, jobs, scrubbing
+    library*.cpp         The library: media, effects, titles, lyrics
+    inspector*.cpp       The inspector, one file per kind of clip
+    workspace_makeup.cpp, makeup/  The makeup studio (docs/MAKEUP.md)
     canvas.cpp           Canvas preview, text layout, hit testing, prefetch pre-walk
     timeline.cpp         One frame of the timeline, in order
     timeline/            Its parts: layout, clips, effects, drags, menus (start at internal.h)
-    pipeline.cpp         ML pipeline UI, kick_pipeline()
-    panel_clip.cpp       Clip inspector (properties, text style, karaoke, bg_remove)
-    panel_animation.cpp  Typography picker (pms:typography/* Script-clip presets + params Tune)
-    panel_fx.cpp         Effect inspector
-    panel_media.cpp      Media browser (Bin + Videos / Images / Audio recents)
+    panel_animation.cpp  Lyric video styles (pms:typography/* Script clips and their settings)
+    panel_media.cpp      The project's media and recent files
+    panel_agent.cpp      The assistant
     panel_terminal.cpp   Terminal panel chrome, drop-injects path at prompt
-    export_ui.cpp        Export dialog
+    export_ui.cpp        Export sheet
     studio_shared.cpp    add_clip_to_track, slot table helpers, panel-view enum dispatch
 
 effects/

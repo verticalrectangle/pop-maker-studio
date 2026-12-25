@@ -231,7 +231,7 @@ edits — same workflow I (Claude) use over MCP:
 | `src/generated/agent_tools.h` | committed generated tool JSON |
 | `src/agent_harness.cpp/.h` | worker thread, chat loop, SSE parse, IPC client, vision adapter |
 | `src/ui/panel_agent.cpp/.h` | the panel |
-| `src/ui/screen_studio.cpp` | Agent button, strip layout, settings fields |
+| `src/ui/shell.cpp`, `src/ui/settings.cpp` | Where the panel opens, settings fields |
 | `src/app.h` | `agent_panel_open`, agent config fields |
 
 ## 8. Non-goals (v1)

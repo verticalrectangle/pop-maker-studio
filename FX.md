@@ -295,9 +295,9 @@ if (need_my_fx) {
 
 `run1(p)` is the helper lambda that draws a fullscreen pass, advances `cur`, and flips `pslot`.
 
-### 7. Add UI in screen_studio
+### 7. Add its settings
 
-Add sliders in the effect clip inspector panel in `src/ui/screen_studio.cpp`, inside the block for `FXType::MyFX`.
+Add rows for `FXType::MyFX` to the effect's inspector, built from the `Rows` in `src/ui/inspector.h` (docs/UI.md, "Property rows").
 
 ---
 
@@ -341,7 +341,7 @@ This document is the spec for an MCP-powered effect authoring workflow. An LLM c
 | `src/app.cpp` | `collect_creative_fx` case |
 | `src/fx_shader.cpp` | GLSL fragment shader string, program slot, `fx_apply` pass |
 | `src/project.cpp` | Serialization read/write (version bump) |
-| `src/ui/screen_studio.cpp` | Inspector sliders for the effect clip |
+| `src/ui/inspector*.cpp` | Inspector rows for the effect clip |
 | `src/video.h` + `video.cpp` | Only for CPU effects (like datamosh) that modify pixel data before GL upload |
 
 **What an LLM needs to produce a new GPU effect:**
