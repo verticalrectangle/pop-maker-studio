@@ -288,19 +288,16 @@ void lash_row(std::vector<FlatVertex>& out, const Camera& cam, const Eye& e, boo
 }
 
 // ── Lips ─────────────────────────────────────────────────────────────────────
-// One lip edge resampled on screen into kLipSide points, corner to corner.
-void lip_edge(const Camera& cam, const V3* p, int n, Vec4* out, bool reversed) {
-    V3 px[36];
-    n = std::min(n, 36);
-    for (int i = 0; i < n; ++i) {
-        const Camera::Px q = cam.project(p[i]);
-        px[i] = {q.x, q.y, 0.f};
-    }
-    for (int k = 0; k < kLipSide; ++k) {
-        const float s = (float)k / (float)(kLipSide - 1) * (float)(n - 1);
-        const int i = std::min((int)s, n - 2);
-        const V3 q = catmull(px[std::max(i - 1, 0)], px[i], px[i + 1], px[std::min(i + 2, n - 1)], s - (float)i);
-        out[reversed ? kLipSide - 1 - k : k] = {q.x, q.y, 0.f, 0.f};
+// A mesh loop resampled by arc length into the columns ARKitLips uses.
+void loop_line(const std::vector<int>& ids, const float (*pos)[3], V3 (&out)[kLipPts]) {
+    std::vector<float> s(ids.size(), 0.f);
+    for (size_t i = 1; i < ids.size(); ++i) s[i] = s[i - 1] + length(v3(pos[ids[i]]) - v3(pos[ids[i - 1]]));
+    size_t i = 0;
+    for (int j = 0; j < kLipPts; ++j) {
+        const float at = s.back() * lip_column(j);
+        while (i + 2 < ids.size() && s[i + 1] < at) ++i;
+        const float t = std::clamp((at - s[i]) / std::max(s[i + 1] - s[i], 1e-9f), 0.f, 1.f);
+        out[j] = v3(pos[ids[i]]) * (1.f - t) + v3(pos[ids[i + 1]]) * t;
     }
 }
 
@@ -375,7 +372,7 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     }
     light = normalize(light);
     u.light_dir = {light.x, light.y, light.z, gain};
-    u.lens = {lens, 0.f, 0.f, 0.f};
+    u.lens = {lens, f.blur_px > 0.f ? std::max(f.blur_px * H / (float)std::max(f.h, 1), 0.6f) : lens, 0.f, 0.f};
     const Camera::Px d0 = cam.project({0.f, 0.f, 0.05f}), d1 = cam.project({0.f, -0.01f, 0.05f});
     u.down = {(d1.x - d0.x) * 0.1f, (d1.y - d0.y) * 0.1f, 0.f, opt.overlay ? 1.f : 0.f};
 
@@ -476,19 +473,46 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     }
 
     // ── Lips: the measured contour; ARKit's mouth loops without one. ──
-    for (int ring = 0; ring < 2; ++ring)
-        for (int l = 0; l < 2; ++l) {
-            V3 p[36];
-            int n = 0;
-            if (f.lips.measured) {
-                for (const auto& q : ring == 0 ? f.lips.outer[l] : f.lips.inner[l]) p[n++] = v3(q);
-            } else {
-                const HeadTopology& T = head_topology();
-                for (int v : (l == 0 ? T.upper_lip : T.lower_lip)[ring == 0 ? 1 : 0])
-                    if (n < 36) p[n++] = v3(pos[v]);
+    V3 outer[2][kLipPts], inner[2][kLipPts];
+    for (int l = 0; l < 2; ++l) {
+        if (f.lips.measured) {
+            for (int j = 0; j < kLipPts; ++j) {
+                outer[l][j] = v3(f.lips.outer[l][j]);
+                inner[l][j] = v3(f.lips.inner[l][j]);
             }
-            lip_edge(cam, p, n, (ring == 0 ? u.lip_outer : u.lip_inner) + l * kLipSide, l == 1);
+        } else {
+            const HeadTopology& T = head_topology();
+            loop_line((l == 0 ? T.upper_lip : T.lower_lip)[1], pos, outer[l]);
+            loop_line((l == 0 ? T.upper_lip : T.lower_lip)[0], pos, inner[l]);
         }
+    }
+    // Vermilion thins to nothing at the corners, and a border seen at a slant is
+    // a guess: whatever measured the lips, doubt takes paint away.
+    float along[kLipPts] = {};
+    auto seam = [&](int j) { return (inner[0][j] + inner[1][j]) * 0.5f; };
+    float open = 0.f;
+    for (int j = 1; j < kLipPts; ++j) open = std::max(open, std::hypot(inner[1][j].x - inner[0][j].x, inner[1][j].y - inner[0][j].y) * 1e3f);
+    for (int j = 1; j < kLipPts; ++j) {
+        const V3 a = seam(j - 1), b = seam(j);
+        along[j] = along[j - 1] + lip_step_mm(&a.x, &b.x);
+    }
+    for (int j = 0; j < kLipPts; ++j) {
+        const float in = std::min(along[j], along[kLipPts - 1] - along[j]);
+        const float turn = lip_turn(seam(j).x);
+        const float slant = step(0.2f, 0.65f, cam.facing(seam(j), {std::sin(turn), 0.f, std::cos(turn)}));
+        for (int l = 0; l < 2; ++l) {
+            Camera::Px o = cam.project(outer[l][j]);
+            const Camera::Px n = cam.project(inner[l][j]);
+            const float mm = std::hypot(o.x - n.x, o.y - n.y) / ppmm;
+            const float keep = std::min(mm * (0.55f + 0.45f * slant), lip_reach_mm(l == 0, in, open)) / std::max(mm, 1e-3f);
+            o.x = n.x + (o.x - n.x) * keep;
+            o.y = n.y + (o.y - n.y) * keep;
+            const int k = l * kLipSide + (l ? kLipSide - 1 - j : j);
+            // z: how much product holds here; w: mm along the lip, for its unevenness.
+            u.lip_outer[k] = {o.x, o.y, step(0.2f, 4.5f, in) * (0.35f + 0.65f * slant), along[j] + (l ? 100.f : 0.f)};
+            u.lip_inner[k] = {n.x, n.y, 0.f, 0.f};
+        }
+    }
     float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f;
     for (const Vec4& p : u.lip_outer) {
         bx0 = std::min(bx0, p.x); bx1 = std::max(bx1, p.x);

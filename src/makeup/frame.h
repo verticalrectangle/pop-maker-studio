@@ -14,7 +14,7 @@ struct Vec4 { float x = 0.f, y = 0.f, z = 0.f, w = 0.f; };
 
 constexpr int kStrokePts = 24;     // upper lash line and wing
 constexpr int kLowerPts = 12;      // lower lash line, waterline
-constexpr int kLipSide = 20;       // points per lip edge, corner to corner
+constexpr int kLipSide = kLipPts;      // points per lip edge, corner to corner
 
 // std140: only vec4 and mat4, so the C++ and GLSL layouts cannot drift.
 // Mirrored by `Frame` in shaders/makeup/common.glsl, member for member.
@@ -26,7 +26,7 @@ struct FrameUniforms {
     Vec4 scale;                    // px per mm, amount, min(amount, 1), split x in px
     Vec4 ref;                      // the skin colors are authored on, its luma
     Vec4 light_dir;                // view space, toward the light; w gain
-    Vec4 lens;                     // softness of a sharp edge in this photo, px
+    Vec4 lens;                     // x softness of a drawn hair, y sigma of this photo's sharp edges, px
     Vec4 down;                     // xy one mm toward the chin in px; w overlay on
     Vec4 base;                     // coverage, even, smooth, lift
     Vec4 base2;                    // concealer, brighten, finish
@@ -53,7 +53,8 @@ struct FrameUniforms {
     Vec4 lower[2][kLowerPts];
     Vec4 waterline[2][kLowerPts];
     Vec4 brow_line[2][kBrowPts];   // x, y, half height (px)
-    Vec4 lip_outer[2 * kLipSide];  // closed: upper edge right → left, lower edge back
+    Vec4 lip_outer[2 * kLipSide];  // closed: upper edge right → left, lower edge back; z how much
+                                   // product holds there, w mm along the lip
     Vec4 lip_inner[2 * kLipSide];
 };
 static_assert(sizeof(FrameUniforms) % 16 == 0, "std140");

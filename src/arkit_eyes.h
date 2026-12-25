@@ -26,8 +26,9 @@
 //
 // The same landmark run locates the lips and brows, which ARKit's mesh only
 // approximates: its mouth loops sit up to a few millimetres off the wearer's
-// vermilion border. The lip border is then snapped to the strongest change
-// from lip to skin color within 1.5 mm, so it is as sharp as the pixels allow.
+// vermilion border. The lips are then fitted to the pixels column by column:
+// the seam is the dark line between them, the border is where lip color turns
+// into skin, and near the corners a border keeps to lip_reach_mm.
 #include "arkit_face.h"
 #include <cstdint>
 
