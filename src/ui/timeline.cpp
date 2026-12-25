@@ -1179,39 +1179,39 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         }
 
         // Right-click context menu.
-        if (ImGui::BeginPopup("##marker_ctx")) {
+        if (kit::menu_begin("##marker_ctx")) {
             g_tl.open_marker_ctx = false;
             int mi = g_tl.ctx_marker;
             if (mi >= 0 && mi < (int)state.markers.size()) {
                 Marker& m = state.markers[mi];
-                if (ImGui::MenuItem("Rename")) {
+                if (kit::menu_item(ico::pencil_simple, "Rename")) {
                     g_tl.marker_rename = mi; g_tl.marker_rename_focus = true;
                     snprintf(g_tl.marker_rename_buf, sizeof(g_tl.marker_rename_buf), "%s", m.label.c_str());
                 }
-                if (ImGui::MenuItem("Loop to next marker")) {
+                if (kit::menu_item(ico::repeat, "Loop to next marker")) {
                     float nt = -1.f;
                     for (auto& mm : state.markers) if (mm.time > m.time + 1e-3f) { nt = mm.time; break; }
                     if (nt < 0.f) nt = dur;
                     state.loop_in = m.time; state.loop_out = nt; state.loop_play = true;
                     history_push(state, "Loop to next marker");
                 }
-                if (ImGui::MenuItem("Set loop start here")) {
+                if (kit::menu_item(ico::repeat, "Start loop here")) {
                     state.loop_in = m.time;
                     if (state.loop_out <= m.time) state.loop_out = dur;
                     state.loop_play = true;
                     history_push(state, "Set loop start");
                 }
                 bool chap = m.chapter;
-                if (ImGui::MenuItem("Chapter point", nullptr, &chap)) {
+                if (kit::menu_item(ico::flag, "Chapter point", nullptr, true, chap)) {
                     m.chapter = chap; history_push(state, "Toggle chapter");
                 }
-                ImGui::Separator();
-                if (ImGui::MenuItem("Delete")) {
+                kit::menu_line();
+                if (kit::menu_item(ico::trash, "Delete", nullptr, true, false, true)) {
                     state.markers.erase(state.markers.begin() + mi);
                     history_push(state, "Delete marker");
                 }
             }
-            ImGui::EndPopup();
+            kit::menu_end();
         }
 
         if (hover_idx >= 0 && g_tl.marker_drag < 0) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -3748,7 +3748,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         }
 
         // Escape clears selection (unless crop-edit mode owns Esc this frame)
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape) && s_rename_track < 0 &&
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape) && !tl_any_popup && s_rename_track < 0 &&
             state.crop_edit_track < 0) {
             state.clip_selection.clear();
             state.selected_track = -1;
@@ -3767,7 +3767,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         ImGui::SetNextWindowPos(pp, ImGuiCond_Appearing);
     }
     ImGui::SetNextWindowSize({200.f, 0.f}, ImGuiCond_Appearing);
-    if (ImGui::BeginPopup("##trans_picker")) {
+    if (kit::menu_begin("##trans_picker")) {
         if (s_trans_track >= 0 && s_trans_left_ci >= 0 &&
             s_trans_track < (int)state.tracks.size() &&
             s_trans_left_ci < (int)state.tracks[s_trans_track].clips.size()) {
@@ -3793,7 +3793,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             }
             kit::gap(2.f);
             if (tc.transition_type != TransitionType::None) {
-                ImGui::Separator();
+                kit::menu_line();
                 kit::gap(2.f);
                 if (kit::button("Remove", {.width = ImGui::GetContentRegionAvail().x})) {
                     tc.transition_type = TransitionType::None;
@@ -3804,7 +3804,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             }
             ImGui::PopStyleVar();
         }
-        ImGui::EndPopup();
+        kit::menu_end();
     }
 
     // ── Past-end dim overlay ──────────────────────────────────────────────────
@@ -4833,7 +4833,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
     // HERE (not in Pass 2) so OpenPopup + BeginPopup share one ID scope, and AFTER
     // the clip menu's OpenPopup so it wins the same-level slot.
     if (s_fxlane_open) { ImGui::OpenPopup("##fxlane_ctx"); s_fxlane_open = false; }
-    if (ImGui::BeginPopup("##fxlane_ctx")) {
+    if (kit::menu_begin("##fxlane_ctx")) {
         bool ok = s_fxlane_ti >= 0 && s_fxlane_ti < (int)state.tracks.size() &&
                   s_fxlane_ci >= 0 && s_fxlane_ci < (int)state.tracks[s_fxlane_ti].clips.size();
         if (ok) {
@@ -4842,25 +4842,25 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 const Clip& se = brick.fx_chain[(size_t)s_fxlane_idx];
                 const BodyFXInfo* bfi = (se.clip_type == ClipType::BodyFX)
                     ? body_fx_find_info(se.body_fx_type) : nullptr;
-                ImGui::TextDisabled("%s", bfi ? bfi->name : fx_type_display(se.fx_type));
-                ImGui::Separator();
+                kit::group_label(bfi ? bfi->name : fx_type_display(se.fx_type));
+                kit::menu_line();
                 int act = 0;   // 0=none 1=dup 3=paste 4=del; Copy applies inline (uses se)
-                if (ImGui::MenuItem("Duplicate")) act = 1;
-                if (ImGui::MenuItem("Copy")) fx_clip_copy(se, fx_brick_is_audio_kind(brick));
-                if (ImGui::MenuItem("Paste after", nullptr, false, fx_clip_can_paste(brick))) act = 3;
-                ImGui::Separator();
-                if (ImGui::MenuItem("Delete")) act = 4;
+                if (kit::menu_item(ico::copy_simple, "Duplicate")) act = 1;
+                if (kit::menu_item(ico::copy, "Copy")) fx_clip_copy(se, fx_brick_is_audio_kind(brick));
+                if (kit::menu_item(ico::clipboard, "Paste after", nullptr, fx_clip_can_paste(brick))) act = 3;
+                kit::menu_line();
+                if (kit::menu_item(ico::trash, "Delete", nullptr, true, false, true)) act = 4;
                 if (act == 1)      fx_chain_duplicate(state, brick, s_fxlane_idx);
                 else if (act == 3) fx_chain_paste(state, brick, s_fxlane_idx);
                 else if (act == 4) fx_chain_delete(state, brick, s_fxlane_idx);
             }
         }
-        ImGui::EndPopup();
+        kit::menu_end();
     }
 
     // Super-diamond unpair menu — pulls members back out of a welded group by
     // nudging their keys one frame apart (just past the grouping tolerance).
-    if (ImGui::BeginPopup("##kf_ctx")) {
+    if (kit::menu_begin("##kf_ctx")) {
         bool ctx_ok = s_kf_ctx.ti >= 0 && s_kf_ctx.ti < (int)state.tracks.size() &&
                       s_kf_ctx.ci >= 0 &&
                       s_kf_ctx.ci < (int)state.tracks[s_kf_ctx.ti].clips.size();
@@ -4912,16 +4912,16 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             if (mems.size() < 2) {
                 ImGui::CloseCurrentPopup();  // weld dissolved meanwhile
             } else {
-                if (ImGui::MenuItem("Unpair all")) {
+                if (kit::menu_item(ico::arrows_split, "Unpair all")) {
                     // Keep the first member in place, spread the rest out.
                     for (size_t i = 1; i < mems.size(); ++i) unpair_one(mems[i]);
                     state.kf_sel_idx = -1;  // selection index likely stale now
                     history_push(state, "Unpair keyframes");
                 }
-                ImGui::Separator();
+                kit::menu_line();
                 for (auto& p : mems) {
                     char lbl[64]; snprintf(lbl, sizeof(lbl), "Unpair %s", p.c_str());
-                    if (ImGui::MenuItem(lbl)) {
+                    if (kit::menu_item(0, lbl)) {
                         unpair_one(p);
                         state.kf_sel_idx = -1;
                         history_push(state, "Unpair keyframe");
@@ -4929,10 +4929,10 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 }
             }
         }
-        ImGui::EndPopup();
+        kit::menu_end();
     }
 
-    if (ImGui::BeginPopup("##clip_ctx")) {
+    if (kit::menu_begin("##clip_ctx")) {
         open_clip_ctx = false;
         int ti = ctx_track, ci = ctx_clip;
         bool valid = ti>=0 && ti<(int)state.tracks.size() &&
@@ -4957,12 +4957,12 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
         if (cc && cc->clip_type==ClipType::Video) {
             bool ext_busy = state.extract_running;
             if (ext_busy) ImGui::BeginDisabled();
-            if (ImGui::MenuItem(ext_busy ? "Ripping audio…" : "Rip audio to new track")) {
+            if (kit::menu_item(ico::music_note, ext_busy ? "Extracting audio…" : "Extract audio to a new track")) {
                 state.extract_source_track = ctx_track;
                 extract_audio_start(state, cc->text);
             }
             if (ext_busy) ImGui::EndDisabled();
-            ImGui::Separator();
+            kit::menu_line();
         }
 
         // ── Make lyric video / Transcribe / Separate (Audio & Video clips) ──────
@@ -4972,7 +4972,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             bool disabled     = busy || !models_ready;
 
             if (disabled) ImGui::BeginDisabled();
-            if (ImGui::MenuItem("Make lyric video")) {
+            if (kit::menu_item(ico::microphone_stage, "Make lyric video")) {
                 std::string cur = active_typography_preset(state);
                 if (cur.empty()) cur = "flash";
                 state.pipeline_on_done = [cur](AppState& st) {
@@ -4981,31 +4981,31 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 };
                 kick_pipeline(state, cc->text, PipelineMode::Both);
             }
-            if (ImGui::MenuItem("Transcribe  (subtitles only)")) {
+            if (kit::menu_item(ico::subtitles, "Subtitles from speech")) {
                 // Build the Subtitles track (ClipType::Subtitle) when transcription
                 // finishes. Without this callback the pipeline ran but nothing
                 // populated the timeline — same bug the Extract Subtitles button hit.
                 state.pipeline_on_done = apply_subtitle_pipeline;
                 kick_pipeline(state, cc->text, PipelineMode::TranscribeOnly);
             }
-            if (ImGui::MenuItem("Separate vocals")) {
+            if (kit::menu_item(ico::waveform, "Separate vocals")) {
                 kick_pipeline(state, cc->text, PipelineMode::SeparateOnly);
             }
             if (disabled) ImGui::EndDisabled();
 
-            ImGui::Separator();
+            kit::menu_line();
         }
 
         // ── Subtitle clips ────────────────────────────────────────────────────
         if (cc && (cc->clip_type==ClipType::Text || cc->clip_type==ClipType::Lyrics)) {
-            if (ImGui::MenuItem("Edit text")) {
+            if (kit::menu_item(ico::text_t, "Edit text")) {
                 s_panel_view = PanelView::Clip;
                 s_edit_focus_next = true;
             }
             // Re-group submenu — only if we have source JSON
             bool has_json = !state.words_json_path.empty() &&
                             fs::exists(state.words_json_path);
-            if (ImGui::BeginMenu("Re-group track as…")) {
+            if (kit::submenu_begin(ico::stack, "Change track type")) {
                 struct { SubtitleMode m; const char* label; } rmodes[] = {
                     {SubtitleMode::Word,    "Word-by-word"},
                     {SubtitleMode::Phrase,  "Phrase  (pauses >0.3s)"},
@@ -5017,21 +5017,21 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 for (auto& rm : rmodes) {
                     bool cur = state.subtitle_mode == rm.m;
                     if (!has_json) ImGui::BeginDisabled();
-                    if (ImGui::MenuItem(rm.label, nullptr, cur)) {
+                    if (kit::menu_item(0, rm.label, nullptr, true, cur)) {
                         state.subtitle_mode = rm.m;
                         apply_subtitle_mode(state);
                         refresh_ctx();   // rebuilt the text track's clips
                         history_push(state, std::string("Grouping — ") + rm.label);
                     }
                 }
-                ImGui::EndMenu();
+                kit::submenu_end();
             }
-            ImGui::Separator();
+            kit::menu_line();
         }
 
         // ── Convert single Effect → Multi-FX ─────────────────────────────────
         if (cc && cc->clip_type == ClipType::Effect) {
-            if (ImGui::MenuItem("Wrap in Video Multi-FX")) {
+            if (kit::menu_item(ico::sparkle, "Turn into an effect stack")) {
                 Clip se    = *cc;
                 cc->clip_type  = ClipType::MultiFX;
                 cc->fx_chain.clear();
@@ -5041,7 +5041,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 cc->fx_chain.push_back(std::move(se));
                 history_push(state, "Wrap in Video Multi-FX");
             }
-            ImGui::Separator();
+            kit::menu_line();
         }
 
         // ── Manage the FX welded to a CONTENT clip (right-clicked the host) ──
@@ -5049,7 +5049,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             std::vector<int> fxk = coupled_fx_of(state, ti, ci);
             if (!fxk.empty()) {
                 bool many = fxk.size() > 1;
-                if (ImGui::MenuItem(many ? "Decouple FX bricks" : "Decouple FX brick")) {
+                if (kit::menu_item(ico::link_break, many ? "Detach effects" : "Detach effect")) {
                     // Lift each freed brick onto its own fresh track just below
                     // the content — a clean, movable global brick. Process high
                     // index first so the earlier indices stay valid.
@@ -5058,30 +5058,30 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     refresh_ctx();   // tracks vector reallocated, clip possibly moved
                     history_push(state, "Decouple FX");
                 }
-                if (ImGui::MenuItem(many ? "Remove FX bricks" : "Remove FX brick")) {
+                if (kit::menu_item(ico::trash, many ? "Remove effects" : "Remove effect", nullptr, true, false, true)) {
                     s_ctx_fx_del_ti = ti; s_ctx_fx_del_cis = fxk;   // deferred erase
                 }
-                ImGui::Separator();
+                kit::menu_line();
             }
         }
 
         // ── Decouple / remove a coupled Multi-FX brick (right-clicked the brick) ──
         if (cc && cc->fx_coupled && is_fx_clip(*cc)) {
-            if (ImGui::MenuItem("Decouple Multi-FX brick")) {
+            if (kit::menu_item(ico::link_break, "Detach effects")) {
                 // Lift the freed brick onto a fresh track just below the content
                 decouple_fx_to_new_track(state, ti, ci);
                 refresh_ctx();   // tracks vector reallocated
                 history_push(state, "Decouple Multi-FX brick");
             }
-            if (ImGui::MenuItem("Remove effect")) {
+            if (kit::menu_item(ico::trash, "Remove effects", nullptr, true, false, true)) {
                 s_ctx_fx_del_ti = ti; s_ctx_fx_del_cis = {ci};      // deferred erase
             }
-            ImGui::Separator();
+            kit::menu_line();
         }
 
         bool trk_locked = ct && ct->locked;
         if (trk_locked) ImGui::BeginDisabled();
-        if (ImGui::MenuItem("Split at playhead", "S")) {
+        if (kit::menu_item(ico::scissors, "Split at playhead", "S")) {
             if (valid) {
                 float cut = state.playhead;
                 if (cut > cc->start+0.02f && cut < cc->end-0.02f) {
@@ -5091,7 +5091,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 }
             }
         }
-        if (ImGui::MenuItem("Duplicate clip")) {
+        if (kit::menu_item(ico::copy_simple, "Duplicate")) {
             if (duplicate_selected_clips(state)) {
                 refresh_ctx();   // clips vector grew — cc dangles (ASan: UAF)
                 history_push(state, "Duplicate clip");
@@ -5106,7 +5106,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 if (state.tracks[sti].clips[sci].group_id != 0) { any_grouped = true; break; }
             }
             if (state.clip_selection.size() >= 2 &&
-                ImGui::MenuItem("Group clips", nullptr, false, !trk_locked)) {
+                kit::menu_item(ico::folder, "Group clips", nullptr, !trk_locked)) {
                 int gid = 0;
                 for (auto& tr : state.tracks)
                     for (auto& c2 : tr.clips)
@@ -5119,7 +5119,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 }
                 history_push(state, "Group clips");
             }
-            if (any_grouped && ImGui::MenuItem("Ungroup", nullptr, false, !trk_locked)) {
+            if (any_grouped && kit::menu_item(ico::folder_open, "Ungroup", nullptr, !trk_locked)) {
                 std::set<int> gids;
                 for (auto& [sti, sci] : state.clip_selection) {
                     if (sti < 0 || sti >= (int)state.tracks.size()) continue;
@@ -5144,7 +5144,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 if (ci + 1 < (int)ct->clips.size() && ct->clips[ci + 1].clip_type == ClipType::Lyrics)
                     mids = {ci, ci + 1};
             }
-            if (mids.size() >= 2 && ImGui::MenuItem("Merge lyric bricks")) {
+            if (mids.size() >= 2 && kit::menu_item(ico::arrows_merge, "Merge lyric lines")) {
                 Clip merged = ct->clips[mids[0]];
                 for (size_t k = 1; k < mids.size(); ++k) {
                     Clip& o = ct->clips[mids[k]];
@@ -5164,35 +5164,35 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             }
         }
         if (valid && cc->clip_type == ClipType::Video &&
-            ImGui::MenuItem(cc->has_crop() ? "Crop clip *" : "Crop clip")) {
+            kit::menu_item(ico::crop, cc->has_crop() ? "Edit crop" : "Crop")) {
             state.selected_track  = ctx_track;
             state.selected_clip   = ci;
             state.crop_edit_track = ctx_track;
             state.crop_edit_clip  = ci;
         }
         if (trk_locked) ImGui::EndDisabled();
-        ImGui::Separator();
-        if (ImGui::MenuItem("Seek to clip start")) {
+        kit::menu_line();
+        if (kit::menu_item(ico::skip_back, "Go to clip start")) {
             if (valid) { seek_to(state, cc->start); }
         }
-        if (ImGui::MenuItem("Seek to clip end")) {
+        if (kit::menu_item(ico::skip_forward, "Go to clip end")) {
             if (valid) { seek_to(state, cc->end); }
         }
-        ImGui::Separator();
+        kit::menu_line();
         if (trk_locked) ImGui::BeginDisabled();
         if (valid) {
             const char* mute_lbl = cc->muted ? "Unmute clip" : "Mute clip";
-            if (ImGui::MenuItem(mute_lbl)) {
+            if (kit::menu_item(ico::speaker_slash, mute_lbl)) {
                 cc->muted = !cc->muted;
                 history_push(state, cc->muted ? "Mute clip" : "Unmute clip");
             }
         }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Delete clip")) {
+        kit::menu_line();
+        if (kit::menu_item(ico::trash, "Delete", nullptr, true, false, true)) {
             if (delete_selected_clips(state)) history_push(state, "Delete clip");
         }
         if (trk_locked) ImGui::EndDisabled();
-        ImGui::EndPopup();
+        kit::menu_end();
     }
 
     // Apply a deferred "Remove FX / Remove effect" requested above — erasing in
@@ -5209,7 +5209,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
     s_ctx_fx_del_ti = -1;
     s_ctx_fx_del_cis.clear();
 
-    if (ImGui::BeginPopup("##track_ctx")) {
+    if (kit::menu_begin("##track_ctx")) {
         open_track_ctx = false;
         int ti = ctx_track;
         bool valid = ti>=0 && ti<(int)state.tracks.size();
@@ -5230,28 +5230,28 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                 ImGui::CloseCurrentPopup();
             }
             rename_open = ImGui::IsItemActive();
-            ImGui::Separator();
+            kit::menu_line();
 
             // ── Track groups (folder rows) ────────────────────────────────
             if (is_group_head(*ct)) {
-                if (ImGui::MenuItem(ct->group_collapsed ? "Expand group"
+                if (kit::menu_item(ico::caret_down, ct->group_collapsed ? "Expand group"
                                                         : "Collapse group")) {
                     ct->group_collapsed = !ct->group_collapsed;
                     history_push(state, ct->group_collapsed ? "Collapse group"
                                                             : "Expand group");
                 }
-                if (ImGui::MenuItem("Ungroup")) {
+                if (kit::menu_item(ico::folder_open, "Ungroup")) {
                     // Delete the folder row; members stay where they are.
                     if (state.selected_track == ti) { state.selected_track = -1; state.selected_clip = -1; }
                     state.tracks.erase(state.tracks.begin() + ti);
                     history_push(state, "Ungroup tracks");
                     ImGui::CloseCurrentPopup();
                 }
-                ImGui::Separator();
+                kit::menu_line();
             } else {
                 int in_grp = group_head_of(state, ti);
                 if (in_grp < 0) {
-                    if (ImGui::MenuItem("New track group")) {
+                    if (kit::menu_item(ico::folder, "New track group")) {
                         Track head;
                         char gn[32];
                         int n_grp = 1;
@@ -5281,7 +5281,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                         char lbl[96];
                         snprintf(lbl, sizeof(lbl), "Add to \"%s\"",
                                  state.tracks[(size_t)above_head].name.c_str());
-                        if (ImGui::MenuItem(lbl)) {
+                        if (kit::menu_item(0, lbl)) {
                             ++state.tracks[(size_t)above_head].group_children;
                             history_push(state, "Add track to group");
                             ImGui::CloseCurrentPopup();
@@ -5291,7 +5291,7 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     Track& gh = state.tracks[(size_t)in_grp];
                     // Only the LAST member can leave cleanly (contiguity).
                     bool last = (in_grp + gh.group_children == ti);
-                    if (ImGui::MenuItem("Remove from group", nullptr, false, last)) {
+                    if (kit::menu_item(ico::folder_open, "Remove from group", nullptr, last)) {
                         --gh.group_children;
                         history_push(state, "Remove track from group");
                         ImGui::CloseCurrentPopup();
@@ -5299,68 +5299,68 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
                     if (!last && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
                         ImGui::SetTooltip("Only the bottom track of a group can leave\n(groups are contiguous)");
                 }
-                ImGui::Separator();
+                kit::menu_line();
             }
         }
 
         // Managed track controls
         if (ct && (ct->managed || is_lyrics_track(*ct))) {
-            if (ImGui::MenuItem("Detach from preset")) {
+            if (kit::menu_item(ico::link_break, "Detach from preset")) {
                 ct->managed = false;
                 ct->kind    = TrackKind::Normal;   // typography no longer owns/regenerates it
                 for (auto& c : ct->clips)          // its lyrics become freestanding (durable)
                     if (c.clip_type == ClipType::Lyrics) c.source_id.clear();
                 history_push(state, "Detach track from preset");
             }
-            ImGui::Separator();
+            kit::menu_line();
         }
 
         // ── Add clip to this track ────────────────────────────────────────────
         if (valid && (!ct || ct->kind == TrackKind::Normal)) {
-            if (ImGui::MenuItem("Add Text Clip")) {
+            if (kit::menu_item(ico::text_t, "Add text")) {
                 add_clip_to_track(state, ti, "", ClipType::Text);
                 s_edit_focus_next = true;
             }
-            if (ImGui::MenuItem("Add Video Clip…")) {
+            if (kit::menu_item(ico::film_strip, "Add video…")) {
                 std::string p = filepicker_open("Add video clip",
                     "Video", "*.mp4 *.mov *.mkv *.avi *.webm");
                 if (!p.empty()) add_clip_to_track(state, ti, p, ClipType::Video);
             }
-            if (ImGui::MenuItem("Add Audio Clip…")) {
+            if (kit::menu_item(ico::music_note, "Add audio…")) {
                 std::string p = filepicker_open("Add audio clip",
                     "Audio", "*.wav *.mp3 *.m4a *.flac *.aac");
                 if (!p.empty()) add_clip_to_track(state, ti, p, ClipType::Audio);
             }
-            ImGui::Separator();
+            kit::menu_line();
         }
 
         if (valid && ti > 0) {
-            if (ImGui::MenuItem("Move up")) {
+            if (kit::menu_item(ico::arrow_up, "Move up")) {
                 std::swap(state.tracks[ti], state.tracks[ti-1]);
                 state.selected_track = ti-1;
                 history_push(state, "Move track up");
             }
         }
         if (valid && ti < (int)state.tracks.size()-1) {
-            if (ImGui::MenuItem("Move down")) {
+            if (kit::menu_item(ico::arrow_down, "Move down")) {
                 std::swap(state.tracks[ti], state.tracks[ti+1]);
                 state.selected_track = ti+1;
                 history_push(state, "Move track down");
             }
         }
-        ImGui::Separator();
+        kit::menu_line();
         if (ct) {
-            if (ImGui::MenuItem(ct->visible ? "Hide track" : "Show track")) {
+            if (kit::menu_item(ico::eye, ct->visible ? "Hide track" : "Show track")) {
                 ct->visible = !ct->visible;
                 history_push(state, "Track visibility");
             }
-            if (ImGui::MenuItem(ct->muted ? "Unmute" : "Mute")) {
+            if (kit::menu_item(ico::speaker_high, ct->muted ? "Unmute" : "Mute")) {
                 ct->muted = !ct->muted;
                 history_push(state, "Track mute");
             }
         }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Delete track", nullptr, false, valid)) {
+        kit::menu_line();
+        if (kit::menu_item(ico::trash, "Delete track", nullptr, valid, false, true)) {
             std::string tname = ct ? ct->name : "";
             if (state.selected_track == ti) { state.selected_track=-1; state.selected_clip=-1; }
             // Deleting a group member shrinks its folder's run (deleting the
@@ -5370,33 +5370,33 @@ void draw_timeline(AppState& state, ImVec2 origin, float total_w, float total_h)
             state.tracks.erase(state.tracks.begin()+ti);
             history_push(state, "Delete track — " + tname);
         }
-        ImGui::EndPopup();
+        kit::menu_end();
     }
 
-    if (ImGui::BeginPopup("##tl_ctx")) {
+    if (kit::menu_begin("##tl_ctx")) {
         open_tl_ctx = false;
         // On a lyrics track, offer the one brick it accepts — at the clicked time.
         if (ctx_track >= 0 && ctx_track < (int)state.tracks.size() &&
             is_lyrics_track(state.tracks[ctx_track])) {
-            if (ImGui::MenuItem("Add lyric brick")) {
+            if (kit::menu_item(ico::microphone_stage, "Add lyric line")) {
                 state.tracks[ctx_track].clips.push_back(make_lyric_brick(state, s_tl_ctx_t));
                 state.selected_track = ctx_track;
                 state.selected_clip  = (int)state.tracks[ctx_track].clips.size() - 1;
                 history_push(state, "Add lyric brick");
             }
-            ImGui::Separator();
+            kit::menu_line();
         }
-        if (ImGui::MenuItem("Add Track")) {
+        if (kit::menu_item(ico::plus, "Add track")) {
             Track t;
             char n[32]; snprintf(n,sizeof(n),"Track %d",(int)state.tracks.size()+1);
             t.name=n; state.tracks.insert(state.tracks.begin(), std::move(t));
             history_push(state, "Add Track");
         }
-        if (ImGui::MenuItem("Add Audio Record Brick"))
+        if (kit::menu_item(ico::microphone, "Record audio here"))
             add_record_brick(state);
-        if (ImGui::MenuItem("Add Video Record Brick"))
+        if (kit::menu_item(ico::video_camera, "Record video here"))
             add_video_record_brick(state);
-        ImGui::EndPopup();
+        kit::menu_end();
     }
 
     ImGui::PopStyleVar(2);

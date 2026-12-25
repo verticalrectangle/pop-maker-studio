@@ -308,31 +308,18 @@ void panel_adjustment(AppState& state, float w) {
         kit::gap(4.f); kit::divider(0.f, 0.f); kit::gap(4.f);
         const RuntimeFXDef* rdef = runtime_fx_find(clip.runtime_fx_id);
         if (rdef) {
-            ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
-            ImGui::Text("Custom FX: %s", rdef->name.c_str());
-            ImGui::PopStyleColor();
-            kit::gap(4.f);
+            kit::group_label(rdef->name.c_str());
 
             clip.runtime_fx_params.resize(rdef->params.size());
-            float sw = w - 72.f;
-
             for (int pi = 0; pi < (int)rdef->params.size(); ++pi) {
                 const RuntimeFXParam& p = rdef->params[pi];
                 ImGui::PushID(30000 + pi);
-                ImGui::SetNextItemWidth(sw);
-                kit::slider(p.label.c_str(), &clip.runtime_fx_params[pi], p.min_val, p.max_val, "%.3f");
+                kit::slider((p.label + "##rfx").c_str(), &clip.runtime_fx_params[pi], p.min_val, p.max_val, "%.3f");
                 if (ImGui::IsItemDeactivatedAfterEdit()) history_push(state, "Runtime FX: " + p.label);
                 ui_slider_home(state, &clip.runtime_fx_params[pi], p.default_val, p.label.c_str());
-                ImGui::SameLine(0.f, 6.f);
-                char rl[24]; snprintf(rl, sizeof(rl), "R##rfx%d", pi);
-                if (kit::button(rl)) {
-                    clip.runtime_fx_params[pi] = p.default_val;
-                    history_push(state, "Runtime FX: reset " + p.label);
-                }
                 ImGui::PopID();
             }
 
-            ImGui::SetNextItemWidth(sw);
             kit::slider("Amount##rfx", &clip.runtime_fx_amount, 0.f, 1.f, "%.2f");
             if (ImGui::IsItemDeactivatedAfterEdit()) history_push(state, "Runtime FX: amount");
             ui_slider_home(state, &clip.runtime_fx_amount, 1.f, "Runtime FX amount");
@@ -345,9 +332,7 @@ void panel_adjustment(AppState& state, float w) {
                 history_push(state, "Remove custom FX");
             }
         } else {
-            ImGui::PushStyleColor(ImGuiCol_Text, kit::color::danger);
-            ImGui::Text("Custom FX '%s' not found", clip.runtime_fx_id.c_str());
-            ImGui::PopStyleColor();
+            kit::notice(kit::Note::Error, ("The custom effect " + clip.runtime_fx_id + " is not installed.").c_str());
         }
     }
 
@@ -409,54 +394,11 @@ void panel_background(AppState& state, float w) {
             static int s_bg_focus = 0;
             if (s_bg_focus >= nc) s_bg_focus = 0;
 
-            ImGui::TextUnformatted("Colors");
-            ImGui::SameLine(0.f, 8.f);
-            ImDrawList* cdl = ImGui::GetWindowDrawList();
-            const float sq = ImGui::GetFrameHeight();
-
-            // Selectable swatches — a click selects the slot (boxed when chosen),
-            // it does NOT open a picker.
+            static const char* names[] = {"Color 1", "Color 2", "Color 3"};
             for (int s = 0; s < nc; ++s) {
-                ImGui::PushID(s);
-                ImVec2 sp = ImGui::GetCursorScreenPos();
-                ImGui::InvisibleButton("##bgcsel", {sq, sq});
+                if (kit::color_field(names[s], cslots[s]).committed) history_push(state, "Backdrop color");
                 if (ImGui::IsItemClicked()) s_bg_focus = s;
-                ImU32 col = IM_COL32((int)(cslots[s][0]*255),(int)(cslots[s][1]*255),
-                                     (int)(cslots[s][2]*255),255);
-                cdl->AddRectFilled(sp, {sp.x+sq, sp.y+sq}, col, 3.f);
-                bool sel = (s_bg_focus == s);
-                cdl->AddRect(sp, {sp.x+sq, sp.y+sq},
-                             sel ? kit::hex(0xFFFFFF) : kit::fade(kit::color::active, 0.78f),
-                             3.f, 0, sel ? 2.f : 1.f);
-                ImGui::PopID();
-                ImGui::SameLine(0.f, 4.f);
             }
-
-            // Colourful picker circle (to the right) — shows the selected colour
-            // and opens a colour picker for it.
-            ImGui::SameLine(0.f, 8.f);
-            {
-                ImVec2 pp = ImGui::GetCursorScreenPos();
-                float r = sq * 0.5f;
-                ImGui::InvisibleButton("##bgpick", {sq, sq});
-                bool hov = ImGui::IsItemHovered();
-                if (ImGui::IsItemClicked()) ImGui::OpenPopup("##bgpickpop");
-                ImU32 col = IM_COL32((int)(cslots[s_bg_focus][0]*255),
-                                     (int)(cslots[s_bg_focus][1]*255),
-                                     (int)(cslots[s_bg_focus][2]*255),255);
-                cdl->AddCircleFilled({pp.x+r, pp.y+r}, r-1.f, col);
-                cdl->AddCircle({pp.x+r, pp.y+r}, r-1.f,
-                               hov ? kit::hex(0xFFFFFF) : kit::fade(kit::color::text_2, 0.82f), 0, 1.5f);
-                if (hov) ImGui::SetTooltip("Edit colour");
-                if (ImGui::BeginPopup("##bgpickpop")) {
-                    if (ImGui::ColorPicker4("##bgpicker", cslots[s_bg_focus],
-                            ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_NoAlpha))
-                        history_push(state, "BG color");
-                    ImGui::EndPopup();
-                }
-            }
-            ImGui::NewLine();
-            kit::gap(4.f);
 
             // Palette shares the selected slot (no separate "Apply to" chips).
             {
@@ -526,12 +468,11 @@ void audio_fx_settings_ui(AppState& state, float w, FXType fx_type, AudioFX& afx
         case FXType::AudioAutotune: {
             static const char* keys[]   = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
             static const char* scales[] = {"Major","Minor","Chromatic"};
-            ImGui::SetNextItemWidth(60.f);
-            if (ImGui::Combo("Key##at_k", &afx.autotune_key, keys, 12))
+            kit::prop_label("Key");
+            if (kit::select("##at_k", &afx.autotune_key, keys))
                 history_push(state, "Autotune key");
-            ImGui::SameLine(0.f, 8.f);
-            ImGui::SetNextItemWidth(90.f);
-            if (ImGui::Combo("Scale##at_sc", &afx.autotune_scale, scales, 3))
+            kit::prop_label("Scale");
+            if (kit::select("##at_sc", &afx.autotune_scale, scales))
                 history_push(state, "Autotune scale");
             ImGui::SetNextItemWidth(bar_w);
             kit::slider("##at_sp", &afx.autotune_speed, 0.f, 200.f, "Snap speed %.0f ms");
@@ -694,7 +635,7 @@ void audio_fx_settings_ui(AppState& state, float w, FXType fx_type, AudioFX& afx
             } else if (afx.voice_model_path.empty()) {
                 kit::text(kit::Text::Caption, "Load a model below, then hit Convert.", kit::color::text_3);
             } else {
-                kit::text_wrapped(kit::Text::Caption, "No audio clips overlap this brick on the timeline.", kit::color::text_3);
+                kit::text_wrapped(kit::Text::Caption, "No audio under this effect in the timeline.", kit::color::text_3);
             }
 
             kit::gap(10.f);
@@ -1336,6 +1277,55 @@ void panel_multifx(AppState& state, float w) {
     panel_multifx_for(state, w, state.selected_track, state.selected_clip);
 }
 
+// ── Effect chain rows ────────────────────────────────────────────────────────
+// Shared by the picture and audio chains. Changes are collected while the rows
+// draw and applied after the loop.
+static constexpr float CHAIN_BUTTONS_W = 3.f * 24.f;
+struct ChainActions { int remove = -1, duplicate = -1, paste = -1, up = -1, down = -1; };
+
+static void chain_row(Clip& brick, int i, const char* name, float h, float w, ChainActions& act) {
+    const bool sel = brick.fx_chain_selected == i;
+    if (ImGui::InvisibleButton("##row", {w, h})) brick.fx_chain_selected = i;
+    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (sel || ImGui::IsItemHovered())
+        dl->AddRectFilled(a, b, sel ? kit::color::accent_soft : kit::color::hover, kit::radius::s);
+    if (kit::draw_text(dl, kit::Text::Label, {a.x + 8.f, a.y}, {b.x - 6.f, b.y}, sel ? kit::color::text : kit::color::text_2, name))
+        kit::tip(name);
+    if (kit::menu_context("##row_menu")) {
+        Clip& se = brick.fx_chain[(size_t)i];
+        if (kit::menu_item(ico::copy_simple, "Duplicate")) act.duplicate = i;
+        if (kit::menu_item(ico::copy, "Copy")) fx_clip_copy(se, brick.clip_type == ClipType::AudioMultiFX);
+        if (kit::menu_item(ico::clipboard, "Paste after", nullptr, fx_clip_can_paste(brick))) act.paste = i;
+        kit::menu_line();
+        if (kit::menu_item(ico::trash, "Delete", nullptr, true, false, true)) act.remove = i;
+        kit::menu_end();
+    }
+}
+
+static void chain_buttons(const Clip& brick, int i, ChainActions& act) {
+    const int n = (int)brick.fx_chain.size();
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 2.f);
+    if (kit::icon_button("##up", ico::caret_up, "Move up", {.size = 24.f, .icon_size = 14.f, .disabled = i == 0})) act.up = i;
+    ImGui::SameLine(0.f, 0.f);
+    if (kit::icon_button("##down", ico::caret_down, "Move down", {.size = 24.f, .icon_size = 14.f, .disabled = i + 1 >= n})) act.down = i;
+    ImGui::SameLine(0.f, 0.f);
+    if (kit::icon_button("##del", ico::x, "Remove effect", {.size = 24.f, .icon_size = 14.f})) act.remove = i;
+}
+
+static void chain_apply(AppState& state, Clip& brick, const ChainActions& act) {
+    if (const int from = std::max(act.up, act.down); from >= 0) {
+        const int to = act.up >= 0 ? from - 1 : from + 1;
+        std::swap(brick.fx_chain[(size_t)from], brick.fx_chain[(size_t)to]);
+        if (brick.fx_chain_selected == from)    brick.fx_chain_selected = to;
+        else if (brick.fx_chain_selected == to) brick.fx_chain_selected = from;
+        history_push(state, "Reorder effects");
+    }
+    if (act.remove >= 0)    fx_chain_delete(state, brick, act.remove);
+    if (act.duplicate >= 0) fx_chain_duplicate(state, brick, act.duplicate);
+    if (act.paste >= 0)     fx_chain_paste(state, brick, act.paste);
+}
+
 // Explicit-target variant: the host clip's FX tab inspects the coupled brick
 // while the CONTENT stays selected.
 void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
@@ -1360,8 +1350,6 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
 
     float brick_dur = fmaxf(0.01f, brick.end - brick.start);
 
-    // Per-effect right-click actions, collected during the row loop, applied after.
-    int  dup_idx = -1, paste_idx = -1;
     bool paste_append = false;
 
     // ── Add Effect dropdown ────────────────────────────────────────────────
@@ -1379,7 +1367,7 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
         }
         // Body FX section — always glass within MultiFX
         ImGui::Separator();
-        kit::text(kit::Text::Caption, "Body FX  (glass only)", kit::fade(kit::color::ok, 0.63f));
+        kit::group_label("Body effects");
         {
             int n_bfx = body_fx_info_count();
             const BodyFXInfo* bfx_list = body_fx_info_list();
@@ -1406,7 +1394,7 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
         }
         // Shader FX section
         ImGui::Separator();
-        kit::text(kit::Text::Caption, "Shader FX", kit::fade(kit::color::accent, 0.63f));
+        kit::group_label("Shader effects");
         {
             const char* last_shader_cat = nullptr;
             for (int k = 0; k < k_n_shader_fx; ++k) {
@@ -1430,70 +1418,30 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
     }
     if (fx_clip_can_paste(brick)) {
         ImGui::SameLine();
-        if (kit::button("Paste FX", {.height = kit::metric::row_small})) paste_append = true;
+        if (kit::button("Paste effect", {.icon = ico::clipboard})) paste_append = true;
     }
     kit::gap(8.f);
 
     // ── Chain list ─────────────────────────────────────────────────────────
-    int del_idx = -1, swap_a = -1, swap_b = -1;
-    const float del_btn_reserve = 22.f;  // SmallButton "x" + SameLine gap
+    ChainActions act;
     for (int i = 0; i < (int)brick.fx_chain.size(); ++i) {
         Clip& se = brick.fx_chain[i];
         bool sel = (brick.fx_chain_selected == i);
         ImGui::PushID(i);
 
-        // Row background
-        ImVec2 row_pos = ImGui::GetCursorScreenPos();
-        float row_h   = 28.f;
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        if (sel) {
-            ImU32 sel_bg = (se.clip_type == ClipType::BodyFX)
-                ? kit::fade(kit::color::raised, 0.71f) : kit::fade(kit::color::raised, 0.71f);
-            dl->AddRectFilled(row_pos, {row_pos.x + w, row_pos.y + row_h}, sel_bg, 3.f);
-        }
-
-        // Up/down reorder buttons (compact)
-        ImGui::SetCursorScreenPos({row_pos.x + 2.f, row_pos.y + 5.f});
-        ImGui::BeginGroup();
-        if (kit::button("^", {.height = kit::metric::row_small}) && i > 0)                        { swap_a = i-1; swap_b = i; }
-        ImGui::SameLine(0.f, 2.f);
-        if (kit::button("v", {.height = kit::metric::row_small}) && i < (int)brick.fx_chain.size()-1) { swap_a = i; swap_b = i+1; }
-        ImGui::EndGroup();
-
-        // Effect name (click to select)
-        ImGui::SameLine(0.f, 6.f);
+        const float row_h = 28.f;
         const char* entry_name = nullptr;
-        ImU32 name_col;
         if (se.clip_type == ClipType::BodyFX) {
             const BodyFXInfo* bfi = body_fx_find_info(se.body_fx_type);
-            entry_name = bfi ? bfi->name : "Body FX";
-            name_col = sel ? kit::color::ok : kit::color::ok;
+            entry_name = bfi ? bfi->name : "Body effect";
         } else {
             entry_name = fx_type_display(se.fx_type);
-            name_col = sel ? kit::color::warn : kit::color::text;
         }
-        ImGui::PushStyleColor(ImGuiCol_Text, name_col);
-        if (ImGui::Selectable(entry_name, sel,
-                              ImGuiSelectableFlags_DontClosePopups, {80.f, row_h}))
-            brick.fx_chain_selected = i;
-        ImGui::PopStyleColor();
-
-        // Right-click → per-effect actions, headed by the effect's NAME so there's
-        // no doubt which one you're acting on (Chroma Key vs Chroma Melt, etc.).
-        if (ImGui::BeginPopupContextItem("##fxrowctx")) {
-            ImGui::TextDisabled("%s", entry_name);
-            ImGui::Separator();
-            if (ImGui::MenuItem("Duplicate")) dup_idx = i;
-            if (ImGui::MenuItem("Copy")) fx_clip_copy(se, false);
-            if (ImGui::MenuItem("Paste after", nullptr, false, fx_clip_can_paste(brick)))
-                paste_idx = i;
-            ImGui::Separator();
-            if (ImGui::MenuItem("Delete")) del_idx = i;
-            ImGui::EndPopup();
-        }
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        chain_row(brick, i, entry_name, row_h, w * 0.42f, act);
 
         // Duration mini-bar
-        ImGui::SameLine(0.f, 6.f);
+        ImGui::SameLine(0.f, 8.f);
         {
             // One handle is active at a time, so a single "gesture changed
             // something" flag is enough to push undo once per drag. s_bar_handle
@@ -1504,9 +1452,9 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
             float rel_end_eff = (se.rel_end <= 0.f) ? brick_dur : se.rel_end;
             ImVec2 cp = ImGui::GetCursorScreenPos();
             float x0  = cp.x;
-            float y0  = cp.y + 8.f;
-            float bh  = row_h - 16.f;
-            float bar_w = ImGui::GetContentRegionAvail().x - del_btn_reserve;
+            float y0  = cp.y + 10.f;
+            float bh  = row_h - 20.f;
+            float bar_w = ImGui::GetContentRegionAvail().x - CHAIN_BUTTONS_W - 8.f;
             if (bar_w < 10.f) bar_w = 10.f;
 
             // Reserve the whole bar as a single item so the layout grows cleanly
@@ -1555,7 +1503,7 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
 
             // Track background, active region, and edge handles (raw draw).
             dl->AddRectFilled({x0, y0}, {x0 + bar_w, y0 + bh}, kit::fade(kit::color::raised, 0.78f), 2.f);
-            ImU32 bar_col = sel ? kit::fade(kit::color::warn, 0.86f) : kit::fade(kit::color::warn, 0.71f);
+            ImU32 bar_col = sel ? kit::color::accent : kit::color::text_3;
             dl->AddRectFilled({rx0, y0}, {rx1, y0 + bh}, bar_col, 2.f);
             bool near_edge = ImGui::IsItemHovered() &&
                 (fabsf(mx - rx0) <= 8.f || fabsf(mx - rx1) <= 8.f);
@@ -1567,27 +1515,18 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
         }
 
         // Delete button
-        ImGui::SameLine(0.f, 4.f);
-        if (kit::button("x", {.height = kit::metric::row_small})) del_idx = i;
+        ImGui::SameLine(0.f, 8.f);
+        chain_buttons(brick, i, act);
 
         ImGui::PopID();
     }
 
-    // Apply pending swap / delete
-    if (swap_a >= 0) {
-        std::swap(brick.fx_chain[swap_a], brick.fx_chain[swap_b]);
-        if (brick.fx_chain_selected == swap_a) brick.fx_chain_selected = swap_b;
-        else if (brick.fx_chain_selected == swap_b) brick.fx_chain_selected = swap_a;
-        history_push(state, "Multi-FX: reorder");
-    }
-    if (del_idx >= 0)      fx_chain_delete(state, brick, del_idx);
-    if (dup_idx >= 0)      fx_chain_duplicate(state, brick, dup_idx);
-    if (paste_idx >= 0)    fx_chain_paste(state, brick, paste_idx);
-    else if (paste_append) fx_chain_paste(state, brick, -1);
+    if (paste_append) act.paste = (int)brick.fx_chain.size();
+    chain_apply(state, brick, act);
 
     if (brick.fx_chain.empty()) {
         kit::gap(12.f);
-        kit::text_wrapped(kit::Text::Caption, "No effects yet — use 'Add Effect' above.", kit::color::text_2);
+        kit::text_wrapped(kit::Text::Caption, "No effects yet. Add one above.", kit::color::text_2);
         glass_host_layout(state, brick, w, b_ti);
         return;
     }
@@ -1818,7 +1757,7 @@ void panel_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
 
     kit::gap(12.f); kit::divider(0.f, 0.f); kit::gap(8.f);
     if (track.locked) ImGui::BeginDisabled();
-    if (kit::button("Delete Video Multi-FX brick")) {
+    if (kit::button("Delete effects", {.kind = kit::Kind::Ghost, .icon = ico::trash})) {
         if (track.locked) ImGui::EndDisabled();
         track.clips.erase(track.clips.begin() + b_ci);
         if (state.selected_track == b_ti && state.selected_clip == b_ci)
@@ -1845,63 +1784,20 @@ void panel_audio_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
     if (brick.clip_type != ClipType::AudioMultiFX) return;
 
     kit::gap(8.f);
-    kit::text(kit::Text::Caption, "Audio Multi-FX", kit::color::ok);
-    ImGui::SameLine(0.f, 8.f);
-    bool is_glass = fx_clip_is_glass(state, b_ti, brick);
-    kit::text(kit::Text::Caption, is_glass ? "GLASS" : "GLOBAL", is_glass ? kit::color::accent
-                                                  : kit::color::accent);
-    ImGui::PushStyleColor(ImGuiCol_Text, kit::color::text_2);
-    ImGui::TextWrapped("%s  \xc2\xb7  %.2fs \xe2\x80\x93 %.2fs  \xc2\xb7  %d effect%s \xc2\xb7 played live",
-        track.name.c_str(), brick.start, brick.end,
-        (int)brick.fx_chain.size(), brick.fx_chain.size() == 1 ? "" : "s");
-    ImGui::PopStyleColor();
-    kit::gap(4.f); kit::divider(0.f, 0.f); kit::gap(8.f);
-
-    float sw = w;
-    int remove_idx = -1, move_up = -1, move_dn = -1, dup_idx = -1, paste_idx = -1;
-    bool paste_append = false;
+    kit::text(kit::Text::Strong, "Audio effects");
+    kit::text(kit::Text::Caption, fx_clip_is_glass(state, b_ti, brick) ? "Applies to the clip under it" : "Applies to every track below",
+              kit::color::text_3);
+    kit::gap(kit::space::s);
+    ChainActions act;
     for (int i = 0; i < (int)brick.fx_chain.size(); ++i) {
-        Clip& se = brick.fx_chain[(size_t)i];
         ImGui::PushID(31000 + i);
-        bool selrow = brick.fx_chain_selected == i;
-        if (ImGui::Selectable(fx_type_display(se.fx_type), selrow, 0, {sw - 70.f, 0.f}))
-            brick.fx_chain_selected = i;
-        // Right-click → per-effect actions, headed by the effect's NAME (no confusion).
-        if (ImGui::BeginPopupContextItem("##afxrowctx")) {
-            ImGui::TextDisabled("%s", fx_type_display(se.fx_type));
-            ImGui::Separator();
-            if (ImGui::MenuItem("Duplicate")) dup_idx = i;
-            if (ImGui::MenuItem("Copy")) fx_clip_copy(se, true);
-            if (ImGui::MenuItem("Paste after", nullptr, false, fx_clip_can_paste(brick)))
-                paste_idx = i;
-            ImGui::Separator();
-            if (ImGui::MenuItem("Delete")) remove_idx = i;
-            ImGui::EndPopup();
-        }
-        ImGui::SameLine(sw - 62.f);
-        if (kit::button("^") && i > 0) move_up = i;
-        ImGui::SameLine(0.f, 2.f);
-        if (kit::button("v") && i + 1 < (int)brick.fx_chain.size()) move_dn = i;
-        ImGui::SameLine(0.f, 6.f);
-        if (kit::button("\xc3\x97")) remove_idx = i;
+        chain_row(brick, i, fx_type_display(brick.fx_chain[(size_t)i].fx_type), 28.f, w - CHAIN_BUTTONS_W - 8.f, act);
+        ImGui::SameLine(0.f, 8.f);
+        chain_buttons(brick, i, act);
         ImGui::PopID();
     }
-    if (fx_clip_can_paste(brick)) {
-        if (kit::button("Paste FX")) paste_append = true;
-    }
-    if (move_up > 0) {
-        std::swap(brick.fx_chain[move_up], brick.fx_chain[move_up - 1]);
-        brick.fx_chain_selected = move_up - 1;
-        history_push(state, "Audio Multi-FX: reorder");
-    } else if (move_dn >= 0) {
-        std::swap(brick.fx_chain[move_dn], brick.fx_chain[move_dn + 1]);
-        brick.fx_chain_selected = move_dn + 1;
-        history_push(state, "Audio Multi-FX: reorder");
-    }
-    if (remove_idx >= 0)   fx_chain_delete(state, brick, remove_idx);
-    if (dup_idx >= 0)      fx_chain_duplicate(state, brick, dup_idx);
-    if (paste_idx >= 0)    fx_chain_paste(state, brick, paste_idx);
-    else if (paste_append) fx_chain_paste(state, brick, -1);
+    if (fx_clip_can_paste(brick) && kit::button("Paste effect", {.icon = ico::clipboard})) act.paste = (int)brick.fx_chain.size();
+    chain_apply(state, brick, act);
 
     // Default to the first entry — see the video Multi-FX panel note (agent-
     // built / freshly loaded chains arrive with fx_chain_selected = -1).
@@ -1921,7 +1817,7 @@ void panel_audio_multifx_for(AppState& state, float w, int b_ti, int b_ci) {
 
     kit::gap(12.f); kit::divider(0.f, 0.f); kit::gap(8.f);
     if (track.locked) ImGui::BeginDisabled();
-    if (kit::button("Delete Audio Multi-FX brick")) {
+    if (kit::button("Delete effects", {.kind = kit::Kind::Ghost, .icon = ico::trash})) {
         if (track.locked) ImGui::EndDisabled();
         track.clips.erase(track.clips.begin() + b_ci);
         if (state.selected_track == b_ti && state.selected_clip == b_ci)
@@ -1940,9 +1836,9 @@ void audio_chain_entry_params_ui(AppState& state, Clip& se, float sw) {
     AudioFX& fx = se.audio_fx;
     auto slider = [&](const char* id, const char* lbl, float* v, float lo, float hi,
                       const char* fmt, const char* hist) {
-        kit::group_label(lbl);
-        ImGui::SetNextItemWidth(sw);
-        kit::slider(id, v, lo, hi, fmt);
+        char row[64];
+        snprintf(row, sizeof(row), "%s%s", lbl, id);
+        kit::slider(row, v, lo, hi, fmt);
         if (ImGui::IsItemDeactivatedAfterEdit()) history_push(state, hist);
         ui_slider_home(state, v, struct_field_default(se, v), hist);
         kit::gap(4.f);
@@ -1951,13 +1847,11 @@ void audio_chain_entry_params_ui(AppState& state, Clip& se, float sw) {
         case FXType::AudioAutotune: {
             static const char* keys[] = {"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
             static const char* scales[] = {"Major","Minor","Chromatic"};
-            kit::group_label("Key");
-            ImGui::SetNextItemWidth(sw * 0.5f);
-            if (ImGui::Combo("##at_key", &fx.autotune_key, keys, 12))
+            kit::prop_label("Key");
+            if (kit::select("##at_key", &fx.autotune_key, keys))
                 history_push(state, "Autotune: key");
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(sw * 0.45f);
-            if (ImGui::Combo("##at_scale", &fx.autotune_scale, scales, 3))
+            kit::prop_label("Scale");
+            if (kit::select("##at_scale", &fx.autotune_scale, scales))
                 history_push(state, "Autotune: scale");
             kit::gap(4.f);
             slider("##at_speed", "Glide (0 = hard snap)", &fx.autotune_speed,

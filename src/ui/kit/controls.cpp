@@ -20,7 +20,16 @@ void begin_frame() {
     s_animating = false;
     thumbs_begin_frame();
 }
-void end_frame() { toasts_draw(); }
+void end_frame() {
+    toasts_draw();
+    // Escape closes the topmost menu or picker, after everything under it has
+    // seen that a popup owns the key. Sheets handle it themselves.
+    ImGuiContext& g = *GImGui;
+    if (g.OpenPopupStack.Size > 0 && ImGui::IsKeyPressed(ImGuiKey_Escape, false) && g.ActiveId == 0 && g.ActiveIdPreviousFrame == 0) {
+        ImGuiWindow* top = g.OpenPopupStack.back().Window;
+        if (top && !(top->Flags & ImGuiWindowFlags_Modal)) ImGui::ClosePopupToLevel(g.OpenPopupStack.Size - 1, true);
+    }
+}
 void keep_awake() { s_animating = true; }
 bool animating() { return s_animating || s_animated_last; }
 void shutdown() { thumbs_shutdown(); }

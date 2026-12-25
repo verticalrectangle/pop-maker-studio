@@ -341,20 +341,20 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
         // Right-click: context menu
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
             ImGui::OpenPopup("##agent_log_ctx");
-        if (ImGui::BeginPopup("##agent_log_ctx")) {
+        if (kit::menu_begin("##agent_log_ctx")) {
             ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0x1e, 0x1f, 0x2e, 245));
-            if (ImGui::MenuItem("Copy", "Ctrl+C", false, sel_has())) {
+            if (kit::menu_item(ico::copy, "Copy", "Ctrl+C", sel_has())) {
                 std::string t = sel_text();
                 if (!t.empty()) ImGui::SetClipboardText(t.c_str());
                 sel_clear();
             }
-            if (ImGui::MenuItem("Select All", nullptr, false, !s_disp.empty())) {
+            if (kit::menu_item(ico::selection_all, "Select all", nullptr, !s_disp.empty())) {
                 s_sel_ar = 0;
                 s_sel_ao = 0;
                 s_sel_hr = (int)s_disp.size() - 1;
                 s_sel_ho = (int)s_disp.back().size();
             }
-            if (ImGui::MenuItem("Copy All", nullptr, false, !s_disp.empty())) {
+            if (kit::menu_item(ico::copy, "Copy all", nullptr, !s_disp.empty())) {
                 std::string all;
                 for (size_t k = 0; k < s_disp.size(); ++k) {
                     all += s_disp[k];
@@ -363,7 +363,7 @@ void draw_agent_log(AppState& state, float panel_w, float panel_h) {
                 ImGui::SetClipboardText(all.c_str());
             }
             ImGui::PopStyleColor();
-            ImGui::EndPopup();
+            kit::menu_end();
         }
 
         // Ctrl+C / Ctrl+Shift+C copy the selection while hovering the log
@@ -525,7 +525,7 @@ void draw_agent_input(AppState& state, float panel_w) {
         }
         ImGui::OpenPopup("##agent_in_ctx");
     }
-    if (ImGui::BeginPopup("##agent_in_ctx")) {
+    if (kit::menu_begin("##agent_in_ctx")) {
         ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0x1e, 0x1f, 0x2e, 245));
         const int len = (int)strlen(s_input);
         int a = std::clamp(s_ctx_sel0, 0, len);
@@ -541,18 +541,18 @@ void draw_agent_input(AppState& state, float panel_w) {
                 s_refocus = true;
             }
         };
-        if (ImGui::MenuItem("Cut", "Ctrl+X", false, has_sel)) {
+        if (kit::menu_item(ico::scissors, "Cut", "Ctrl+X", has_sel)) {
             std::string sub(s_input + a, (size_t)(b - a));
             ImGui::SetClipboardText(sub.c_str());
             memmove(s_input + a, s_input + b, (size_t)(len - b) + 1);
             apply(a);
         }
-        if (ImGui::MenuItem("Copy", "Ctrl+C", false, has_sel)) {
+        if (kit::menu_item(ico::copy, "Copy", "Ctrl+C", has_sel)) {
             std::string sub(s_input + a, (size_t)(b - a));
             ImGui::SetClipboardText(sub.c_str());
         }
         const char* cb = ImGui::GetClipboardText();
-        if (ImGui::MenuItem("Paste", "Ctrl+V", false, cb && *cb)) {
+        if (kit::menu_item(ico::clipboard, "Paste", "Ctrl+V", cb && *cb)) {
             std::string out(s_input, (size_t)a);
             out += cb;
             out.append(s_input + b);
@@ -562,15 +562,15 @@ void draw_agent_input(AppState& state, float panel_w) {
             memcpy(s_input, out.c_str(), out.size() + 1);
             apply(std::min(a + (int)strlen(cb), (int)out.size()));
         }
-        ImGui::Separator();
-        if (ImGui::MenuItem("Select All", nullptr, false, len > 0)) {
+        kit::menu_line();
+        if (kit::menu_item(ico::selection_all, "Select all", nullptr, len > 0)) {
             if (ImGuiInputTextState* st = ImGui::GetInputTextState(input_id)) {
                 st->ReloadUserBufAndSelectAll();
                 s_refocus = true;
             }
         }
         ImGui::PopStyleColor();
-        ImGui::EndPopup();
+        kit::menu_end();
     }
 
     ImGui::SameLine(0.f, 6.f);

@@ -289,21 +289,21 @@ void draw_terminal_panel(AppState& state, float panel_w, float panel_h) {
         }
         // Right-click: context menu
         if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) ImGui::OpenPopup("##term_ctx");
-        if (ImGui::BeginPopup("##term_ctx")) {
+        if (kit::menu_begin("##term_ctx")) {
             ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0x1e, 0x1f, 0x2e, 245));
-            if (ImGui::MenuItem("Copy",  "Ctrl+Shift+C", false, sel_has())) sel_copy();
+            if (kit::menu_item(ico::copy, "Copy", "Ctrl+Shift+C", sel_has())) sel_copy();
             ImGui::BeginDisabled();
-            ImGui::MenuItem("Cut", "Ctrl+Shift+X");
+            kit::menu_item(ico::scissors, "Cut", "Ctrl+Shift+X");
             ImGui::EndDisabled();
-            ImGui::Separator();
+            kit::menu_line();
             const char* cb = ImGui::GetClipboardText();
             bool has_cb = cb && *cb;
-            if (ImGui::MenuItem("Paste", "Ctrl+Shift+V", false, has_cb)) {
+            if (kit::menu_item(ico::clipboard, "Paste", "Ctrl+Shift+V", has_cb)) {
                 terminal_write(s_term, cb, std::strlen(cb));
                 s_term.scroll_offset = 0;
             }
             ImGui::PopStyleColor();
-            ImGui::EndPopup();
+            kit::menu_end();
         }
     }
 

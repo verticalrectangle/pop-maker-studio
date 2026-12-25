@@ -10,6 +10,8 @@
 #include <deque>
 #include <string>
 #include <chrono>
+#include <utility>
+#include <vector>
 #include <filesystem>
 
 #include "app.h"
@@ -142,6 +144,28 @@ static void apply_scale(GLFWwindow* window) {
     io.DisplayFramebufferScale = {(float)fw / io.DisplaySize.x, (float)fh / io.DisplaySize.y};
 }
 
+// A quick Ctrl+S can press S and release Ctrl within one frame. ImGui would see
+// a bare S, so a modifier released after an unread key press, and everything
+// behind it, waits for the next frame.
+struct KeyEvent { int key, scancode, action, mods; };
+static std::vector<KeyEvent> s_deferred_keys;
+static bool s_unread_press = false;
+
+static void on_key(GLFWwindow* w, int k, int sc, int a, int m) {
+    s_last_input = wall_now();
+    const bool modifier = k >= GLFW_KEY_LEFT_SHIFT && k <= GLFW_KEY_RIGHT_SUPER;
+    if (!s_deferred_keys.empty() || (modifier && a == GLFW_RELEASE && s_unread_press)) {
+        s_deferred_keys.push_back({k, sc, a, m});
+        return;
+    }
+    if (!modifier && a == GLFW_PRESS) s_unread_press = true;
+    ImGui_ImplGlfw_KeyCallback(w, k, sc, a, m);
+}
+static void replay_deferred_keys(GLFWwindow* w) {   // right after NewFrame()
+    s_unread_press = false;
+    for (const KeyEvent& e : std::exchange(s_deferred_keys, {})) on_key(w, e.key, e.scancode, e.action, e.mods);
+}
+
 static void install_input_callbacks(GLFWwindow* window) {
     glfwSetWindowFocusCallback(window, [](GLFWwindow* w, int f) { s_last_input = wall_now(); ImGui_ImplGlfw_WindowFocusCallback(w, f); });
     glfwSetCursorEnterCallback(window, [](GLFWwindow* w, int e) { s_last_input = wall_now(); ImGui_ImplGlfw_CursorEnterCallback(w, e); });
@@ -151,7 +175,7 @@ static void install_input_callbacks(GLFWwindow* window) {
     });
     glfwSetMouseButtonCallback(window, [](GLFWwindow* w, int b, int a, int m) { s_last_input = wall_now(); ImGui_ImplGlfw_MouseButtonCallback(w, b, a, m); });
     glfwSetScrollCallback(window, [](GLFWwindow* w, double x, double y) { s_last_input = wall_now(); ImGui_ImplGlfw_ScrollCallback(w, x, y); });
-    glfwSetKeyCallback(window, [](GLFWwindow* w, int k, int sc, int a, int m) { s_last_input = wall_now(); ImGui_ImplGlfw_KeyCallback(w, k, sc, a, m); });
+    glfwSetKeyCallback(window, on_key);
     glfwSetCharCallback(window, [](GLFWwindow* w, unsigned c) { s_last_input = wall_now(); ImGui_ImplGlfw_CharCallback(w, c); });
     glfwSetWindowRefreshCallback(window, [](GLFWwindow*) { s_last_input = wall_now(); });
     glfwSetWindowSizeCallback(window, [](GLFWwindow*, int, int) { s_last_input = wall_now(); });
@@ -515,6 +539,7 @@ int main(int argc, char** argv) {
         apply_scale(window);
         ipc_debug_input_tick();  // synthetic mouse steps land after the backend's
         ImGui::NewFrame();
+        replay_deferred_keys(window);
 
         kit::begin_frame();
         if (gallery) kit::gallery();
