@@ -2,8 +2,7 @@
 // it does not depend on where ARKit's mouth loops sit.
 TEXTURE(2) u_src;
 TEXTURE(3) u_wide;
-TEXTURE(4) u_tone;
-TEXTURE(5) u_aux;
+TEXTURE(4) u_mean;
 VARYING(0) in vec4 v_data;
 layout(location = 0) out vec4 o_color;
 
@@ -80,11 +79,10 @@ void main() {
     }
     around = (around + soft) / 18.0;
     soft /= 9.0;
-    vec4 t = textureLod(u_tone, vec2(0.5), 20.0);
-    vec3 skin = t.a > 1e-6 ? t.rgb / t.a : f.ref.rgb;
+    vec3 skin = mean_skin(u_mean);
     vec3 local = weighted(texture(u_wide, uv), skin);
-    vec4 core = textureLod(u_aux, vec2(0.5), 20.0);
-    float own = core.a > 1e-6 ? core.b / core.a : 0.75 * luma(skin);    // the lips' mean luma
+    vec4 bare_lips = texelFetch(u_mean, ivec2(1, 0), 0);
+    float own = bare_lips.r + (1.0 - bare_lips.a) * 0.75 * luma(skin);  // the lips' mean luma
 
     // Where the pixels are clearly skin the edge gives way a little; it never
     // grows. Its softness is the photo's own, so it looks no sharper than the

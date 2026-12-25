@@ -1,7 +1,7 @@
 // Eyeliner: signed distance to variable-width strokes in screen space.
 TEXTURE(2) u_blur;
 TEXTURE(3) u_wide;
-TEXTURE(4) u_tone;
+TEXTURE(4) u_mean;
 VARYING(0) in vec4 v_data;              // x eye index
 layout(location = 0) out vec4 o_color;
 
@@ -35,8 +35,7 @@ void main() {
         return;
     }
     vec2 uv = px * f.target.zw;
-    vec4 t = textureLod(u_tone, vec2(0.5), 20.0);
-    vec3 skin = t.a > 1e-6 ? t.rgb / t.a : f.ref.rgb;
+    vec3 skin = mean_skin(u_mean);
     vec3 local = weighted(texture(u_blur, uv), weighted(texture(u_wide, uv), skin));
     vec3 light = scene_light(local, skin) * clamp(luma(local) / max(luma(skin), 1e-4), 0.3, 1.5);
 

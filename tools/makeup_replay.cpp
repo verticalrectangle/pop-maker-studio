@@ -1,6 +1,7 @@
 // makeup-replay — draws makeup looks onto a recorded face capture with the
 // desktop renderer, offscreen on the real GPU. Usage: docs/ARKIT_REPLAY_QA.md.
 #include "change_skin.h"
+#include "color_steady.h"
 #include "egl_offscreen.h"
 #include "makeup/capture.h"
 #include "makeup/makeup.h"
@@ -44,6 +45,9 @@ const char* kUsage =
     "  --mp4             the whole capture as video, bare face beside the look\n"
     "  --skin X          darken (-1) or lighten (1) the wearer's skin, to test looks\n"
     "  --faces FILE      save the measured faces, for arkit-native-replay --faces\n"
+    "  --steady          every frame: does the makeup change color when the skin does not;\n"
+    "                    each look and its base alone, no images, fails when it does\n"
+    "  --verbose         --steady names every fault\n"
     "  --time            print CPU and GPU time per frame\n";
 
 [[noreturn]] void fail(const std::string& m) {
@@ -156,7 +160,7 @@ int main(int argc, char** argv) {
     const std::string dir = argv[1], out = argv[2], look_arg = argv[3];
     int every = 15;
     std::set<int> only;
-    bool raw = false, sheet = false, mp4 = false, timing = false;
+    bool raw = false, sheet = false, mp4 = false, timing = false, steady = false, verbose = false;
     std::string part, faces;
     float zoom = 2.f, skin = 0.f;
     makeup::RenderOptions opt;
@@ -176,6 +180,8 @@ int main(int argc, char** argv) {
         else if (a == "--sheet") sheet = true;
         else if (a == "--mp4") mp4 = true;
         else if (a == "--time") timing = true;
+        else if (a == "--steady") steady = true;
+        else if (a == "--verbose") verbose = true;
         else if (a == "--faces") faces = value();
         else if (a == "--crop") part = value();
         else if (a == "--zoom") zoom = (float)atof(value().c_str());
@@ -216,7 +222,7 @@ int main(int argc, char** argv) {
     if (!only.empty()) {
         for (int i = 0; i < n; ++i) if (only.erase(cap->frames()[(size_t)i].number)) pick.insert(i);
         if (!only.empty()) fail("no frame f" + std::to_string(*only.begin()));
-    } else {
+    } else if (!steady) {
         for (int i = 0; i < n; i += every) pick.insert(i);
         for (const auto& c : cap->conditions()) pick.insert((c.first + c.last) / 2);
         // Blendshapes in MediaPipe order: blinks 9 and 10, jaw 25, smiles 44 and 45.
@@ -251,11 +257,16 @@ int main(int argc, char** argv) {
     // Filters run in time, so a picked frame is reached through the ones before it.
     constexpr int kLead = 10;
     std::set<int> visit;
-    for (int i = 0; i < n; ++i) if (mp4) visit.insert(i);
+    for (int i = 0; i < n; ++i) if (mp4 || steady) visit.insert(i);
     for (int i : pick) for (int k = std::max(i - kLead, 0); k <= i; ++k) visit.insert(k);
 
     std::ofstream face_file;
     if (!faces.empty()) face_file.open(faces, std::ios::binary);
+    const ColorSteady color;
+    std::vector<ColorSteady::Series> series;
+    if (steady)
+        for (const auto& look : looks)
+            for (const char* part : {" base", ""}) { series.emplace_back(); series.back().name = look.second + part; }
     const auto t0 = Clock::now();
     for (int i : visit) {
         const auto fr = cap->frame_wait(i);
@@ -282,6 +293,30 @@ int main(int argc, char** argv) {
         glBindTexture(GL_TEXTURE_2D, tex[0]);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bare.px.data());
 
+        auto read_back = [&] {
+            Image im(w, h);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[1], 0);
+            glPixelStorei(GL_PACK_ALIGNMENT, 1);
+            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, im.px.data());
+            return im;
+        };
+        if (steady) {
+            opt.time_s = fr->t;
+            if (!fr->face.valid) continue;
+            const ColorSteady::Areas areas = color.find(fr->face);
+            const ColorSteady::Sample was = color.read(areas, bare.px.data());
+            for (size_t k = 0; k < series.size(); ++k) {
+                makeup::RenderOptions one = opt;
+                if (k % 2 == 0) one.solo = "base";
+                const char* status = "";
+                if (!makeup::gl_render(tex[0], tex[1], w, h, fr->face, looks[k / 2].first, one, &status))
+                    fail("f" + std::to_string(number) + ": " + status);
+                color.add(series[k], number, fr->t, was, color.read(areas, read_back().px.data()), verbose);
+            }
+            continue;
+        }
+
         const bool picked = pick.count(i) != 0;
         char name[32];
         snprintf(name, sizeof(name), "f%04d", number);
@@ -305,13 +340,7 @@ int main(int argc, char** argv) {
             glGetQueryObjectui64v(query, GL_QUERY_RESULT, &ns);
             gpu_ms.push_back((double)ns * 1e-6);
             if (!picked && !(mp4 && k == 0)) continue;
-            Image made = bare;
-            if (drawn) {
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
-                glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[1], 0);
-                glPixelStorei(GL_PACK_ALIGNMENT, 1);
-                glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, made.px.data());
-            }
+            const Image made = drawn ? read_back() : bare;
             if (mp4 && k == 0) {
                 const Image l = cut(bare), r = cut(made);
                 if (!video) {
@@ -359,6 +388,7 @@ int main(int argc, char** argv) {
         std::vector<double> warm_g(gpu_ms.begin() + std::min<long>(5, (long)gpu_ms.size()), gpu_ms.end());
         printf("per frame at %dx%d, median: GPU %.2f ms, CPU %.2f ms\n", tw, th, median(warm_g), median(warm_c));
     }
+    const bool good = !steady || ColorSteady::report(series);
     makeup::gl_shutdown();
-    return 0;
+    return good ? 0 : 1;
 }

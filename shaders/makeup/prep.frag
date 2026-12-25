@@ -1,10 +1,9 @@
 // Half resolution, on the mesh.
 // o_skin: camera color in linear light, premultiplied by how much it is skin.
-// o_aux:  r hair strands, g anything that is not skin (hair, frames, brows),
-//         b lip luma × weight, a that weight.
+// o_aux:  r hair strands, g anything that is not skin (hair, frames, brows).
 BLOCK(1) Pass { vec4 size; vec4 blur; } p;
 TEXTURE(2) u_src;
-TEXTURE(3) u_tone;
+TEXTURE(3) u_mean;
 TEXTURE(4) u_skin_map;
 VARYING(0) in vec2 v_uv;
 VARYING(1) in vec3 v_view;
@@ -24,8 +23,7 @@ float line(float s[9]) {
 
 void main() {
     vec2 uv = gl_FragCoord.xy * p.size.xy;
-    vec4 t = textureLod(u_tone, vec2(0.5), 20.0);
-    vec3 skin = t.a > 1e-6 ? t.rgb / t.a : f.ref.rgb;
+    vec3 skin = mean_skin(u_mean);
 
     float r = max(0.32 * f.scale.x, 1.2);
     float fine[9], wide[9];
@@ -54,14 +52,9 @@ void main() {
     float face = smoothstep(0.08, 0.32, dot(normalize(v_nrm), normalize(-v_view)));
     float w = texture(u_skin_map, v_uv).r * face * (1.0 - other) * (1.0 - 0.8 * strand);
 
-    float lip = 0.0;
     vec2 px = uv * f.target.xy;
-    if (px.x > f.lip_box.x && px.x < f.lip_box.z && px.y > f.lip_box.y && px.y < f.lip_box.w) {
-        float o = lip_distance_outer(px), n = lip_distance_inner(px);
-        float mm = 1.0 / f.scale.x;
-        lip = smoothstep(0.8, 1.6, -o * mm) * smoothstep(0.6, 1.4, n * mm);
-        w *= smoothstep(0.3, 1.5, o * mm);
-    }
+    if (px.x > f.lip_box.x && px.x < f.lip_box.z && px.y > f.lip_box.y && px.y < f.lip_box.w)
+        w *= smoothstep(0.3, 1.5, lip_distance_outer(px) / f.scale.x);
     o_skin = vec4(c * w, w);
-    o_aux = vec4(strand, other, luma(c) * lip, lip);
+    o_aux = vec4(strand, other, 0.0, 0.0);
 }

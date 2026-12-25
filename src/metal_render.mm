@@ -2238,8 +2238,9 @@ static int render_legacy(id<MTLCommandBuffer> cb, id<MTLTexture> target, int w, 
     return rc;
 }
 
-bool metal_render_makeup_card(const std::string& look, float amount, int size, const std::string& path,
+bool metal_render_makeup_card(const std::string& look_id, float amount, int size, const std::string& to,
                               const char** why) {
+    const std::string look = look_id, path = to;   // blocks keep a reference as a reference
     auto refuse = [&](const char* s) { *why = s; return false; };
     static std::atomic<bool> busy{false};
     static dispatch_queue_t queue = dispatch_queue_create("makeup.card",

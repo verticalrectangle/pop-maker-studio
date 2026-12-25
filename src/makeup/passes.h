@@ -11,6 +11,8 @@ namespace makeup {
 constexpr int kFine = 2, kCoarse = 8;
 struct TargetSize { int w, h; };
 inline TargetSize scaled(int w, int h, int k) { return {std::max(w / k, 1), std::max(h / k, 1)}; }
+// The mean colors: skin and lips, one pixel each, kept from frame to frame.
+constexpr TargetSize kMeans{2, 1};
 
 enum PassId { kTonePass, kPrepPass, kBlurX, kBlurY, kWideX, kWideY, kPasses };
 struct PassTable { PassUniforms at[kPasses]; };
