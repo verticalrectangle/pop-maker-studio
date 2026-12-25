@@ -1,5 +1,6 @@
 // makeup-replay — draws makeup looks onto a recorded face capture with the
 // desktop renderer, offscreen on the real GPU. Usage: docs/ARKIT_REPLAY_QA.md.
+#include "change_skin.h"
 #include "egl_offscreen.h"
 #include "makeup/capture.h"
 #include "makeup/makeup.h"
@@ -131,23 +132,6 @@ public:
 private:
     std::vector<std::future<void>> jobs_;
 };
-
-// Rough stand-in for another wearer: scales the picture's reflectance the way
-// more or less melanin would, blue most.
-void change_skin(std::vector<uint8_t>& rgba, float k) {
-    const float deep[3] = {1.0f, 1.35f, 1.6f}, fair[3] = {0.25f, 0.4f, 0.45f};
-    uint8_t lut[3][256];
-    for (int c = 0; c < 3; ++c)
-        for (int i = 0; i < 256; ++i) {
-            const float s = (float)i / 255.f;
-            float l = s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
-            l = std::min(l * std::exp(k * (k < 0.f ? deep : fair)[c]), 1.f);
-            const float o = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.f / 2.4f) - 0.055f;
-            lut[c][i] = (uint8_t)std::lround(std::clamp(o, 0.f, 1.f) * 255.f);
-        }
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        for (size_t c = 0; c < 3; ++c) rgba[i + c] = lut[c][rgba[i + c]];
-}
 
 std::set<int> parse_list(const std::string& s) {
     std::set<int> out;
@@ -294,7 +278,7 @@ int main(int argc, char** argv) {
         }
         Image bare(w, h);
         std::memcpy(bare.px.data(), fr->rgba.get(), bare.px.size());
-        if (skin != 0.f) change_skin(bare.px, skin);
+        if (skin != 0.f) change_skin(bare.px.data(), bare.px.size(), skin, 1.f);
         glBindTexture(GL_TEXTURE_2D, tex[0]);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bare.px.data());
 

@@ -6,6 +6,7 @@
 // its distance to the border drawn there is what the eye sees as swimming.
 // Accuracy: distance to contours marked by hand.
 #include "arkit_eyes.h"
+#include "change_skin.h"
 #include "makeup/capture.h"
 #include "makeup/frame.h"
 #include "paths.h"
@@ -29,6 +30,8 @@ const char* kUsage =
     "  --from N, --to N  only these frames, by number in fNNNN.jpg, into the statistics\n"
     "  --lines FILE      one JSON line per frame: the drawn border and the opening, px\n"
     "  --marked FILE     compare with borders marked by hand: {\"<frame>\": [[x, y], ...]}\n"
+    "  --skin X          darken (-1) or lighten (1) the wearer's skin before measuring\n"
+    "  --light X         the same room with X times the light\n"
     "  --verbose         every frame that moves more than 1 px\n";
 
 [[noreturn]] void fail(const std::string& m) {
@@ -164,6 +167,7 @@ int main(int argc, char** argv) {
     int from = 0, to = 1 << 30;
     std::string lines, marked;
     bool verbose = false;
+    float skin = 0.f, light = 1.f;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
         auto value = [&]() -> std::string {
@@ -174,6 +178,8 @@ int main(int argc, char** argv) {
         else if (a == "--to") to = atoi(value().c_str());
         else if (a == "--lines") lines = value();
         else if (a == "--marked") marked = value();
+        else if (a == "--skin") skin = (float)atof(value().c_str());
+        else if (a == "--light") light = (float)atof(value().c_str());
         else if (a == "--verbose") verbose = true;
         else { fputs(kUsage, stderr); fail("unknown option " + a); }
     }
@@ -208,7 +214,14 @@ int main(int argc, char** argv) {
         if (!makeup::face_from_record(rec, verts.empty() ? nullptr : verts.data(), fr.face, &err)) fail(err);
         fr.t = fr.face.t; fr.w = fr.face.w; fr.h = fr.face.h;
         raw = fr.face;
+        fr.face.valid = false;                            // measured below, on the changed picture
         if (!makeup::decode_frame(jpeg.data(), jpeg.size(), fr, &err)) fail(err);
+        fr.face = raw;
+        if (skin != 0.f || light != 1.f) change_skin(fr.rgba.get(), (size_t)fr.w * (size_t)fr.h * 4, skin, light);
+        ArkitPixels px;
+        px.data = fr.rgba.get();
+        px.w = fr.w; px.h = fr.h; px.stride = fr.w * 4; px.rgba = true;
+        if (fr.face.valid) arkit_eyes_update(&fr.face, px);
         if (!fr.face.valid || !fr.face.lips.measured) { last = Shot{}; continue; }
         ms.push_back(fr.face.eyes.det_ms);
         lip_ms.push_back(fr.face.lips.ms);
@@ -305,7 +318,7 @@ int main(int argc, char** argv) {
                     if (e > worst) { worst = e; worst_l = l; worst_j = j; }
                 }
             const float turned = std::acos(std::clamp(s.turn[0] * last.turn[0] + s.turn[1] * last.turn[1] + s.turn[2] * last.turn[2], -1.f, 1.f)) * 57.3f;
-            const bool rest = !flow.empty() && percentiles(flow).med < 2.f && turned < 0.6f && std::fabs(s.jaw - last.jaw) < 0.02f;
+            const bool rest = !flow.empty() && percentiles(flow).p95 < 3.f && turned < 0.6f && std::fabs(s.jaw - last.jaw) < 0.02f;
             auto& to_list = rest ? still : moving;
             to_list.insert(to_list.end(), d.begin(), d.end());
             (rest ? still_n : moving_n) += 1;

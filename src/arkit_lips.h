@@ -44,7 +44,9 @@ private:
     using Strip = Cell[kCols][kRows];
     struct Side {                                       // one lip
         float off[kCols], slide[kCols];                 // skin against the mesh: mm outward, columns along
+        float shift, stretch;                           // what `slide` is made of
         float border[kCols];                            // the border, mm outward from there
+        float drawn[kCols][2];                          // where that was on the last frame, px
         float net[kCols];                               // where the landmarks have it, averaged
         float seen[kCols];                              // seconds of evidence in the average
         Strip mean, last;

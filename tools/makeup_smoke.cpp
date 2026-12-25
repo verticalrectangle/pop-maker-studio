@@ -2,6 +2,8 @@
 // documents, the library on disk, the levers, mask baking, and the renderer on
 // a synthetic head, offscreen. Exit 0 = all of it holds.
 #include "egl_offscreen.h"
+#include "arkit_cam.h"
+#include "arkit_lips.h"
 #include "makeup/frame.h"
 #include "makeup/makeup.h"
 #include "makeup/regions.h"
@@ -387,6 +389,103 @@ static void test_lips() {
     expect(far_mm < 0.5f && near_mm > 5.f, "a turned lip grew: " + std::to_string(far_mm) + " mm");
 }
 
+// The lips of a painted head, followed while the mesh under them jerks about.
+// The skin in the picture never moves, so nothing that is drawn may.
+static void test_lip_tracking() {
+    // The mesh's own line along the border, corner to corner, and a wearer whose
+    // border lies `mm` outside it.
+    static const int kEdge[2][19] = {
+        {190, 396, 186, 104, 107, 108, 96, 94, 92, 21, 541, 543, 545, 557, 556, 553, 635, 826, 639},
+        {190, 407, 117, 120, 122, 278, 287, 271, 262, 28, 697, 706, 722, 713, 571, 569, 566, 837, 639}};
+    struct P { float x, y; };
+    struct Wearer { std::vector<uint8_t> rgba; P border[2][19]; P seam[17]; };
+    const ARKitFace3D truth = head(0.f, false);
+    arkit::Cam cam;
+    cam.setup(truth);
+    auto px = [&](const float* v) { P p{}; cam.to_px(arkit::v3(v[0], v[1], v[2]), p.x, p.y); return p; };
+    auto wearer = [&](float mm) {
+        Wearer w;
+        for (int l = 0; l < 2; ++l)
+            for (int i = 0; i < 19; ++i) {
+                float v[3];
+                std::copy_n(truth.verts[kEdge[l][i]], 3, v);
+                v[1] += (l ? -1e-3f : 1e-3f) * mm * std::sin((float)i / 18.f * 3.14159f);
+                w.border[l][i] = px(v);
+            }
+        for (int i = 0; i < 17; ++i) w.seam[i] = px(truth.verts[kArkitMouthUpper[i]]);
+        auto height = [](const P* p, int n, float x) {
+            int i = 0;
+            while (i < n - 2 && p[i + 1].x < x) ++i;
+            return p[i].y + (p[i + 1].y - p[i].y) * std::clamp((x - p[i].x) / std::max(p[i + 1].x - p[i].x, 1e-3f), 0.f, 1.f);
+        };
+        w.rgba.resize((size_t)W * H * 4, 255);
+        for (int y = 0; y < H; ++y)
+            for (int x = 0; x < W; ++x) {
+                const float fx = (float)x + 0.5f, fy = (float)y + 0.5f;
+                const float up = height(w.border[0], 19, fx), low = height(w.border[1], 19, fx), mid = height(w.seam, 17, fx);
+                const bool across = fx > w.border[0][0].x && fx < w.border[0][18].x;
+                const float lip = across ? std::clamp(std::min(fy - up, low - fy) / 5.f + 0.5f, 0.f, 1.f) : 0.f;
+                const float dark = across ? 0.35f * std::exp(-(fy - mid) * (fy - mid) / 8.f) : 0.f;
+                const float skin_grain = 6.f * std::sin(fx * 0.21f + 2.f * std::sin(fy * 0.13f)) * std::sin(fy * 0.17f);
+                const float skin[3] = {205.f, 150.f, 125.f}, red[3] = {190.f, 105.f, 110.f};
+                for (int c = 0; c < 3; ++c)
+                    w.rgba[((size_t)y * W + (size_t)x) * 4 + (size_t)c] =
+                        (uint8_t)std::clamp((skin[c] + (red[c] - skin[c]) * lip) * (1.f - dark) + skin_grain, 0.f, 255.f);
+            }
+        return w;
+    };
+    // Landmarks as wrong as they come: both borders `off` px too far in.
+    auto landmarks = [&](const Wearer& w, float off) {
+        LipLandmarks n{};
+        for (int l = 0; l < 2; ++l)
+            for (int j = 0; j < kMpLipPts; ++j) {
+                const int i = (int)std::lround((float)j * 1.8f), k = (int)std::lround((float)j * 1.6f);
+                const float in = j == 0 || j == kMpLipPts - 1 ? 0.f : off;
+                n.p[0][l][j][0] = w.border[l][i].x; n.p[0][l][j][1] = w.border[l][i].y + (l ? -in : in);
+                n.p[1][l][j][0] = w.seam[k].x; n.p[1][l][j][1] = w.seam[k].y;
+            }
+        return n;
+    };
+    LipTracker lips;
+    ARKitFace3D f;
+    auto step = [&](const Wearer& w, float jerk_mm, float off, float (&y)[2]) {
+        f = truth;
+        for (auto& v : f.verts) v[1] += jerk_mm * 1e-3f;
+        ArkitPixels p;
+        p.data = w.rgba.data(); p.w = W; p.h = H; p.stride = W * 4; p.rgba = true;
+        lips.update(&f, p, cam, landmarks(w, off), 1.f / 30.f);
+        for (int l = 0; l < 2; ++l) y[l] = px(f.lips.outer[l][kLipPts / 2]).y;
+    };
+    auto wrong = [&](const Wearer& w) {                   // px from the true border, the worse lip
+        float most = 0.f;
+        for (int l = 0; l < 2; ++l) {
+            const P p = px(f.lips.outer[l][kLipPts / 2]);
+            int i = 0;
+            while (i < 17 && w.border[l][i + 1].x < p.x) ++i;
+            const P a = w.border[l][i], b = w.border[l][i + 1];
+            most = std::max(most, std::fabs(a.y + (b.y - a.y) * (p.x - a.x) / (b.x - a.x) - p.y));
+        }
+        return most;
+    };
+    const Wearer full = wearer(2.f), thin = wearer(-0.5f);
+    float y[2], was[2] = {}, jump = 0.f;
+    step(full, 0.f, 6.f, y);
+    expect(wrong(full) < 3.f, "one picture is not enough to find the lips: " + std::to_string(wrong(full)) + " px");
+    for (int i = 0; i < 40; ++i) {
+        step(full, 0.8f * std::sin((float)i * 2.4f), 6.f + 3.f * std::sin((float)i * 1.7f), y);
+        if (i >= 15) for (int l = 0; l < 2; ++l) jump = std::max(jump, std::fabs(y[l] - was[l]));
+        std::copy_n(y, 2, was);
+    }
+    expect(jump < 0.7f, "the lip border swims with the mesh: " + std::to_string(jump) + " px");
+    expect(wrong(full) < 2.f, "the lip border settled in the wrong place: " + std::to_string(wrong(full)) + " px");
+    // Someone else, with and without the face having been lost in between.
+    for (int i = 0; i < 30; ++i) step(thin, 0.f, 3.f, y);
+    expect(wrong(thin) < 2.f, "another wearer keeps the last one's lips: " + std::to_string(wrong(thin)) + " px");
+    lips.reset();
+    step(full, 0.f, 6.f, y);
+    expect(wrong(full) < 3.f, "a face that came back is not measured afresh: " + std::to_string(wrong(full)) + " px");
+}
+
 struct Box { int x0 = W, y0 = H, x1 = 0, y1 = 0; };
 // Screen bounds of the canonical head's part between two heights.
 static Box bounds(const ARKitFace3D& f, float y0, float y1, float xmax, int pad) {
@@ -519,6 +618,7 @@ int main() {
     test_library(e);
     test_masks();
     test_lips();
+    test_lip_tracking();
     test_picture();
     test_renderer();
     pms_destroy(e);

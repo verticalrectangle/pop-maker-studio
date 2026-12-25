@@ -268,6 +268,7 @@ void LipTracker::start(const Frame& fr, int l) {
     Side& s = side_[l];
     std::fill(s.off, s.off + kCols, 0.f);
     std::fill(s.slide, s.slide + kCols, 0.f);
+    s.shift = s.stretch = 0.f;
     std::fill(s.seen, s.seen + kCols, 1.f / 30.f);
     for (int c = 0; c < kCols; ++c) fr.strip(l, (float)c, kInside, kRow, kRows, s.mean[c]);
     std::memcpy(s.last, s.mean, sizeof(s.last));
@@ -284,64 +285,78 @@ void LipTracker::follow(const Frame& fr, int l, float dt) {
     Side& s = side_[l];
     const float* trust = fr.trust[l];
 
-    // Far off? The average, and the border on it, at every half millimetre up to
-    // five either way.
+    // Far off? The average, and the border on it, tried up to five millimetres
+    // either way, and wherever the landmarks say the border went.
     constexpr int kFar = 10, kCoarse = 14 * 2 + 1, kThin = kCols / 2 + 1;
     static Cell coarse[kThin][kCoarse + 2 * kFar];
     for (int c = 0; c < kThin; ++c)
         fr.strip(l, (float)(2 * c) + s.slide[2 * c], s.off[2 * c] + kInside - 0.5f * (float)kFar, 0.5f, kCoarse + 2 * kFar, coarse[c]);
-    float best = 1e30f, stay = 1e30f, jump = 0.f;
-    for (int k = -kFar; k <= kFar; ++k) {
-        float apart = 0.f, weight = 0.f, red = 0.f;
-        float edge = 0.f, edge_weight = 0.f;
-        for (int c = 0; c < kThin; ++c) {                 // red may differ as a whole: the light
-            const Side& r = s;
+    auto unlike = [&](const float* a) {
+        static Cell at[kThin][kCoarse];
+        float red = 0.f, weight = 0.f;
+        for (int c = 0; c < kThin; ++c) {
+            const float x = std::clamp(kShapes.out(a, 2 * c) * 2.f, -(float)kFar, (float)kFar - 0.001f) + (float)kFar;
+            const int i = (int)x;
+            const float t = x - (float)i;
             for (int h = 0; h < kCoarse; ++h) {
-                const float mm = kInside + 0.5f * (float)h - r.border[2 * c];
+                const float mm = kInside + 0.5f * (float)h - s.border[2 * c];
                 if (mm < -3.f || mm > 5.f) continue;
-                red += trust[2 * c] * (coarse[c][h + k + kFar].red - r.mean[2 * c][2 * h].red);
+                const Cell &p = coarse[c][h + i], &q = coarse[c][h + i + (t > 0.f ? 1 : 0)];
+                at[c][h] = {lerp(p.red, q.red, t), lerp(p.luma, q.luma, t)};
+                red += trust[2 * c] * (at[c][h].red - s.mean[2 * c][2 * h].red);
                 weight += trust[2 * c];
             }
         }
-        red /= std::max(weight, 1e-6f);
-        weight = 0.f;
+        red /= std::max(weight, 1e-6f);                   // the light may have turned redder as a whole
+        float apart = 0.f, edge = 0.f, edge_weight = 0.f;
         for (int c = 0; c < kThin; ++c) {
             float luma = 0.f, n = 0.f, in = 0.f, n_in = 0.f, out = 0.f, n_out = 0.f, sum = 0.f;
             for (int h = 0; h < kCoarse; ++h) {
                 const float mm = kInside + 0.5f * (float)h - s.border[2 * c];
                 if (mm < -3.f || mm > 5.f) continue;
-                const Cell& now = coarse[c][h + k + kFar];
-                luma += now.luma - s.mean[2 * c][2 * h].luma;
+                luma += at[c][h].luma - s.mean[2 * c][2 * h].luma;
                 n += 1.f;
-                if (mm < -0.2f) { in += now.red; n_in += 1.f; }
-                else if (mm > 0.2f && mm < 3.f) { out += now.red; n_out += 1.f; }
+                if (mm < -0.2f) { in += at[c][h].red; n_in += 1.f; }
+                else if (mm > 0.2f && mm < 3.f) { out += at[c][h].red; n_out += 1.f; }
             }
             luma /= std::max(n, 1.f);
             for (int h = 0; h < kCoarse; ++h) {
                 const float mm = kInside + 0.5f * (float)h - s.border[2 * c];
                 if (mm < -3.f || mm > 5.f) continue;
-                const Cell &now = coarse[c][h + k + kFar], &was = s.mean[2 * c][2 * h];
-                const float r = (now.red - was.red - red) * 100.f, y = (now.luma - was.luma - luma) * 22.f;
+                const Cell& was = s.mean[2 * c][2 * h];
+                const float r = (at[c][h].red - was.red - red) * 100.f, y = (at[c][h].luma - was.luma - luma) * 22.f;
                 sum += std::min(r * r + y * y, 6.f);
             }
             apart += trust[2 * c] * sum;
-            weight += trust[2 * c] * n;
             if (c < 3 || c >= kThin - 3 || n_in < 1.f || n_out < 1.f) continue;
             edge += trust[2 * c] * std::clamp((in / n_in - out / n_out) / 0.03f, -0.5f, 1.f);
             edge_weight += trust[2 * c];
         }
-        const float mm = 0.5f * (float)k;
-        const float score = apart / std::max(weight, 1e-6f) + 0.04f * mm * mm - 3.f * edge / std::max(edge_weight, 1e-6f);
-        if (k == 0) stay = score;
-        if (score < best) { best = score; jump = mm; }
+        return apart / std::max(weight, 1e-6f) - 3.f * edge / std::max(edge_weight, 1e-6f);
+    };
+    float net[kCols], jump[kMove] = {};
+    fr.net_line(s, l, net);
+    const float stay = unlike(jump);
+    float best = stay - 0.3f;
+    for (int k = -kFar; k <= kFar; ++k) {
+        const float a[kMove] = {0.5f * (float)k}, v = unlike(a) + 0.04f * a[0] * a[0];
+        if (k && v < best) { best = v; std::copy(a, a + kMove, jump); }
     }
-    if (best > stay - 0.3f) jump = 0.f;
+    float A[kMove][kMove] = {}, told[kMove] = {};         // the shape nearest to the landmarks' own move
+    for (int c = 3; c < kCols - 3; ++c)
+        for (int i = 0; i < kBend; ++i) {
+            told[i] += trust[c] * kShapes.v[c][i] * (net[c] - s.off[c] - s.net[c]);
+            for (int j = 0; j < kBend; ++j) A[i][j] += trust[c] * kShapes.v[c][i] * kShapes.v[c][j];
+        }
+    for (int i = 0; i < kMove; ++i) A[i][i] += i < kBend ? 0.3f : 1e3f;
+    solve(A, told);
+    if (unlike(told) + 0.5f * std::fabs(told[0]) < best) std::copy(told, told + kMove, jump);
 
     // This frame's strip, laid onto the last one's.
     constexpr int kWide = kRows + 2 * kSpare;
     static Cell now[kCols][kWide];
     for (int c = 0; c < kCols; ++c)
-        fr.strip(l, (float)c + s.slide[c], s.off[c] + jump + kInside - kRow * (float)kSpare, kRow, kWide, now[c]);
+        fr.strip(l, (float)c + s.slide[c], s.off[c] + kShapes.out(jump, c) + kInside - kRow * (float)kSpare, kRow, kWide, now[c]);
     auto moved = [&](const float* a, int c, int h) {
         const float x = std::clamp((float)(h + kSpare) + kShapes.out(a, c) / kRow, 0.f, (float)kWide - 1.001f);
         const float y = std::clamp((float)c + kShapes.along(a, c), 0.f, (float)kCols - 1.001f);
@@ -412,12 +427,20 @@ void LipTracker::follow(const Frame& fr, int l, float dt) {
     for (int c = 0; c < kCols; ++c)
         for (int h = 0; h < kRows; ++h) laid[c][h] = moved(a, c, h);
     std::memcpy(s.last, laid, sizeof(s.last));
+    s.shift = std::clamp(s.shift + a[4], -6.f, 6.f) * (1.f - dt / 10.f);
+    s.stretch = std::clamp(s.stretch + a[5], -3.f, 3.f) * (1.f - std::min(dt, 0.5f));
+    for (int c = 0; c < kCols; ++c) s.slide[c] = s.shift + s.stretch * kShapes.v[c][5];
     for (int c = 0; c < kCols; ++c) {
-        s.off[c] += jump + kShapes.out(a, c);
-        s.slide[c] = std::clamp(s.slide[c] + kShapes.along(a, c), -6.f, 6.f) * (1.f - dt / 10.f);
+        const float slid = kShapes.out(jump, c) + kShapes.out(a, c);
+        s.off[c] += slid;
+        // The faster the skin itself moves, the less the average is worth. When
+        // only the mesh jerked, the picture stood still.
+        float p[2], d[2];
+        fr.column(l, (float)c + s.slide[c], p, d);
+        for (int k = 0; k < 2; ++k) p[k] += d[k] * (s.off[c] + s.border[c]);
+        const float went = std::hypot(p[0] - s.drawn[c][0], p[1] - s.drawn[c][1]) / fr.ppmm;
+        s.seen[c] *= std::exp(-std::min(std::fabs(slid), went));
     }
-    float net[kCols];
-    fr.net_line(s, l, net);
     for (int c = 0; c < kCols; ++c) {
         const float w = dt * same * trust[c];
         s.seen[c] *= 0.3f + 0.7f * same;
@@ -431,8 +454,11 @@ void LipTracker::follow(const Frame& fr, int l, float dt) {
     }
     float found[kCols];
     find_border(s, s.border, l, found);
-    const float ease = 1.f - std::exp(-dt / 0.2f), most = 3.f * dt;
-    for (int c = 0; c < kCols; ++c) s.border[c] += std::clamp((found[c] - s.border[c]) * ease * trust[c], -most, most);
+    for (int c = 0; c < kCols; ++c) {
+        const float young = std::min(0.7f / std::max(s.seen[c], 0.05f), 8.f);
+        const float ease = 1.f - std::exp(-dt * young / 0.2f), most = 3.f * young * dt;
+        s.border[c] += std::clamp((found[c] - s.border[c]) * ease * trust[c], -most, most);
+    }
 }
 
 // ── The mouth between the borders ────────────────────────────────────────────
@@ -450,16 +476,20 @@ struct LipTracker::Mouth {
         ax = dx * along[0] + dy * along[1];
         ay = dx * chin[0] + dy * chin[1];
     }
-    // The line through the points, corner to corner, at every column.
+    // The line through the points, corner to corner, at every column. The mesh
+    // folds back under the corners, so its first and last points may not count.
     void line(const float (*p)[2], int n, float* y) const {
-        float xs[kCols + 2], ys[kCols + 2];
-        int m = 1;
-        xs[0] = ys[0] = 0.f;
+        float ax[kCols], ay[kCols], xs[kCols + 2], ys[kCols + 2];
+        int from = 0, to = n - 1, m = 1;
         for (int i = 0; i < n; ++i) {
-            float ax, ay;
-            from_px(p[i], ax, ay);
-            if (ax <= xs[m - 1] + 0.01f * wide || ax >= 0.99f * wide) continue;
-            xs[m] = ax; ys[m++] = ay;
+            from_px(p[i], ax[i], ay[i]);
+            if (i < n / 2 && ax[i] < ax[from]) from = i;
+        }
+        for (int i = n - 1; i >= n / 2; --i) if (ax[i] > ax[to]) to = i;
+        xs[0] = ys[0] = 0.f;
+        for (int i = from; i <= to; ++i) {
+            if (ax[i] <= xs[m - 1] + 0.01f * wide || ax[i] >= 0.99f * wide) continue;
+            xs[m] = ax[i]; ys[m++] = ay[i];
         }
         xs[m] = wide; ys[m++] = 0.f;
         for (int c = 0; c < kAcross; ++c) y[c] = interp(xs, ys, m, x[c]);
@@ -572,7 +602,7 @@ void LipTracker::opening(const Frame& fr, Mouth& m) const {
         for (int h = 0; h < kDown; ++h) {
             const float y = m.border[0][c] + step[c] * (float)h, in = (y - m.border[0][c]) * mm, on = (m.border[1][c] - y) * mm;
             if (in < 1.f || on < 1.5f) continue;          // some lip is always left
-            const float dark = std::clamp((luma - cell[c][h].luma - 0.1f) / 0.3f, -1.f, 1.2f);
+            const float dark = std::clamp((luma - cell[c][h].luma - 0.08f) / 0.25f, -1.f, 1.2f);
             const float gray = std::clamp((red - cell[c][h].red - 0.01f) / 0.03f, -0.2f, 1.2f);
             const float told = saw > 0.7f && y > net[0][c] && y < net[1][c] ? 0.15f : -0.05f;
             const float open = std::clamp(dark + gray + told - 0.5f, -0.6f, 0.6f) * step[c] * mm;
@@ -635,20 +665,22 @@ void LipTracker::update(ARKitFace3D* f, const ArkitPixels& px, const Cam& cam, c
         const V3 v = vert(*f, kRing[1][0][e ? 18 : 0]);
         const V3 seen = (lift(cam, end[e][0] + m.chin[0] * height[e] * fr.ppmm, end[e][1] + m.chin[1] * height[e] * fr.ppmm, v) - v) * 1e3f;
         const float w = dt * fr.trust[0][e ? kCols - 1 : 0], k = fresh ? 1.f : w / (corner_seen_[e] + w);
-        corner_[e][0] += (std::clamp(seen.x, -8.f, 8.f) - corner_[e][0]) * k;
-        corner_[e][1] += (std::clamp(seen.y, -8.f, 8.f) - corner_[e][1]) * k;
+        const float most = fresh ? 8.f : 6.f * dt;
+        corner_[e][0] += std::clamp((std::clamp(seen.x, -8.f, 8.f) - corner_[e][0]) * k, -most, most);
+        corner_[e][1] += std::clamp((std::clamp(seen.y, -8.f, 8.f) - corner_[e][1]) * k, -most, most);
         corner_seen_[e] = fresh ? 1.f / 30.f : std::min(corner_seen_[e] + w, 0.3f);
         cam.to_px(v + v3(corner_[e][0], corner_[e][1], 0.f) * 1e-3f, end[e][0], end[e][1]);
     }
     frame_mouth();
     for (int c = 0; c < kAcross; ++c) m.x[c] = m.wide * (float)c / (float)(kAcross - 1);
     for (int l = 0; l < 2; ++l) {
-        const Side& s = side_[l];
+        Side& s = side_[l];
         float p[kCols][2];
         for (int c = 0; c < kCols; ++c) {
             float d[2];
             fr.column(l, (float)c + s.slide[c], p[c], d);
             for (int k = 0; k < 2; ++k) p[c][k] += d[k] * (s.off[c] + s.border[c]);
+            for (int k = 0; k < 2; ++k) s.drawn[c][k] = p[c][k];
         }
         m.line(p, kCols, m.border[l]);
     }
@@ -656,17 +688,22 @@ void LipTracker::update(ARKitFace3D* f, const ArkitPixels& px, const Cam& cam, c
     opening(fr, m);
 
     // Each lip's height from its border to the opening moves with the lip, so
-    // only talk and noise are left in it: calm at rest, quick when it changes.
-    for (int c = 0; c < kAcross; ++c)
-        for (int l = 0; l < 2; ++l) {
+    // only talk and noise are left in it: calm at rest, quick when a stretch of
+    // the lip changes together.
+    auto ease = [dt](float hz) { return 1.f / (1.f + 1.f / (6.2831853f * hz * dt)); };
+    for (int l = 0; l < 2; ++l) {
+        float now[kAcross], speed[kAcross];
+        for (int c = 0; c < kAcross; ++c) {
             const float edge = m.seam[c] + (l ? 0.5f : -0.5f) * m.gap[c];
-            const float v = (l ? m.border[1][c] - edge : edge - m.border[0][c]) / fr.ppmm;
-            float &x = lip_[l][c], &speed = lip_speed_[l][c];
-            if (fresh) { x = v; speed = 0.f; continue; }
-            auto ease = [dt](float hz) { return 1.f / (1.f + 1.f / (6.2831853f * hz * dt)); };
-            speed += ((v - x) / dt - speed) * ease(4.f);
-            x += (v - x) * ease(1.f + 0.3f * std::fabs(speed));
+            now[c] = (l ? m.border[1][c] - edge : edge - m.border[0][c]) / fr.ppmm;
+            if (fresh) { lip_[l][c] = now[c]; lip_speed_[l][c] = 0.f; }
+            lip_speed_[l][c] += ((now[c] - lip_[l][c]) / dt - lip_speed_[l][c]) * ease(4.f);
+            speed[c] = lip_speed_[l][c];
         }
+        soften(speed, kAcross, 8);
+        for (int c = 0; c < kAcross; ++c)
+            lip_[l][c] += (now[c] - lip_[l][c]) * ease(1.f + 0.4f * std::max(std::fabs(speed[c]) - 2.f, 0.f));
+    }
     for (int c = 0; c < kAcross; ++c) {
         const float a = m.border[0][c] + lip_[0][c] * fr.ppmm, b = m.border[1][c] - lip_[1][c] * fr.ppmm;
         m.seam[c] = 0.5f * (a + b);
@@ -687,7 +724,7 @@ void LipTracker::update(ARKitFace3D* f, const ArkitPixels& px, const Cam& cam, c
                 if (l == 0) in(k - 1) = std::min(in(k - 1), full * std::pow((float)(k - 1) / (float)kThin, 0.65f));
             }
         }
-        soften(lip, kAcross, 2);
+        soften(lip, kAcross, l ? 6 : 2);                  // the upper lip has its bow
         for (int c = 0; c < kAcross; ++c) m.border[l][c] = m.seam[c] + (l ? 1.f : -1.f) * (0.5f * m.gap[c] + lip[c]);
     }
 

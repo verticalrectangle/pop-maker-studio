@@ -102,10 +102,17 @@ void main() {
     float shade = luma(c) / max(own, 1e-4);
     float gray = 1.0 - smoothstep(0.5, 0.85, redness(soft) / max(redness(local), 0.02));
     float tooth = gray * smoothstep(0.3, 0.55, shade) * (1.0 - smoothstep(2.5, 5.0, seam))
-                * smoothstep(0.4, 1.0, low_in.x - up_in.x);
-    // Closed lips meet along a line, so a sliver of opening there is still lip.
-    float gape = smoothstep(0.8, 2.0, low_in.x - up_in.x);
-    cover *= smoothstep(mix(-2.4, -0.5, gape), mix(-1.2, 0.2, gape), seam) * (1.0 - tooth);
+                * smoothstep(1.0, 2.0, low_in.x - up_in.x);
+    // Lips a little apart show each other's shaded inside, which is still lip. An
+    // open mouth is not: nothing the skin wears belongs in there either, so the
+    // photo itself shows through. The lower lip rolls inward, red for as far as
+    // it is seen, and the product wears off along it.
+    float gape = smoothstep(3.0, 7.0, low_in.x - up_in.x);
+    float lined = smoothstep(mix(-2.4, -1.0, gape), mix(-1.2, 0.6, gape), seam);
+    if (lower) lined = max(lined, smoothstep(-4.0, -0.5, seam) * smoothstep(0.75, 1.05, redness(soft) / max(redness(local), 0.02)));
+    lined *= 1.0 - tooth;
+    cover *= lined;
+    float inside = max(gape, tooth) * (1.0 - lined) * (1.0 - smoothstep(-0.5, 0.0, edge));
 
     // 0 at the border, 1 where the lips meet.
     float depth = max(-edge, 0.0), in_mm = max(seam, 0.0);
@@ -156,5 +163,6 @@ void main() {
                              * (body * spec * ridge + deep * film + wet * mix(0.2, 0.35, gloss) * (1.0 - matte)));
 
     float a = cover * clamp(max(f.lip.a, rim) * f.scale.y, 0.0, 1.0);
-    o_color = vec4(to_srgb(col) * a, a);
+    float bare = (1.0 - a) * inside;
+    o_color = vec4(to_srgb(col) * a + to_srgb(c) * bare, a + bare);
 }

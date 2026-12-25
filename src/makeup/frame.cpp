@@ -551,7 +551,9 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
             Camera::Px o = cam.project(outer[l][j]);
             const Camera::Px n = cam.project(inner[l][j]);
             const float mm = std::hypot(o.x - n.x, o.y - n.y) / ppmm;
-            const float keep = std::min(mm * (0.55f + 0.45f * slant), lip_reach_mm(l == 0, in, open) * oblique) / std::max(mm, 1e-3f);
+            // Rounded where the two meet, so the border does not break there.
+            const float has = mm * (0.55f + 0.45f * slant), may = lip_reach_mm(l == 0, in, open) * oblique;
+            const float keep = std::clamp(0.5f * (has + may - std::sqrt((has - may) * (has - may) + 0.5f)), 0.f, mm) / std::max(mm, 1e-3f);
             o.x = n.x + (o.x - n.x) * keep;
             o.y = n.y + (o.y - n.y) * keep;
             const int k = l * kLipSide + (l ? kLipSide - 1 - j : j);
@@ -570,7 +572,7 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     const V3 mouth = normalize(mat4_dir(u.mv, {0.f, 0.f, 1.f}));
     u.lip_nrm = {mouth.x, mouth.y, mouth.z, 0.f};
     const int first = (int)flat.size();
-    if (L.lips.amount > 0.f || L.lips.liner > 0.f || opt.overlay) quad(u.lip_box.x, u.lip_box.y, u.lip_box.z, u.lip_box.w, 0.f);
+    if (L.lips.amount > 0.f || L.lips.liner > 0.f || open > 0.8f || opt.overlay) quad(u.lip_box.x, u.lip_box.y, u.lip_box.z, u.lip_box.w, 0.f);
     lips = {first, (int)flat.size() - first};
 }
 
