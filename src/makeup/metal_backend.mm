@@ -155,7 +155,7 @@ struct Series {
 
 struct Meter {
     std::mutex mtx;                      // GPU times arrive on Metal's own thread
-    Series cpu, gpu, bake;
+    Series cpu, gpu, frame, bake;
     uint64_t frames = 0;
 };
 Meter& meter() {
@@ -463,6 +463,11 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
     [e endEncoding];
 
     [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
+        if (done.GPUEndTime > done.GPUStartTime) {
+            Meter& m = meter();
+            std::lock_guard<std::mutex> lk(m.mtx);
+            m.frame.add((done.GPUEndTime - done.GPUStartTime) * 1e3);
+        }
         if (slot.times && done.status == MTLCommandBufferStatusCompleted) {
             NSData* raw = [slot.times resolveCounterRange:NSMakeRange(0, 2)];
             MTLCounterResultTimestamp t[2] = {};
@@ -495,6 +500,7 @@ json metal_stats() {
     json out = {{"frames", m.frames}};
     m.cpu.report(out, "cpu_ms");
     m.gpu.report(out, "gpu_ms");
+    m.frame.report(out, "frame_gpu_ms");
     m.bake.report(out, "bake_ms");
     return out;
 }

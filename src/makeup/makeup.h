@@ -131,13 +131,14 @@ void metal_warm_up(id<MTLDevice> device);
 // Encodes `look_id` over `src` into `dst` (both BGRA8Unorm camera pixels, same
 // size, not the same texture). False, with nothing encoded and a static reason
 // in *status, when nothing is drawn: "no_face", "look_missing", "pso_failed".
+// One view: opt.slot is ignored.
 bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> dst,
                   const ARKitFace3D& face, const std::string& look_id,
                   const RenderOptions& opt, const char** status);
 // What makeup costs on this device: median and p95 over the last 120 frames.
 // cpu_ms is this call, bake_ms the part of it that repaints masks (only frames
 // that did), gpu_ms from the first makeup pass to the end of the last, absent
-// where the GPU cannot time passes.
+// where the GPU cannot time passes; frame_gpu_ms is the whole command buffer.
 json metal_stats();
 #endif
 

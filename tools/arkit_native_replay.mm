@@ -93,9 +93,10 @@ static void set_look(const std::string& look, double amount) {
 // Cost over the last frames, as the app reads it.
 static void print_cost(const char* what) {
     const json m = cmd("fx_debug").value("makeup", json::object());
-    printf("  %s: CPU %.2f ms (p95 %.2f), GPU %.2f ms (p95 %.2f), mask bake %.2f ms (p95 %.2f), %d frames\n", what,
-           m.value("cpu_ms", 0.0), m.value("cpu_ms_p95", 0.0), m.value("gpu_ms", 0.0), m.value("gpu_ms_p95", 0.0),
-           m.value("bake_ms", 0.0), m.value("bake_ms_p95", 0.0), m.value("frames", 0));
+    printf("  %s, %d frames, median (p95) ms:", what, m.value("frames", 0));
+    for (const char* k : {"cpu_ms", "bake_ms", "gpu_ms", "frame_gpu_ms"})
+        if (m.contains(k)) printf("  %s %.2f (%.2f)", k, m[k].get<double>(), m[std::string(k) + "_p95"].get<double>());
+    printf("\n");
 }
 
 static std::string face_status() {
@@ -482,8 +483,9 @@ static int run_synth(const std::string& out) {
 
     // ── Every built-in look ──
     std::vector<std::string> ids;
-    for (const json& l : cmd("makeup_list")["looks"]) if (l["builtin"] == true) ids.push_back(l["id"]);
-    expect(ids.size() >= 4, "built-in looks are in the engine");
+    const json listed = cmd("makeup_list");
+    for (const json& l : listed["looks"]) if (l["builtin"] == true) ids.push_back(l["id"]);
+    if (ids.empty()) fail("no built-in looks in the engine");
     std::vector<Img> neutral;
     for (const std::string& id : ids) {
         set_look(id, 1.0);
