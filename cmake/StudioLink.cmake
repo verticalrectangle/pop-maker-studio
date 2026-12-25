@@ -15,7 +15,7 @@ target_link_libraries(pms-engine PUBLIC PkgConfig::OPENSSL)
 # The tools below need none of the rest of the engine; compiling just these
 # files keeps them quick to build, also under sanitizers.
 add_library(studio-link-tools STATIC EXCLUDE_FROM_ALL
-    ${PMS_LINK_SOURCES} src/arkit_eyes.cpp src/arkit_face.cpp src/paths.cpp)
+    ${PMS_LINK_SOURCES} src/arkit_eyes.cpp src/arkit_lips.cpp src/arkit_face.cpp src/paths.cpp)
 target_include_directories(studio-link-tools PUBLIC src vendor vendor/qrcodegen ${TURBOJPEG_INCLUDE_DIRS})
 if(DEFINED ONNXRUNTIME_ROOT)
     target_include_directories(studio-link-tools PUBLIC

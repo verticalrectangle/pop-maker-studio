@@ -47,9 +47,48 @@ from `schema()`. `studio-smoke` tests what needs no window. `pop-maker-studio
 --offscreen` runs the app without a display on the real graphics card, driven
 over IPC.
 
-`src/arkit_face.*` is the face slot. `src/arkit_eyes.*` measures the eyelids,
-lips and brows on each frame's own pixels; everything that has to sit on them
-uses that measurement, not ARKit's mesh.
+`src/arkit_face.*` is the face slot. `src/arkit_eyes.*` measures the eyelids and
+brows on each frame's own pixels, `src/arkit_lips.*` follows the lips; everything
+that has to sit on them uses that measurement, not ARKit's mesh.
+
+### Lips
+
+The outer border is a line on the skin, so it is carried with the skin instead
+of being found again on every frame:
+
+1. **Strip.** Around each border the picture is unrolled along the mesh's own
+   lines: 37 columns along the lip, 57 rows of 0.25 mm across it. Two values are
+   kept: brightness, and red minus yellow, the direction in which lips differ
+   from the skin beside them on light and dark skin and in any light.
+2. **Move.** The new strip is laid onto the last one. The difference is how far
+   the skin moved against the mesh, which jerks by up to a millimetre on a face
+   at rest and is several off in turns and expressions. It is described by six
+   numbers per lip: a cubic along the lip outward, shift and stretch sideways.
+   When the average fits better up to 5 mm away, or where the landmarks moved,
+   the search starts from there.
+3. **Average.** Strips are averaged over up to 0.7 s, each column weighted by how
+   squarely it faces the camera and how well the frame matched. The faster the
+   skin moves, the less of the average is kept.
+4. **Border.** On the average the border is the smooth path with the most lip
+   inside and the most skin outside. The landmarks pull only weakly: they are
+   millimetres off on this step. The drawn line eases toward it, 3 mm/s at rest
+   and faster while the average is young.
+
+The opening of the mouth is not on the skin. It is measured between the borders
+on every frame: the darkest line while the lips are closed, else the stretch that
+is dark or as gray as teeth. Only the height of each lip is smoothed, by how fast
+a whole stretch of it changes. The corners are where that line runs out near the
+landmarks' corners.
+
+| Situation | What happens |
+|---|---|
+| First frame, still picture | the border of that one picture; averaging starts |
+| Face lost for more than 0.3 s, or time runs backwards | the same |
+| Another wearer without a gap | the strips stop matching, the average is dropped within about a second |
+| A side turned away | keeps its last border, moved with the mesh |
+
+`makeup-smoke` holds this on a synthetic head, `lip-check` measures it on a
+recorded one (docs/ARKIT_REPLAY_QA.md).
 
 ## Look documents
 
@@ -104,7 +143,9 @@ clear to zero; their last mip is the wearer's mean skin color and mean lip luma.
   replaces the skin's color but keeps its shading. `scene_light` puts the scene's
   tint on every opaque color and shine.
 - **Lips** are a quad shaped by the measured contour, so their edge does not
-  depend on the mesh. The lips' own shading re-lights the product.
+  depend on the mesh. The lips' own shading re-lights the product. Inside an open
+  mouth the photo shows through, whatever the skin wears; the shaded inside of the
+  lips is painted, teeth are not.
 - **Lashes and liner** are screen-space strokes whose edges are as soft as the
   photo.
 

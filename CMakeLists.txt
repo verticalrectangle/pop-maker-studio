@@ -132,6 +132,7 @@ set(PMS_ENGINE_SOURCES
     src/face_filters.cpp
     src/arkit_face.cpp
     src/arkit_eyes.cpp
+    src/arkit_lips.cpp
     src/recorder.cpp
     src/video_recorder.cpp
     src/av_sync.cpp

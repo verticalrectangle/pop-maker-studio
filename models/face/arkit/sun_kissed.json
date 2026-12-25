@@ -2,9 +2,9 @@
   "version": 2,
   "name": "Sun-Kissed",
   "tags": ["everyday", "warm", "freckles"],
-  "base": {"coverage": 0.2, "smooth": 0.25, "concealer": 0.45, "finish": 0.35},
-  "contour": {"bronzer": 0.32, "bronzer_color": "#ca9a8a"},
-  "blush": {"color": "#d9847c", "amount": 0.3, "shape": "sun-kissed", "nose": 0.75, "size": 1.25, "softness": 0.8},
+  "base": {"coverage": 0.2, "smooth": 0.25, "concealer": 0.45, "finish": 0.35, "even": 0.4},
+  "contour": {"bronzer": 0.24, "bronzer_color": "#c79c92"},
+  "blush": {"color": "#d98686", "amount": 0.3, "shape": "sun-kissed", "nose": 0.75, "size": 1.25, "softness": 0.8},
   "highlight": {"amount": 0.35, "color": "#ffdcb4", "nose": 0.6},
   "shadow": {
     "amount": 0.55,

@@ -104,6 +104,22 @@ Mac, compares them pixel by pixel and fails outside its limits (listed in
 tools/makeup_parity.py /tmp/parity --ssh "ssh macbookpro.local" --mac-dir '~/dev/pop-maker-studio'
 ```
 
+`lip-check` puts numbers on the lips, without a GPU:
+
+```sh
+ninja -C build lip-check
+./build/lip-check ~/arkit_fixtures/<fixture> --verbose
+./build/lip-check ~/arkit_fixtures/<fixture> --marked border.json --skin -1
+```
+
+Every point of the border drawn on one frame is carried to the next by the skin
+under it, by its own optical flow, and its distance to the border drawn there is
+reported for frames at rest (no part of the mouth moves 3 px) and in motion. At
+1080×1440 a face at rest stays within 0.3 px median and 1 px p95. `--marked`
+compares with borders marked by hand, `{"187": [[445, 862], …]}` in frame px;
+keep those files with the fixture. `--skin` and `--light` change the picture
+before it is measured.
+
 The eyelid measurement alone runs anywhere, no GPU (Linux: `build/`):
 
 ```sh
@@ -154,7 +170,7 @@ correction, and the frame its overlay shows.
 Linux: `ninja -C build engine-smoke makeup-smoke`, then run both. `makeup-smoke`
 covers documents, the library, the levers, masks and rendering on a synthetic
 head: no pigment outside the face, a blink moves the eye makeup and not the
-lips, an empty look changes nothing, GL state restored.
+lips, the lip border stays on the skin while the mesh jerks, an empty look changes nothing, GL state restored.
 `tools/transpile_makeup.py --check` compiles the shaders as SPIR-V and says when
 the Metal ones are out of date.
 

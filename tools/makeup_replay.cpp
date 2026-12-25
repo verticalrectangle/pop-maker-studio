@@ -1,5 +1,6 @@
 // makeup-replay — draws makeup looks onto a recorded face capture with the
 // desktop renderer, offscreen on the real GPU. Usage: docs/ARKIT_REPLAY_QA.md.
+#include "change_skin.h"
 #include "egl_offscreen.h"
 #include "makeup/capture.h"
 #include "makeup/makeup.h"
@@ -42,6 +43,7 @@ const char* kUsage =
     "  --sheet           one image: a row per frame, bare face then each look\n"
     "  --mp4             the whole capture as video, bare face beside the look\n"
     "  --skin X          darken (-1) or lighten (1) the wearer's skin, to test looks\n"
+    "  --faces FILE      save the measured faces, for arkit-native-replay --faces\n"
     "  --time            print CPU and GPU time per frame\n";
 
 [[noreturn]] void fail(const std::string& m) {
@@ -131,23 +133,6 @@ private:
     std::vector<std::future<void>> jobs_;
 };
 
-// Rough stand-in for another wearer: scales the picture's reflectance the way
-// more or less melanin would, blue most.
-void change_skin(std::vector<uint8_t>& rgba, float k) {
-    const float deep[3] = {1.0f, 1.35f, 1.6f}, fair[3] = {0.25f, 0.4f, 0.45f};
-    uint8_t lut[3][256];
-    for (int c = 0; c < 3; ++c)
-        for (int i = 0; i < 256; ++i) {
-            const float s = (float)i / 255.f;
-            float l = s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
-            l = std::min(l * std::exp(k * (k < 0.f ? deep : fair)[c]), 1.f);
-            const float o = l <= 0.0031308f ? l * 12.92f : 1.055f * std::pow(l, 1.f / 2.4f) - 0.055f;
-            lut[c][i] = (uint8_t)std::lround(std::clamp(o, 0.f, 1.f) * 255.f);
-        }
-    for (size_t i = 0; i < rgba.size(); i += 4)
-        for (size_t c = 0; c < 3; ++c) rgba[i + c] = lut[c][rgba[i + c]];
-}
-
 std::set<int> parse_list(const std::string& s) {
     std::set<int> out;
     for (size_t p = 0; p < s.size();) {
@@ -172,7 +157,7 @@ int main(int argc, char** argv) {
     int every = 15;
     std::set<int> only;
     bool raw = false, sheet = false, mp4 = false, timing = false;
-    std::string part;
+    std::string part, faces;
     float zoom = 2.f, skin = 0.f;
     makeup::RenderOptions opt;
     for (int i = 4; i < argc; ++i) {
@@ -191,6 +176,7 @@ int main(int argc, char** argv) {
         else if (a == "--sheet") sheet = true;
         else if (a == "--mp4") mp4 = true;
         else if (a == "--time") timing = true;
+        else if (a == "--faces") faces = value();
         else if (a == "--crop") part = value();
         else if (a == "--zoom") zoom = (float)atof(value().c_str());
         else if (a == "--skin") skin = (float)atof(value().c_str());
@@ -268,12 +254,17 @@ int main(int argc, char** argv) {
     for (int i = 0; i < n; ++i) if (mp4) visit.insert(i);
     for (int i : pick) for (int k = std::max(i - kLead, 0); k <= i; ++k) visit.insert(k);
 
+    std::ofstream face_file;
+    if (!faces.empty()) face_file.open(faces, std::ios::binary);
     const auto t0 = Clock::now();
     for (int i : visit) {
         const auto fr = cap->frame_wait(i);
         const int number = cap->frames()[(size_t)i].number;
         if (!fr) fail("cannot read frame f" + std::to_string(number));
         const int w = fr->w, h = fr->h;
+        if (!faces.empty() && !(face_file.write((const char*)&number, sizeof(number)) &&
+                                face_file.write((const char*)&fr->face, sizeof(fr->face))))
+            fail("cannot write " + faces);
         if (w != tw || h != th) {
             for (GLuint t : tex) {
                 glBindTexture(GL_TEXTURE_2D, t);
@@ -287,7 +278,7 @@ int main(int argc, char** argv) {
         }
         Image bare(w, h);
         std::memcpy(bare.px.data(), fr->rgba.get(), bare.px.size());
-        if (skin != 0.f) change_skin(bare.px, skin);
+        if (skin != 0.f) change_skin(bare.px.data(), bare.px.size(), skin, 1.f);
         glBindTexture(GL_TEXTURE_2D, tex[0]);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, bare.px.data());
 

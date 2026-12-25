@@ -89,6 +89,7 @@ struct ARKitLips {
     // the mouth, columns closer together toward the corners.
     float outer[2][kLipPts][3] = {};   // vermilion border; corners shared
     float inner[2][kLipPts][3] = {};   // where the lips meet the mouth opening
+    float ms = 0.f;                    // wall time of the measurement
 };
 // How far (mm) a lip border may sit from the seam `d` mm in from the corner of
 // the mouth. Vermilion thins to nothing there: the lower lip hugs the seam for

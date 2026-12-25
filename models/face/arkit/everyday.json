@@ -2,9 +2,9 @@
   "version": 2,
   "name": "Everyday",
   "tags": ["everyday", "natural"],
-  "base": {"coverage": 0.4, "smooth": 0.35, "concealer": 0.6, "even": 0.2, "finish": 0.15},
-  "contour": {"amount": 0.15, "bronzer": 0.25},
-  "blush": {"color": "#dd9690", "amount": 0.28, "shape": "apples", "softness": 0.8},
+  "base": {"coverage": 0.4, "smooth": 0.35, "concealer": 0.6, "even": 0.4, "finish": 0.15},
+  "contour": {"amount": 0.15, "bronzer": 0.18, "bronzer_color": "#c79c92"},
+  "blush": {"color": "#dc9698", "amount": 0.28, "shape": "apples", "softness": 0.8},
   "highlight": {"amount": 0.2},
   "shadow": {
     "amount": 0.5,

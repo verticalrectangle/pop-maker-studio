@@ -11,7 +11,7 @@
 //
 //   arkit-native-replay <capture_dir> <out_dir> <look>[,<look>...]
 //                       [--amount X=1] [--every N=15] [--frames a,b,...]
-//                       [--raw] [--overlay] [--lids] [--time]
+//                       [--raw] [--overlay] [--lids] [--time] [--faces FILE]
 //
 //   A look is an id or a JSON file. Writes <out_dir>/fNNNN[_<look>].png for
 //   every Nth frame, the hardest frames (max blink, max jaw-open, max smile,
@@ -19,7 +19,9 @@
 //   frame; --raw also writes the untouched frame as fNNNN_raw.png; --lids draws
 //   the measured eyelids over the PNGs (green upper, cyan lower), so a wrong
 //   eye is visibly either a wrong measurement (lines off the lids) or wrong
-//   rendering (lines right, makeup off them); --time prints the makeup cost.
+//   rendering (lines right, makeup off them); --time prints the makeup cost;
+//   --faces draws the faces makeup-replay --faces measured instead of measuring
+//   them here, which leaves only the renderers to differ.
 //
 // Synthetic mode: the canonical ARKit head over flat skin — neutral, blink,
 // yaw — with every built-in look, the makeup commands and the renderer's
@@ -208,6 +210,7 @@ struct Options {
     int every = 15;
     std::set<int> only;
     bool raw = false, lids = false, time = false;
+    std::string faces;
 };
 
 static int run_fixture(const std::string& dir, const std::string& out, const std::string& look_list, const Options& opt) {
@@ -284,6 +287,9 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
     std::set<int> visit;
     for (int i : picks) for (int k = std::max(i - kLead, 0); k <= i; ++k) visit.insert(k);
 
+    static ARKitFace3D face;
+    std::ifstream given;
+    if (!opt.faces.empty()) given.open(opt.faces, std::ios::binary);
     arkit_eyes_set_mode(ArkitEyesMode::Always);   // measure every frame, renderer or not
     CVPixelBufferRef pb = make_frame();
     int written = 0, measured = 0;
@@ -307,11 +313,17 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
         if (r.contains("eye_l") && r.contains("eye_r")) { el = floats(r["eye_l"]); er = floats(r["eye_r"]); }
         const bool eyes = el.size() == 16 && er.size() == 16;
         // The app's order: the face (measured on these pixels) before its frame.
-        pms_submit_arkit_face_3d(g_e, v.data(), m.data(), vw.data(), pj.data(),
-                                 eyes ? el.data() : nullptr, eyes ? er.data() : nullptr,
-                                 bl.size() == 52 ? bl.data() : nullptr, &light, pb, t, 1, W, H);
+        if (given.is_open()) {
+            int n = 0;
+            if (!given.read((char*)&n, sizeof(n)) || !given.read((char*)&face, sizeof(face)) || n != number(i))
+                fail(opt.faces + " does not hold these frames");
+            arkit_face3d_submit(&face);
+        } else {
+            pms_submit_arkit_face_3d(g_e, v.data(), m.data(), vw.data(), pj.data(),
+                                     eyes ? el.data() : nullptr, eyes ? er.data() : nullptr,
+                                     bl.size() == 52 ? bl.data() : nullptr, &light, pb, t, 1, W, H);
+        }
         pms_submit_camera_frame(g_e, pb, 0, t);
-        static ARKitFace3D face;
         const bool have = arkit_face3d_take(&face);
         if (have && face.eyes.measured) { ++measured; det_ms.push_back(face.eyes.det_ms); }
         char name[32];
@@ -568,7 +580,7 @@ int main(int argc, char** argv) {
     if (argc < (src == "synth" ? 3 : 4)) {
         fprintf(stderr,
                 "usage: %s <capture_dir> <out_dir> <look>[,<look>...] [--amount X] [--every N] [--frames a,b]\n"
-                "       %*s [--raw] [--overlay] [--lids] [--time]\n"
+                "       %*s [--raw] [--overlay] [--lids] [--time] [--faces FILE]\n"
                 "       %s synth <out_dir>\n", argv[0], (int)strlen(argv[0]), "", argv[0]);
         return 2;
     }
@@ -584,6 +596,7 @@ int main(int argc, char** argv) {
         else if (a == "--raw") opt.raw = true;
         else if (a == "--lids") opt.lids = true;
         else if (a == "--time") opt.time = true;
+        else if (a == "--faces") opt.faces = value();
         else if (a == "--overlay") g_face_overlay = true;
         else if (a == "--frames") {
             const std::string list = value();
@@ -610,6 +623,7 @@ int main(int argc, char** argv) {
         g_rq = [g_dev newCommandQueue];
         const int rc = src == "synth" ? run_synth(out) : run_fixture(src, out, argv[3], opt);
         pms_destroy(g_e);
-        return rc;
+        fflush(stdout);
+        _Exit(rc);      // ONNX Runtime's own statics abort in the wrong order on a normal exit
     }
 }
