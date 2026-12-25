@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Glitter",
-  "tags": ["party", "sparkle", "glam"],
+  "tags": ["party", "glam", "sparkle"],
   "base": {"coverage": 0.55, "smooth": 0.45, "concealer": 0.8, "brighten": 0.25, "even": 0.3, "finish": 0.15},
   "contour": {"amount": 0.3},
   "blush": {"color": "#dc8e98", "amount": 0.28, "shape": "draped", "size": 1.1},

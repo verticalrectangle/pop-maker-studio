@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Siren",
-  "tags": ["evening", "wing", "sculpted"],
+  "tags": ["glam", "evening", "wing"],
   "base": {"coverage": 0.5, "smooth": 0.4, "concealer": 0.8, "brighten": 0.15, "even": 0.35, "finish": 0.05},
   "contour": {"amount": 0.45, "nose": 0.5, "angle": 6},
   "blush": {"color": "#cf8f88", "amount": 0.16, "shape": "draped"},

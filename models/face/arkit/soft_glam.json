@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Soft Glam",
-  "tags": ["glam", "shimmer", "evening"],
+  "tags": ["glam", "evening", "sparkle"],
   "base": {"coverage": 0.65, "smooth": 0.5, "concealer": 0.8, "brighten": 0.25, "even": 0.3, "finish": 0.1},
   "contour": {"amount": 0.45, "bronzer": 0.15, "jaw": 0.7, "nose": 0.5, "forehead": 0.3},
   "blush": {"color": "#da8f92", "amount": 0.24, "shape": "draped"},
@@ -12,7 +12,7 @@
     "crease": {"color": "#a47363", "amount": 0.7},
     "outer": {"color": "#6f473b", "amount": 0.65, "reach_mm": 7},
     "lower": {"color": "#8a5a49", "amount": 0.55},
-    "inner": {"color": "#ffe6c8", "amount": 0.7}
+    "inner": {"color": "#ffdccb", "amount": 0.7}
   },
   "liner": {"amount": 1.0, "thickness_mm": 1.0, "wing_mm": 5.0, "wing_angle": 26, "waterline": 0.35},
   "lashes": {"amount": 1.0, "length_mm": 10.5, "density": 0.75, "curl": 52, "flare": 0.55, "lower": 0.55, "lower_mm": 3.0},

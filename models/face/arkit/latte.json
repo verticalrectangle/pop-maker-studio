@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Latte",
-  "tags": ["everyday", "warm", "bronzed"],
+  "tags": ["everyday", "warm", "evening"],
   "base": {"coverage": 0.4, "smooth": 0.35, "concealer": 0.6, "even": 0.25, "finish": 0.25},
   "contour": {"amount": 0.15, "bronzer": 0.38, "bronzer_color": "#c4937f"},
   "blush": {"color": "#cf8f80", "amount": 0.2, "shape": "draped"},

@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Red Lip",
-  "tags": ["classic", "bold", "wing"],
+  "tags": ["bold", "classic", "wing"],
   "base": {"coverage": 0.5, "smooth": 0.4, "concealer": 0.7, "even": 0.4, "finish": 0.05},
   "contour": {"amount": 0.2},
   "blush": {"color": "#d9938c", "amount": 0.16, "shape": "draped"},

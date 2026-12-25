@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Igari",
-  "tags": ["soft", "flushed", "dewy"],
+  "tags": ["soft", "blush", "dewy"],
   "base": {"coverage": 0.35, "smooth": 0.35, "concealer": 0.4, "even": 0.1, "finish": 0.4},
   "blush": {"color": "#de848a", "amount": 0.4, "shape": "under-eye", "size": 1.35, "nose": 0.6, "softness": 1.0, "up_mm": -2, "out_mm": 3},
   "highlight": {"amount": 0.3, "nose": 0.6},

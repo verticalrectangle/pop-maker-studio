@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Goth",
-  "tags": ["bold", "dark lip", "smudged"],
+  "tags": ["bold", "evening", "matte"],
   "base": {"coverage": 0.65, "smooth": 0.45, "concealer": 0.6, "even": 0.6, "finish": -0.35, "lift": 0.04},
   "contour": {"amount": 0.4, "color": "#9f8279"},
   "highlight": {"amount": 0.15, "color": "#fff0ec"},

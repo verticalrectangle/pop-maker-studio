@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Jirai Kei",
-  "tags": ["soft", "doll", "red eye"],
+  "tags": ["soft", "doll", "blush"],
   "base": {"coverage": 0.6, "smooth": 0.45, "concealer": 0.6, "brighten": 0.2, "even": 0.35, "lift": 0.04},
   "blush": {"color": "#dd8a92", "amount": 0.35, "shape": "under-eye", "softness": 1.0, "size": 1.2},
   "highlight": {"amount": 0.3, "color": "#ffeae4", "nose": 0.7},

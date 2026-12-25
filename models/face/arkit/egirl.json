@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "E-Girl",
-  "tags": ["playful", "wing", "gloss"],
+  "tags": ["playful", "blush", "wing"],
   "base": {"coverage": 0.3, "smooth": 0.4, "concealer": 0.45, "even": 0.15},
   "contour": {"amount": 0.15},
   "blush": {"color": "#e39399", "amount": 0.38, "shape": "sun-kissed", "nose": 0.7, "size": 1.05},
@@ -12,7 +12,7 @@
     "crease": {"color": "#b27f70", "amount": 0.6},
     "outer": {"color": "#8f5f52", "amount": 0.6},
     "lower": {"color": "#b67c74", "amount": 0.45},
-    "inner": {"color": "#fbe3d2", "amount": 0.45}
+    "inner": {"color": "#fcdccf", "amount": 0.45}
   },
   "liner": {"amount": 0.95, "thickness_mm": 0.9, "wing_mm": 6.0, "wing_angle": 24},
   "lashes": {"amount": 0.95, "length_mm": 9.0, "density": 0.6, "curl": 50, "flare": 0.5, "lower": 0.5},

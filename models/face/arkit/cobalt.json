@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Cobalt",
-  "tags": ["editorial", "color", "bold"],
+  "tags": ["bold", "party", "color"],
   "base": {"coverage": 0.4, "smooth": 0.4, "concealer": 0.8, "even": 0.35, "finish": 0.35},
   "contour": {"amount": 0.15},
   "blush": {"color": "#db988f", "amount": 0.14, "shape": "draped"},

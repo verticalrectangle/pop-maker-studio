@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Black Cherry",
-  "tags": ["bold", "dark lip"],
+  "tags": ["bold", "evening"],
   "base": {"coverage": 0.6, "smooth": 0.4, "concealer": 0.7, "even": 0.35, "finish": -0.25},
   "contour": {"amount": 0.35},
   "blush": {"color": "#c98280", "amount": 0.25, "shape": "draped"},

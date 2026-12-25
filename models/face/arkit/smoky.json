@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Smoky",
-  "tags": ["evening", "bold", "smudged"],
+  "tags": ["bold", "evening", "glam"],
   "base": {"coverage": 0.5, "smooth": 0.4, "concealer": 0.8, "even": 0.3},
   "contour": {"amount": 0.35},
   "blush": {"color": "#cf9088", "amount": 0.18, "shape": "draped"},

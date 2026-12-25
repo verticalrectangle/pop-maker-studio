@@ -1,7 +1,7 @@
 {
   "version": 2,
   "name": "Pink Gloss",
-  "tags": ["playful", "fresh", "gloss"],
+  "tags": ["playful", "blush", "gloss"],
   "base": {"coverage": 0.35, "smooth": 0.4, "concealer": 0.6, "even": 0.2, "finish": 0.45},
   "blush": {"color": "#e08c9c", "amount": 0.3, "shape": "apples", "up_mm": 3, "nose": 0.25, "softness": 1.0, "size": 1.2, "out_mm": 3},
   "highlight": {"amount": 0.45, "color": "#ffe6e2", "nose": 0.7},
