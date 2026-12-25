@@ -20,10 +20,18 @@ extern "C" uint32_t pms_project_version() { return VERSION; }  // C ABI (pms_eng
 // bump, recovering projects saved just before that effect. Load is single-threaded.
 static uint32_t g_fx_read_version = 0u;
 
+// File references inside the project's own folder are stored relative to the
+// .pms ("./media/clip.mov"): the folder can be copied, moved between machines,
+// or relocated by iOS (the app container's path changes between installs).
+static const char kLocalRef[] = "./";
+
 struct Writer {
     std::ofstream f;
+    std::string dir;   // folder the .pms ends up in, with a trailing slash
     bool ok = true;
-    explicit Writer(const std::string& path) : f(path, std::ios::binary) { ok = f.good(); }
+    Writer(const std::string& file, const std::string& pms_path)
+        : f(file, std::ios::binary),
+          dir(std::filesystem::path(pms_path).parent_path().string() + "/") { ok = f.good(); }
     template<typename T> void pod(const T& v) {
         if (!ok) return;
         f.write(reinterpret_cast<const char*>(&v), sizeof(T));
@@ -33,6 +41,12 @@ struct Writer {
         uint32_t n = (uint32_t)s.size();
         pod(n);
         if (n) { f.write(s.data(), n); ok = f.good(); }
+    }
+    void ref(const std::string& s) {   // a string that may name a file
+        if (dir.size() > 1 && s.size() > dir.size() && s.compare(0, dir.size(), dir) == 0)
+            str(kLocalRef + s.substr(dir.size()));
+        else
+            str(s);
     }
     void vecf(const std::vector<float>& v) {
         uint32_t n = (uint32_t)v.size();
@@ -105,7 +119,7 @@ static WordEntry read_wordentry(Reader& r) {
 static void write_clip(Writer& w, const Clip& c) {
     w.pod((uint8_t)c.clip_type);
     w.pod(c.start); w.pod(c.end);
-    w.str(c.text); w.str(c.source_id);
+    w.ref(c.text); w.ref(c.source_id);
     w.pod(c.volume); w.pod(c.speed); w.pod(c.opacity); w.pod(c.transition_pre);
     w.pod(c.fade_in); w.pod(c.fade_out);
     w.pod(c.in_point); w.pod(c.out_point);
@@ -130,7 +144,7 @@ static void write_clip(Writer& w, const Clip& c) {
     w.pod((uint8_t)c.fx_type);
     w.pod(c.fx_glitch_chroma); w.pod(c.fx_glitch_jitter);
     w.pod(c.fx_zoom_strength); w.pod(c.fx_zoom_decay); w.pod(c.fx_zoom_shake);
-    w.str(c.fx_lut_path);
+    w.ref(c.fx_lut_path);
     w.pod(c.fx_leak_intensity); w.pod(c.fx_leak_speed);
     w.pod(c.fx_vhs_noise); w.pod(c.fx_vhs_bleed); w.pod(c.fx_vhs_tracking);
     // v11: datamosh + glitch corruption + chroma key brick
@@ -143,7 +157,7 @@ static void write_clip(Writer& w, const Clip& c) {
     w.pod(c.fx_chroma_key_threshold); w.pod(c.fx_chroma_key_softness);
     // v12: remove background
     w.pod((uint8_t)c.bg_remove_on); w.pod(c.bg_remove_softness);
-    w.str(c.bg_remove_mask_dir);
+    w.ref(c.bg_remove_mask_dir);
     // v13: text position X + wrap width
     w.pod(c.sub_pos_x); w.pod(c.sub_wrap_w);
     // v14: per-clip font size
@@ -160,7 +174,7 @@ static void write_clip(Writer& w, const Clip& c) {
     // v23: per-clip beat sync fields
     w.pod(c.beat_src_track); w.pod(c.beat_src_clip); w.pod(c.beat_decay);
     w.pod(c.beat_bpm);
-    w.str(c.beats_json_path);
+    w.ref(c.beats_json_path);
     uint32_t nb = (uint32_t)c.beats.size();
     w.pod(nb);
     for (float b : c.beats) w.pod(b);
@@ -326,7 +340,7 @@ static void write_clip(Writer& w, const Clip& c) {
         }
     }
     // v70: script clip — entry module path + params JSON
-    w.str(c.script_path);
+    w.ref(c.script_path);
     w.str(c.script_params);
 }
 
@@ -710,18 +724,18 @@ static Track read_track(Reader& r, uint32_t version) {
 
 // ── Public API ────────────────────────────────────────────────────────────────
 
-bool project_save(const AppState& state, const std::string& path) {
-    Writer w(path);
+static bool project_write(const AppState& state, const std::string& file, const std::string& path) {
+    Writer w(file, path);
     if (!w.ok) return false;
 
     w.pod(MAGIC); w.pod(VERSION);
 
     // Paths
-    w.str(state.audio_path); w.str(state.vocals_path);
-    w.str(state.words_json_path); w.str(state.segments_json_path);
-    w.str(state.beats_json_path); w.str(state.envelope_json_path);
-    w.str(state.video_path);
-    w.str(state.out_mp4); w.str(state.out_wav); w.str(state.out_srt);
+    w.ref(state.audio_path); w.ref(state.vocals_path);
+    w.ref(state.words_json_path); w.ref(state.segments_json_path);
+    w.ref(state.beats_json_path); w.ref(state.envelope_json_path);
+    w.ref(state.video_path);
+    w.ref(state.out_mp4); w.ref(state.out_wav); w.ref(state.out_srt);
 
     // Beat / envelope data
     w.pod(state.beat_bpm);
@@ -778,7 +792,7 @@ bool project_save(const AppState& state, const std::string& path) {
 
     // v36: project bin
     w.pod((uint32_t)state.bin.size());
-    for (auto& p : state.bin) w.str(p);
+    for (auto& p : state.bin) w.ref(p);
 
     // v47: global buses removed (bus bricks are plain clips). Nothing written
     // here anymore; the loader skips the old block for versions 42..46.
@@ -800,8 +814,8 @@ bool project_save(const AppState& state, const std::string& path) {
         w.pod((uint8_t)(rq.active ? 1 : 0));
         if (rq.active) {
             w.pod((uint8_t)(rq.from_json ? 1 : 0));
-            w.str(rq.audio_path);
-            w.str(rq.json_path);
+            w.ref(rq.audio_path);
+            w.ref(rq.json_path);
             w.pod((uint32_t)rq.lyrics.size());
             for (auto& l : rq.lyrics) {
                 w.str(l.text);
@@ -813,11 +827,55 @@ bool project_save(const AppState& state, const std::string& path) {
             w.pod(rq.range_t0);
             w.pod(rq.range_t1);
             w.pod((uint8_t)(rq.separate ? 1 : 0));
-            w.str(rq.stems_dir);
+            w.ref(rq.stems_dir);
         }
     }
 
-    return w.ok;
+    w.f.close();                    // a full disk can surface only at the final flush
+    return w.ok && !w.f.fail();
+}
+
+// The previous file stays intact until the new one is complete on disk.
+bool project_save(const AppState& state, const std::string& path) {
+    const std::string tmp = path + ".saving";
+    std::error_code ec;
+    if (project_write(state, tmp, path)) {
+        std::filesystem::rename(tmp, path, ec);
+        if (!ec) return true;
+    }
+    std::filesystem::remove(tmp, ec);
+    return false;
+}
+
+// Resolve stored file references against the folder the .pms was opened from.
+// A "./" reference is local to that folder. An absolute path that no longer
+// exists is looked up by name in the project's media/ folder.
+static void resolve_refs(AppState& state, const std::string& pms_path) {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::path(pms_path).parent_path();
+    auto fix = [&](std::string& ref) {
+        std::error_code ec;
+        if (ref.rfind(kLocalRef, 0) == 0) {
+            fs::path local = dir / ref.substr(2);
+            // A title may legitimately start with "./"; only real files resolve.
+            if (fs::exists(local, ec) || ref.rfind("./media/", 0) == 0) ref = local.string();
+        } else if (ref.size() > 1 && ref[0] == '/' && !fs::exists(ref, ec)) {
+            fs::path moved = dir / "media" / fs::path(ref).filename();
+            if (fs::is_regular_file(moved, ec)) ref = moved.string();
+        }
+    };
+    for (auto& tr : state.tracks)
+        for (auto& cl : tr.clips)
+            for (std::string* r : {&cl.text, &cl.source_id, &cl.fx_lut_path, &cl.bg_remove_mask_dir,
+                                   &cl.beats_json_path, &cl.script_path})
+                fix(*r);
+    for (std::string* r : {&state.audio_path, &state.vocals_path, &state.words_json_path,
+                           &state.segments_json_path, &state.beats_json_path, &state.envelope_json_path,
+                           &state.video_path, &state.out_mp4, &state.out_wav, &state.out_srt,
+                           &state.audio_request.audio_path, &state.audio_request.json_path,
+                           &state.audio_request.stems_dir})
+        fix(*r);
+    for (auto& b : state.bin) fix(b);
 }
 
 static bool project_load_pass(AppState& state, const std::string& path, int fx_off) {
@@ -1064,8 +1122,9 @@ bool project_load(AppState& state, const std::string& path) {
     // derails. Retry once with the effect-read version decremented by one, which
     // skips effects whose since_version equals the file version. project_load_pass
     // resets `state` on entry, so the second pass starts from a clean slate.
-    if (project_load_pass(state, path, 0)) return true;
-    return project_load_pass(state, path, -1);
+    if (!project_load_pass(state, path, 0) && !project_load_pass(state, path, -1)) return false;
+    resolve_refs(state, path);
+    return true;
 }
 
 // ── Collect: produce a self-contained project folder ──────────────────────────
