@@ -11,7 +11,7 @@
 // ── Binary serialization helpers ──────────────────────────────────────────────
 
 static const uint32_t MAGIC   = 0x534D5001u; // "PMS\x01"
-static const uint32_t VERSION = 72u;  // v72: saved audio-analysis request; v71: typography is Script clips (preset/tweak store removed); v70: script clip path + params
+static const uint32_t VERSION = 73u;  // v73: timeline row heights; v72: saved audio-analysis request; v71: typography is Script clips (preset/tweak store removed); v70: script clip path + params
 extern "C" uint32_t pms_project_version() { return VERSION; }  // C ABI (pms_engine.h)
 
 // Version used to gate the registry-effect read block (generated/fx_project_read.h).
@@ -683,6 +683,7 @@ static void write_track(Writer& w, const Track& t) {
     // v63: track groups (folder rows)
     w.pod(t.group_children);
     w.pod((uint8_t)t.group_collapsed);
+    w.pod(t.row_h);
     uint32_t nc = (uint32_t)t.clips.size();
     w.pod(nc);
     for (auto& c : t.clips) write_clip(w, c);
@@ -702,6 +703,7 @@ static Track read_track(Reader& r, uint32_t version) {
         t.group_children  = r.pod<int>();
         t.group_collapsed = (bool)r.pod<uint8_t>();
     }
+    if (version >= 73u) t.row_h = r.pod<float>();
     uint32_t nc = r.pod<uint32_t>();
     for (uint32_t i = 0; i < nc && r.ok; ++i)
         t.clips.push_back(read_clip(r, version));

@@ -19,6 +19,7 @@ enum Stage {
     S_TEXT,          // text layout + scene text layers
     S_SHAPES,        // shape tessellation + layers
     S_SCRIPT,        // Script clips: JS render + Skia record/flush + passes (CPU)
+    S_TIMELINE,      // the whole timeline: input, layout and draw lists
     S_SWAP,          // glfwSwapBuffers (vsync wait included)
     S_COUNT
 };

@@ -333,7 +333,7 @@ static bool list_row(const char* label, Icon ic, const char* right, bool enabled
     float w = std::max({ImGui::GetContentRegionAvail().x, need, min_w});
     ImVec2 p = win->DC.CursorPos;
     ImRect bb(p, {p.x + w, p.y + metric::row});
-    ImGui::ItemSize(ImVec2(need, metric::row), 6.f);
+    ImGui::ItemSize(ImVec2(std::max(need, min_w), metric::row), 6.f);
     ImGuiID id = win->GetID(label);
     Press r = press(bb, id, !enabled, ImGuiButtonFlags_MouseButtonLeft | (ImGuiButtonFlags)ImGuiButtonFlags_PressedOnRelease);
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (enabled ? 1.f : ImGui::GetStyle().DisabledAlpha));

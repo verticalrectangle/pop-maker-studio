@@ -493,9 +493,9 @@ static void timeline_area(AppState& state) {
     auto sep = [&] { x += 5.f; vline(dl, x, cy - 8.f, cy + 8.f, color::line_strong); x += 6.f; };
 
     at(30.f);
-    if (icon_button("##snap", ico::magnet_straight, g_tl.snap_enabled ? "Snapping on. Hold Ctrl to skip it" : "Snapping off",
-                    {.icon_size = 17.f, .selected = g_tl.snap_enabled}))
-        g_tl.snap_enabled = !g_tl.snap_enabled;
+    if (icon_button("##snap", ico::magnet_straight, timeline_snapping() ? "Snapping on. Hold Ctrl to skip it" : "Snapping off",
+                    {.icon_size = 17.f, .selected = timeline_snapping()}))
+        timeline_snapping() = !timeline_snapping();
     sep();
     for (const char* id : {"clip.split", "clip.duplicate", "clip.delete"}) cmd(id);
     sep();

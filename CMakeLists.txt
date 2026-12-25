@@ -229,6 +229,23 @@ set(PMS_APP_SOURCES
     src/ui/timeline.cpp
     src/ui/pipeline_ui.cpp
     src/ui/panel_clip.cpp
+    src/ui/timeline/audio.cpp
+    src/ui/timeline/clips.cpp
+    src/ui/timeline/drag.cpp
+    src/ui/timeline/drops.cpp
+    src/ui/timeline/effects.cpp
+    src/ui/timeline/filmstrip.cpp
+    src/ui/timeline/fx_lanes.cpp
+    src/ui/timeline/interact.cpp
+    src/ui/timeline/keyframes.cpp
+    src/ui/timeline/layout.cpp
+    src/ui/timeline/markers.cpp
+    src/ui/timeline/menus.cpp
+    src/ui/timeline/paint.cpp
+    src/ui/timeline/ruler.cpp
+    src/ui/timeline/snap.cpp
+    src/ui/timeline/tracks.cpp
+    src/ui/timeline/transitions.cpp
     src/ui/panel_animation.cpp
     src/ui/panel_fx.cpp
     src/ui/panel_media.cpp

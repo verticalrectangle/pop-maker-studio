@@ -815,6 +815,17 @@ static json clip_to_json(int idx, const Clip& c) {
     j["in_point"]    = c.in_point;
     j["duration"]    = c.end - c.start;
     j["volume"]      = c.volume;
+    // Only when set, so a plain clip stays short.
+    if (c.transition_type != TransitionType::None) {
+        static constexpr const char* names[] = {"none", "dissolve", "fade_black", "dip_white", "shake"};
+        j["transition"] = {{"type", names[(int)c.transition_type]}, {"before", c.transition_pre}, {"after", c.transition_post}};
+    }
+    if (c.group_id)   j["group"] = c.group_id;
+    if (c.muted)      j["muted"] = true;
+    if (c.fx_coupled) j["attached"] = true;
+    for (auto& e : c.fx_chain) j["effects"].push_back({{"start", e.rel_start}, {"end", e.rel_end}});
+    for (auto& [prop, track] : c.ktracks)
+        for (auto& k : track.keys) j["keys"][prop].push_back({k.time, k.value});
     j["speed"]       = c.speed;
     j["opacity"]     = c.opacity;
     j["muted"]       = c.muted;
@@ -1602,6 +1613,10 @@ static json dispatch(AppState& state, const std::string& method, const json& par
     }
 
     if (method == "cancel_search") {
+            if (t.locked)   tj["locked"]  = true;
+            if (t.muted)    tj["muted"]   = true;
+            if (!t.visible) tj["hidden"]  = true;
+            if (t.group_children > 0) tj["group_tracks"] = t.group_children;
         transcribe_cancel();
         return json::object();
     }
