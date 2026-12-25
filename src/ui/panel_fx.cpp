@@ -221,7 +221,8 @@ void effect_rows(Rows& r) {
     Clip& clip = r.c;
     AppState& s = r.s;
     auto kfs = [&](const char* p, const char* l, float* v, float lo, float hi, const char* fmt, float disp = 1.f) {
-        next_prop_inset(metric::row_small + 2.f);       // lines up with the rows that can follow the beat
+        // The strength lines up with the rows below it, which can follow the beat.
+        if (std::string_view(p).ends_with("_amount")) next_prop_inset(metric::row_small + 2.f);
         r.key(p, l, v, lo, hi, fmt, disp);
     };
     auto kfb = [&](const char* p, const char* l, float* v, float* b, float lo, float hi, const char* fmt, float disp = 1.f) { beat_row(r, p, l, v, b, lo, hi, fmt, disp); };

@@ -256,7 +256,7 @@ static void subtitle_timing(Rows& r) {
     PropEvent eb = prop("End", &b, {.min = c.start + 0.01f, .max = c.end + 60.f, .def = b, .fmt = "%.2f s"});
     if (eb.changed) c.end = b;
     if (ea.committed || eb.committed) history_push(s, "Subtitle timing");
-    prop_label("Move (s)", "Moves the whole line, in seconds");
+    group_label("Move the line, in seconds");
     static constexpr struct { const char* label; float by; } kSteps[] = {{"-0.1", -0.1f}, {"-0.01", -0.01f}, {"+0.01", 0.01f}, {"+0.1", 0.1f}};
     const float w = (ImGui::GetContentRegionAvail().x - 3.f * space::xs) / 4.f;
     for (auto& k : kSteps) {
