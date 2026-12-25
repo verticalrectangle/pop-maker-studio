@@ -116,17 +116,32 @@ atlases changed. A backend runs these passes, all top row first:
 | Pass | Target | Draws | Reads |
 |---|---|---|---|
 | tone | 1/8, RGBA16F, mips | mesh | camera |
-| prep | 1/2, 2 × RGBA16F, mips | mesh | camera, tone, skin map |
+| mean | 2 × 1, RGBA16F, kept | screen | camera, tone, the last mean |
+| prep | 1/2, 2 × RGBA16F, mips | mesh | camera, mean, skin map |
 | blur ×2 | 1/2, RGBA16F | screen | prep: smoothing size, edge-aware |
 | wide ×2 | 1/8, RGBA16F | screen | prep level 2: ~8 mm |
 | copy | full | screen | camera |
 | face | full, depth less, write | mesh | all of the above, 4 mask atlases |
-| liner | full, blended | `eyes` | blur, wide, tone |
+| liner | full, blended | `eyes` | blur, wide, mean |
 | lash | full, blended, depth less-equal, no write | `lashes` | — |
-| lips | full, blended | `lips` | camera, wide, tone, prep's second target |
+| lips | full, blended | `lips` | camera, wide, mean |
 
 Blending is premultiplied over. The mesh culls back faces. `tone` and `prep`
-clear to zero; their last mip is the wearer's mean skin color and mean lip luma.
+clear to zero.
+
+- **Mean colors.** Every product is matched to the wearer's mean skin color and mean
+  lip luma, so a step in them is a step in the whole face. `mean` averages the
+  camera pixels itself: the last mips of a target whose sides are not powers of two
+  are not its mean. It keeps the result from frame to frame:
+
+  | Situation | What happens |
+  |---|---|
+  | First frame, still picture, time runs backwards, face away for more than 0.3 s | this picture's means |
+  | The next frame | the means move toward the picture's, two thirds of the way in 0.25 s |
+  | A jump of a third or more, which only a change of light makes | followed faster, at once from about twice |
+  | Too little of the skin or lips in view | the last means stay; the reference skin if there are none |
+  | The same frame again | unchanged |
+
 
 - **Skin** splits the photo into pores and hairs, blotches, tone and large-scale
   light, and evens out only the middle two. Thin dark or light lines (loose

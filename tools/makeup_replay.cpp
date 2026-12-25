@@ -312,7 +312,7 @@ int main(int argc, char** argv) {
                 const char* status = "";
                 if (!makeup::gl_render(tex[0], tex[1], w, h, fr->face, looks[k / 2].first, one, &status))
                     fail("f" + std::to_string(number) + ": " + status);
-                color.add(series[k], number, fr->t, was, color.read(areas, read_back().px.data()), verbose);
+                color.add(series[k], number, fr->t, areas, was, color.read(areas, read_back().px.data()), verbose);
             }
             continue;
         }
