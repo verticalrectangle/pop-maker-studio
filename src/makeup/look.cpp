@@ -441,8 +441,10 @@ json schema_json() {
             if (*p.hint) j["hint"] = p.hint;
             params.push_back(std::move(j));
         }
+        json ready = json::array();
+        for (const Shade& c : shades(s.id)) ready.push_back({{"name", c.name}, {"hex", c.hex}});
         sections.push_back({{"id", s.id}, {"label", s.label}, {"icon", s.icon}, {"toggle", s.toggle},
-                            {"amount", s.amount}, {"params", std::move(params)}});
+                            {"amount", s.amount}, {"params", std::move(params)}, {"shades", std::move(ready)}});
     }
     return {{"sections", std::move(sections)}};
 }

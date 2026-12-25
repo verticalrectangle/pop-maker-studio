@@ -2,8 +2,7 @@
 // it does not depend on where ARKit's mouth loops sit.
 TEXTURE(2) u_src;
 TEXTURE(3) u_wide;
-TEXTURE(4) u_tone;
-TEXTURE(5) u_aux;
+TEXTURE(4) u_mean;
 VARYING(0) in vec4 v_data;
 layout(location = 0) out vec4 o_color;
 
@@ -80,11 +79,10 @@ void main() {
     }
     around = (around + soft) / 18.0;
     soft /= 9.0;
-    vec4 t = textureLod(u_tone, vec2(0.5), 20.0);
-    vec3 skin = t.a > 1e-6 ? t.rgb / t.a : f.ref.rgb;
+    vec3 skin = mean_skin(u_mean);
     vec3 local = weighted(texture(u_wide, uv), skin);
-    vec4 core = textureLod(u_aux, vec2(0.5), 20.0);
-    float own = core.a > 1e-6 ? core.b / core.a : 0.75 * luma(skin);    // the lips' mean luma
+    vec4 bare_lips = texelFetch(u_mean, ivec2(1, 0), 0);
+    float own = bare_lips.r + (1.0 - bare_lips.a) * 0.75 * luma(skin);  // the lips' mean luma
 
     // Where the pixels are clearly skin the edge gives way a little; it never
     // grows. Its softness is the photo's own, so it looks no sharper than the
@@ -98,10 +96,13 @@ void main() {
     float cover = 1.0 - smoothstep(-fade * (1.0 + 0.6 * blur), fade * (1.0 - 0.5 * blur), edge);
     cover *= rim_at.z;
     // Teeth: grayer than any lip, seen only while the mouth is open, and often a
-    // few millimetres past where the inner contour puts the opening.
-    float shade = luma(c) / max(own, 1e-4);
-    float gray = 1.0 - smoothstep(0.5, 0.85, redness(soft) / max(redness(local), 0.02));
-    float tooth = gray * smoothstep(0.3, 0.55, shade) * (1.0 - smoothstep(2.5, 5.0, seam))
+    // few millimetres past where the inner contour puts the opening. In the shade
+    // of the upper lip they are as red as skin, while a shaded lip turns redder;
+    // the blur along the lip's own edge looks the same and is left out.
+    float shade = luma(c) / max(own, 1e-4), flesh = redness(soft) / max(redness(local), 0.02);
+    float gray = 1.0 - smoothstep(0.5, 0.85, flesh);
+    float dim = (1.0 - smoothstep(1.15, 1.35, flesh)) * (1.0 - smoothstep(0.75, 0.95, shade)) * (1.0 - smoothstep(-1.1, -0.5, seam));
+    float tooth = max(gray * (1.0 - smoothstep(2.5, 5.0, seam)), dim) * smoothstep(0.3, 0.55, shade)
                 * smoothstep(1.0, 2.0, low_in.x - up_in.x);
     // Lips a little apart show each other's shaded inside, which is still lip. An
     // open mouth is not: nothing the skin wears belongs in there either, so the
@@ -109,7 +110,6 @@ void main() {
     // it is seen, and the product wears off along it; the red dark behind a
     // narrow opening takes on what surrounds it.
     float apart = low_in.x - up_in.x, gape = smoothstep(3.0, 7.0, apart);
-    float flesh = redness(soft) / max(redness(local), 0.02);
     float lined = smoothstep(mix(-2.4, -1.6, gape), mix(-1.2, -0.2, gape), seam);
     if (lower) lined = max(lined, smoothstep(-4.0, -0.5, seam) * smoothstep(0.7, 1.0, flesh));
     lined = max(lined, smoothstep(0.9, 1.2, flesh) * (1.0 - smoothstep(0.55, 0.85, shade)) * (1.0 - smoothstep(6.0, 11.0, apart)));

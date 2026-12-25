@@ -367,8 +367,17 @@ void FrameBuilder::filter(float (*v)[3], double t) {
     std::memcpy(v, flt_, sizeof(flt_));
 }
 
+// The share of this picture in the filtered mean colors (mean.frag). After a gap
+// the light may be another one: start from the picture alone.
+float FrameBuilder::mean_follow(double t) const {
+    constexpr double kGap = 0.3, kSettle = 0.25;
+    const double dt = t - last_;
+    return last_ < 0.0 || !(dt >= 0.0) || dt > kGap ? 1.f : (float)(1.0 - std::exp(-dt / kSettle));
+}
+
 void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOptions& opt, FrameTarget target) {
     std::memcpy(pos, f.verts, sizeof(pos));
+    const float follow = opt.still ? 1.f : mean_follow(opt.time_s);
     if (opt.still) last_ = -1.0;
     else filter(pos, opt.time_s);
     vertex_normals(pos, nrm);
@@ -404,7 +413,7 @@ void FrameBuilder::build(const ARKitFace3D& f, const Look& L, const RenderOption
     }
     light = normalize(light);
     u.light_dir = {light.x, light.y, light.z, gain};
-    u.lens = {lens, f.blur_px > 0.f ? std::max(f.blur_px * H / (float)std::max(f.h, 1), 0.6f) : lens, 0.f, 0.f};
+    u.lens = {lens, f.blur_px > 0.f ? std::max(f.blur_px * H / (float)std::max(f.h, 1), 0.6f) : lens, follow, 0.f};
     const Camera::Px d0 = cam.project({0.f, 0.f, 0.05f}), d1 = cam.project({0.f, -0.01f, 0.05f});
     u.down = {(d1.x - d0.x) * 0.1f, (d1.y - d0.y) * 0.1f, 0.f, opt.overlay ? 1.f : 0.f};
 

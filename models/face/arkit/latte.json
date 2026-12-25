@@ -17,5 +17,5 @@
   "liner": {"amount": 0.7, "color": "#3a2419", "thickness_mm": 0.7, "wing_mm": 2.5, "softness": 0.55},
   "lashes": {"amount": 0.8, "color": "#1f1410", "length_mm": 7.5, "density": 0.4, "lower": 0.3},
   "brows": {"amount": 0.3},
-  "lips": {"color": "#a46a5c", "amount": 0.75, "finish": "satin", "liner": 0.5, "liner_color": "#76473c", "match": 0.7}
+  "lips": {"color": "#a46a5c", "amount": 0.75, "finish": "satin", "liner": 0.8, "liner_color": "#6c3f34", "match": 0.7, "liner_mm": 2.1}
 }

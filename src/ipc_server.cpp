@@ -3131,6 +3131,34 @@ static json dispatch(AppState& state, const std::string& method, const json& par
         if (!makeup::remove(id)) { err = "cannot delete " + id + ": only your own looks can be deleted"; return {}; }
         return json::object();
     }
+    if (method == "makeup_picture") {       // where the live face is, 0..1 of the frame
+        static ARKitFace3D face;
+        json out = json::object();
+        if (!arkit_face3d_take(&face) || face.w <= 0 || face.h <= 0) return out;
+        for (const char* part : {"face", "eyes", "lips", "cheeks"}) {
+            makeup::PictureBox b;
+            if (makeup::picture_box(face, part, b))
+                out[part] = {b.x0 / (float)face.w, b.y0 / (float)face.h, b.x1 / (float)face.w, b.y1 / (float)face.h};
+        }
+        return out;
+    }
+    if (method == "makeup_card") {          // look card from the live camera; ends with a makeup_card event
+#ifdef __APPLE__
+        const std::string id = params.value("id", ""), path = params.value("path", "");
+        json look;
+        if (!makeup::get(id, look)) { err = "no look with id " + id; return {}; }
+        if (path.empty()) { err = "path is required"; return {}; }
+        const char* why = "";
+        if (!metal_render_makeup_card(id, params.value("amount", 1.f), params.value("size", 256), path, &why)) {
+            err = why;
+            return {};
+        }
+        return json{{"queued", true}};
+#else
+        err = "makeup_card needs the live camera of the iOS app";
+        return {};
+#endif
+    }
     if (method == "makeup_import") {
         std::string text = params.value("text", "");
         const std::string path = params.value("path", "");

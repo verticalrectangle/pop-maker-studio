@@ -40,12 +40,10 @@ constexpr NSUInteger kPosAt = round_up(sizeof(FrameUniforms)), kNrmAt = kPosAt +
                      kFlatAt = kNrmAt + sizeof(FrameBuilder::nrm);
 
 struct Pipelines {
-    id<MTLRenderPipelineState> tone, prep, blur, copy, face, liner, lash, lips;
+    id<MTLRenderPipelineState> tone, mean, prep, blur, copy, face, liner, lash, lips;
     id<MTLDepthStencilState> depth_off, depth_face, depth_lash;
     id<MTLSamplerState> sampler;
     id<MTLBuffer> head, index;           // uv then canonical positions; triangles
-    std::unique_ptr<Regions> regions;    // its first bake measures the canonical head
-    unsigned dirty = 0;
     bool ok = false;
 };
 
@@ -106,6 +104,7 @@ std::shared_ptr<Pipelines> build_pipelines(id<MTLDevice> dev) {
     };
     constexpr MTLPixelFormat kWork = MTLPixelFormatRGBA16Float, kPicture = MTLPixelFormatBGRA8Unorm;
     p->tone  = pso("tone", "mesh", mesh, kWork, 1, false, kReplace);
+    p->mean  = pso("mean", "screen", nil, kWork, 1, false, kReplace);
     p->prep  = pso("prep", "mesh", mesh, kWork, 2, false, kReplace);
     p->blur  = pso("blur", "screen", nil, kWork, 1, false, kReplace);
     p->copy  = pso("copy", "screen", nil, kPicture, 1, true, kReplace);
@@ -133,9 +132,7 @@ std::shared_ptr<Pipelines> build_pipelines(id<MTLDevice> dev) {
     std::memcpy(p->head.contents, k_arkit_uv, sizeof(k_arkit_uv));
     std::memcpy((char*)p->head.contents + sizeof(k_arkit_uv), k_arkit_canonical, sizeof(k_arkit_canonical));
     p->index = [dev newBufferWithBytes:k_arkit_tris length:sizeof(k_arkit_tris) options:MTLResourceStorageModeShared];
-
-    p->regions = std::make_unique<Regions>();
-    p->dirty = p->regions->bake(Look{});
+    Regions().bake(Look{});              // measures the canonical head, once for every view
     return p;
 }
 
@@ -195,17 +192,83 @@ struct Slot {
     id<MTLCounterSampleBuffer> times;    // nil where passes cannot be timed
 };
 
+// One RenderOptions::slot, used by one thread at a time.
+struct View {
+    id<MTLDevice> dev;
+    int w = 0, h = 0;
+    id<MTLTexture> tone, prep, aux, tmp, blur, wide_tmp, wide, depth;
+    id<MTLTexture> means[2];             // kept from frame to frame
+    int mean_at = 0;                     // which of the two holds the latest
+    id<MTLTexture> masks[Regions::kAtlases];
+    FrameBuilder frame;
+    Regions regions;
+    uint64_t baked = 0;                  // revision the masks belong to
+
+    id<MTLTexture> texture(TargetSize s, MTLPixelFormat format, bool mips, MTLTextureUsage usage, MTLStorageMode storage) {
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
+                                                                                     width:(NSUInteger)s.w
+                                                                                    height:(NSUInteger)s.h
+                                                                                 mipmapped:mips];
+        d.usage = usage;
+        d.storageMode = storage;
+        return [dev newTextureWithDescriptor:d];
+    }
+
+    void resize(int nw, int nh) {
+        if (w == nw && h == nh) return;
+        w = nw; h = nh;
+        auto work = [&](TargetSize s, bool mips) {
+            return texture(s, MTLPixelFormatRGBA16Float, mips,
+                           MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, MTLStorageModePrivate);
+        };
+        auto target = [&](int k, bool mips) { return work(scaled(w, h, k), mips); };
+        if (!means[0]) for (id<MTLTexture> __strong& t : means) t = work(kMeans, false);
+        tone = target(kCoarse, true);
+        prep = target(kFine, true);
+        aux = target(kFine, true);
+        tmp = target(kFine, false);
+        blur = target(kFine, false);
+        wide_tmp = target(kCoarse, false);
+        wide = target(kCoarse, false);
+        MTLStorageMode tile = MTLStorageModePrivate;
+#if !TARGET_OS_SIMULATOR
+        if ([dev supportsFamily:MTLGPUFamilyApple1]) tile = MTLStorageModeMemoryless;
+#endif
+        depth = texture({w, h}, MTLPixelFormatDepth32Float, false, MTLTextureUsageRenderTarget, tile);
+    }
+
+    // Masks travel in the command buffer, so frames already in flight keep theirs.
+    void upload_masks(id<MTLCommandBuffer> cb, unsigned dirty) {
+        if (!dirty) return;
+        id<MTLBlitCommandEncoder> e = [cb blitCommandEncoder];
+        for (int a = 0; a < Regions::kAtlases; ++a) {
+            if (!(dirty & (1u << a))) continue;
+            const NSUInteger n = (NSUInteger)Regions::size((Regions::Atlas)a);
+            const bool one = a == Regions::kFreckles;
+            if (!masks[a])
+                masks[a] = texture({(int)n, (int)n}, one ? MTLPixelFormatR8Unorm : MTLPixelFormatRGBA8Unorm, one,
+                                   one ? MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget : MTLTextureUsageShaderRead,
+                                   MTLStorageModePrivate);
+            const NSUInteger row = n * (one ? 1 : 4);
+            [e copyFromBuffer:[dev newBufferWithBytes:regions.pixels((Regions::Atlas)a) length:row * n
+                                              options:MTLResourceStorageModeShared]
+                         sourceOffset:0 sourceBytesPerRow:row sourceBytesPerImage:row * n
+                           sourceSize:MTLSizeMake(n, n, 1)
+                            toTexture:masks[a] destinationSlice:0 destinationLevel:0
+                    destinationOrigin:MTLOriginMake(0, 0, 0)];
+            if (one) [e generateMipmapsForTexture:masks[a]];
+        }
+        [e endEncoding];
+    }
+};
+
+constexpr int kViews = 3;
 struct Renderer {
     id<MTLDevice> dev;
     std::shared_future<std::shared_ptr<Pipelines>> pipelines;
     id<MTLCounterSet> timestamps;        // nil where passes cannot be timed
     GpuClock clock;                      // guarded by the meter's mutex
-
-    int w = 0, h = 0;
-    id<MTLTexture> tone, prep, aux, tmp, blur, wide_tmp, wide, depth;
-    id<MTLTexture> masks[Regions::kAtlases];
-    FrameBuilder frame;
-    uint64_t baked = 0;                  // revision the masks belong to
+    std::unique_ptr<View> views[kViews];
 
     // Slots the GPU is done with. A frame takes one or makes another, so any
     // number of frames can be in flight and none is ever written while read.
@@ -230,62 +293,6 @@ struct Renderer {
         }
         return s;
     }
-
-    id<MTLTexture> texture(TargetSize s, MTLPixelFormat format, bool mips, MTLTextureUsage usage, MTLStorageMode storage) {
-        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:format
-                                                                                     width:(NSUInteger)s.w
-                                                                                    height:(NSUInteger)s.h
-                                                                                 mipmapped:mips];
-        d.usage = usage;
-        d.storageMode = storage;
-        return [dev newTextureWithDescriptor:d];
-    }
-
-    void resize(int nw, int nh) {
-        if (w == nw && h == nh) return;
-        w = nw; h = nh;
-        auto target = [&](int k, bool mips) {
-            return texture(scaled(w, h, k), MTLPixelFormatRGBA16Float, mips,
-                           MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead, MTLStorageModePrivate);
-        };
-        tone = target(kCoarse, true);
-        prep = target(kFine, true);
-        aux = target(kFine, true);
-        tmp = target(kFine, false);
-        blur = target(kFine, false);
-        wide_tmp = target(kCoarse, false);
-        wide = target(kCoarse, false);
-        MTLStorageMode tile = MTLStorageModePrivate;
-#if !TARGET_OS_SIMULATOR
-        if ([dev supportsFamily:MTLGPUFamilyApple1]) tile = MTLStorageModeMemoryless;
-#endif
-        depth = texture({w, h}, MTLPixelFormatDepth32Float, false, MTLTextureUsageRenderTarget, tile);
-    }
-
-    // Masks travel in the command buffer, so frames already in flight keep theirs.
-    void upload_masks(id<MTLCommandBuffer> cb, Pipelines& p) {
-        if (!p.dirty) return;
-        id<MTLBlitCommandEncoder> e = [cb blitCommandEncoder];
-        for (int a = 0; a < Regions::kAtlases; ++a) {
-            if (!(p.dirty & (1u << a))) continue;
-            const NSUInteger n = (NSUInteger)Regions::size((Regions::Atlas)a);
-            const bool one = a == Regions::kFreckles;
-            if (!masks[a])
-                masks[a] = texture({(int)n, (int)n}, one ? MTLPixelFormatR8Unorm : MTLPixelFormatRGBA8Unorm, one,
-                                   one ? MTLTextureUsageShaderRead | MTLTextureUsageRenderTarget : MTLTextureUsageShaderRead,
-                                   MTLStorageModePrivate);
-            const NSUInteger row = n * (one ? 1 : 4);
-            [e copyFromBuffer:[dev newBufferWithBytes:p.regions->pixels((Regions::Atlas)a) length:row * n
-                                              options:MTLResourceStorageModeShared]
-                         sourceOffset:0 sourceBytesPerRow:row sourceBytesPerImage:row * n
-                           sourceSize:MTLSizeMake(n, n, 1)
-                            toTexture:masks[a] destinationSlice:0 destinationLevel:0
-                    destinationOrigin:MTLOriginMake(0, 0, 0)];
-            if (one) [e generateMipmapsForTexture:masks[a]];
-        }
-        [e endEncoding];
-        p.dirty = 0;
-    }
 };
 
 std::mutex g_mtx;                        // creation only
@@ -300,6 +307,7 @@ std::shared_ptr<Renderer> renderer(id<MTLDevice> dev) {
         for (id<MTLCounterSet> s in dev.counterSets)
             if ([s.name isEqualToString:MTLCommonCounterSetTimestamp]) g->timestamps = s;
     if (g->timestamps) g->clock.start(dev);
+    for (auto& v : g->views) { v = std::make_unique<View>(); v->dev = dev; }
     auto promise = std::make_shared<std::promise<std::shared_ptr<Pipelines>>>();
     g->pipelines = promise->get_future().share();
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -321,22 +329,24 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
     if (!snap) { say("look_missing"); return false; }
     const auto r = renderer(cb.device);
     const auto shared = r->pipelines.get();
-    Pipelines& p = *shared;
+    const Pipelines& p = *shared;
     if (!p.ok) { say("pso_failed"); return false; }
     const auto begun = Clock::now();
-    r->resize(w, h);
+    const int view = std::clamp(opt.slot, 0, kViews - 1);
+    View& v = *r->views[view];
+    v.resize(w, h);
     arkit_eyes_note_used(face.t);
 
     double bake_ms = -1.0;
-    if (r->baked != snap->revision) {
-        p.dirty |= p.regions->bake(snap->look);
-        r->baked = snap->revision;
+    if (v.baked != snap->revision) {
+        const unsigned dirty = v.regions.bake(snap->look);
+        v.baked = snap->revision;
         bake_ms = ms_since(begun);
+        v.upload_masks(cb, dirty);
     }
-    r->upload_masks(cb, p);
 
     Look solo;
-    FrameBuilder& f = r->frame;
+    FrameBuilder& f = v.frame;
     f.build(face, look_to_draw(*snap, opt, solo), opt, {w, h, false});
     const PassTable passes = make_passes(f, w, h);
 
@@ -406,23 +416,29 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
     };
 
     // ── What the skin looks like ──
-    id<MTLRenderCommandEncoder> e = begin(target({r->tone}, MTLLoadActionClear), true, false);
+    id<MTLRenderCommandEncoder> e = begin(target({v.tone}, MTLLoadActionClear), true, false);
     use(e, p.tone, {src});
     pass_uniforms(e, kTonePass);
     draw_mesh(e);
     [e endEncoding];
-    mipmap({r->tone});
+    mipmap({v.tone});
 
-    e = begin(target({r->prep, r->aux}, MTLLoadActionClear), false, false);
-    use(e, p.prep, {src, r->tone, r->masks[Regions::kSkin]});
+    id<MTLTexture> last = v.means[v.mean_at], mean = v.means[v.mean_at ^= 1];
+    e = begin(target({mean}, MTLLoadActionDontCare), false, false);
+    use(e, p.mean, {src, v.tone, last});
+    draw_screen(e);
+    [e endEncoding];
+
+    e = begin(target({v.prep, v.aux}, MTLLoadActionClear), false, false);
+    use(e, p.prep, {src, mean, v.masks[Regions::kSkin]});
     pass_uniforms(e, kPrepPass);
     draw_mesh(e);
     [e endEncoding];
-    mipmap({r->prep, r->aux});
+    mipmap({v.prep, v.aux});
 
     const struct { id<MTLTexture> from, to; PassId pass; } blurs[] = {
-        {r->prep, r->tmp, kBlurX}, {r->tmp, r->blur, kBlurY},
-        {r->prep, r->wide_tmp, kWideX}, {r->wide_tmp, r->wide, kWideY}};
+        {v.prep, v.tmp, kBlurX}, {v.tmp, v.blur, kBlurY},
+        {v.prep, v.wide_tmp, kWideX}, {v.wide_tmp, v.wide, kWideY}};
     for (const auto& b : blurs) {
         e = begin(target({b.to}, MTLLoadActionDontCare), false, false);
         use(e, p.blur, {b.from});
@@ -433,7 +449,7 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
 
     // ── The face, then what is drawn over it ──
     MTLRenderPassDescriptor* d = target({dst}, MTLLoadActionDontCare);    // the copy covers it
-    d.depthAttachment.texture = r->depth;
+    d.depthAttachment.texture = v.depth;
     d.depthAttachment.loadAction = MTLLoadActionClear;
     d.depthAttachment.clearDepth = 1.0;
     d.depthAttachment.storeAction = MTLStoreActionDontCare;
@@ -443,32 +459,32 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
     draw_screen(e);
 
     [e setDepthStencilState:p.depth_face];
-    use(e, p.face, {src, r->prep, r->blur, r->wide, r->tone, r->aux, r->masks[Regions::kSkin],
-                    r->masks[Regions::kLids], r->masks[Regions::kGlow], r->masks[Regions::kFreckles]});
+    use(e, p.face, {src, v.prep, v.blur, v.wide, mean, v.aux, v.masks[Regions::kSkin],
+                    v.masks[Regions::kLids], v.masks[Regions::kGlow], v.masks[Regions::kFreckles]});
     draw_mesh(e);
 
     [e setVertexBuffer:slot.data offset:kFlatAt atIndex:kFlat];
-    auto draw_flat = [&](FrameBuilder::Range v) {
-        if (v.count) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)v.first vertexCount:(NSUInteger)v.count];
+    auto draw_flat = [&](FrameBuilder::Range n) {
+        if (n.count) [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:(NSUInteger)n.first vertexCount:(NSUInteger)n.count];
     };
     [e setDepthStencilState:p.depth_off];
-    use(e, p.liner, {r->blur, r->wide, r->tone});
+    use(e, p.liner, {v.blur, v.wide, mean});
     draw_flat(f.eyes);
     [e setDepthStencilState:p.depth_lash];
     use(e, p.lash, {});
     draw_flat(f.lashes);
     [e setDepthStencilState:p.depth_off];
-    use(e, p.lips, {src, r->wide, r->tone, r->aux});
+    use(e, p.lips, {src, v.wide, mean});
     draw_flat(f.lips);
     [e endEncoding];
 
     [cb addCompletedHandler:^(id<MTLCommandBuffer> done) {
-        if (done.GPUEndTime > done.GPUStartTime) {
+        if (view == 0 && done.GPUEndTime > done.GPUStartTime) {
             Meter& m = meter();
             std::lock_guard<std::mutex> lk(m.mtx);
             m.frame.add((done.GPUEndTime - done.GPUStartTime) * 1e3);
         }
-        if (slot.times && done.status == MTLCommandBufferStatusCompleted) {
+        if (view == 0 && slot.times && done.status == MTLCommandBufferStatusCompleted) {
             NSData* raw = [slot.times resolveCounterRange:NSMakeRange(0, 2)];
             MTLCounterResultTimestamp t[2] = {};
             if (raw.length >= sizeof(t)) std::memcpy(t, raw.bytes, sizeof(t));
@@ -483,7 +499,7 @@ bool metal_encode(id<MTLCommandBuffer> cb, id<MTLTexture> src, id<MTLTexture> ds
         std::lock_guard<std::mutex> lk(r->slots_mtx);
         r->slots.push_back(slot);
     }];
-    {
+    if (view == 0) {
         Meter& m = meter();
         std::lock_guard<std::mutex> lk(m.mtx);
         m.cpu.add(ms_since(begun));

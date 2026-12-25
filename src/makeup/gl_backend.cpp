@@ -65,7 +65,7 @@ struct Program {
     }
 };
 
-struct Programs { Program tone, prep, blur, copy, face, liner, lash, lips; };
+struct Programs { Program tone, mean, prep, blur, copy, face, liner, lash, lips; };
 
 // One RenderOptions::slot.
 struct Context {
@@ -73,7 +73,8 @@ struct Context {
     GLuint pos = 0, nrm = 0, fixed = 0, index = 0, flat = 0, frame_ubo = 0, pass_ubo = 0;
     GLuint fbo = 0, depth = 0;
     GLint  ubo_align = 256;
-    Tex tone_t, prep_t, aux_t, tmp_t, blur_t, wide_tmp_t, wide_t, masks[Regions::kAtlases];
+    Tex tone_t, mean_t[2], prep_t, aux_t, tmp_t, blur_t, wide_tmp_t, wide_t, masks[Regions::kAtlases];
+    int mean_at = 0;             // which of the two holds the latest means
     int w = 0, h = 0;
     FrameBuilder frame;
     Regions regions;
@@ -194,15 +195,16 @@ void attribute(GLuint buffer, GLuint slot, int n, int stride, size_t offset) {
 
 bool build(Programs& p) {
     bool ok = p.tone.build("tone", kShaderMeshVert, kShaderToneFrag, {"u_src"});
-    ok &= p.prep.build("prep", kShaderMeshVert, kShaderPrepFrag, {"u_src", "u_tone", "u_skin_map"});
+    ok &= p.mean.build("mean", kShaderScreenVert, kShaderMeanFrag, {"u_src", "u_tone", "u_last"});
+    ok &= p.prep.build("prep", kShaderMeshVert, kShaderPrepFrag, {"u_src", "u_mean", "u_skin_map"});
     ok &= p.blur.build("blur", kShaderScreenVert, kShaderBlurFrag, {"u_src"});
     ok &= p.copy.build("copy", kShaderScreenVert, kShaderCopyFrag, {"u_src"});
     ok &= p.face.build("face", kShaderMeshVert, kShaderFaceFrag,
-                       {"u_src", "u_prep", "u_blur", "u_wide", "u_tone", "u_aux",
+                       {"u_src", "u_prep", "u_blur", "u_wide", "u_mean", "u_aux",
                         "u_skin_map", "u_lid_map", "u_glow_map", "u_freckles"});
-    ok &= p.liner.build("liner", kShaderFlatVert, kShaderLinerFrag, {"u_blur", "u_wide", "u_tone"});
+    ok &= p.liner.build("liner", kShaderFlatVert, kShaderLinerFrag, {"u_blur", "u_wide", "u_mean"});
     ok &= p.lash.build("lash", kShaderFlatVert, kShaderLashFrag, {});
-    ok &= p.lips.build("lips", kShaderFlatVert, kShaderLipsFrag, {"u_src", "u_wide", "u_tone", "u_aux"});
+    ok &= p.lips.build("lips", kShaderFlatVert, kShaderLipsFrag, {"u_src", "u_wide", "u_mean"});
     return ok;
 }
 
@@ -233,6 +235,7 @@ void init(Context& c) {
         const bool one = a == Regions::kFreckles;
         c.masks[a] = make_tex(n, n, one ? GL_R8 : GL_RGBA8, one ? GL_RED : GL_RGBA, GL_UNSIGNED_BYTE, one);
     }
+    for (Tex& t : c.mean_t) t = make_tex(kMeans.w, kMeans.h, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, false);
 }
 
 void resize(Context& c, int w, int h) {
@@ -361,11 +364,16 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     bind_textures({src_tex});
     draw_mesh();
     mipmap(c.tone_t);
+    const GLuint last = c.mean_t[c.mean_at].id, mean = c.mean_t[c.mean_at ^= 1].id;
+    target(c, {mean}, kMeans.w, kMeans.h, false);
+    use(prog.mean, -1);
+    bind_textures({src_tex, c.tone_t.id, last});
+    draw_screen();
 
     target(c, {c.prep_t.id, c.aux_t.id}, c.prep_t.w, c.prep_t.h, false);
     glClear(GL_COLOR_BUFFER_BIT);
     use(prog.prep, kPrepPass);
-    bind_textures({src_tex, c.tone_t.id, c.masks[Regions::kSkin].id});
+    bind_textures({src_tex, mean, c.masks[Regions::kSkin].id});
     draw_mesh();
     mipmap(c.prep_t);
     mipmap(c.aux_t);
@@ -390,7 +398,7 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);                       // folded lids overlap themselves
     use(prog.face, -1);
-    bind_textures({src_tex, c.prep_t.id, c.blur_t.id, c.wide_t.id, c.tone_t.id, c.aux_t.id,
+    bind_textures({src_tex, c.prep_t.id, c.blur_t.id, c.wide_t.id, mean, c.aux_t.id,
                    c.masks[Regions::kSkin].id, c.masks[Regions::kLids].id, c.masks[Regions::kGlow].id,
                    c.masks[Regions::kFreckles].id});
     draw_mesh();
@@ -401,7 +409,7 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     glBindVertexArray(c.flat_vao);
     auto draw_flat = [](FrameBuilder::Range r) { if (r.count) glDrawArrays(GL_TRIANGLES, r.first, r.count); };
     use(prog.liner, -1);
-    bind_textures({c.blur_t.id, c.wide_t.id, c.tone_t.id});
+    bind_textures({c.blur_t.id, c.wide_t.id, mean});
     draw_flat(f.eyes);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);                     // a turned head hides the far lashes
@@ -411,7 +419,7 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
     use(prog.lips, -1);
-    bind_textures({src_tex, c.wide_t.id, c.tone_t.id, c.aux_t.id});
+    bind_textures({src_tex, c.wide_t.id, mean});
     draw_flat(f.lips);
 
     // Leave no caller texture attached to a framebuffer they do not know about.
@@ -423,7 +431,7 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
 void gl_shutdown() {
     g_failed = false;
     if (g_programs)
-        for (Program* p : {&g_programs->tone, &g_programs->prep, &g_programs->blur, &g_programs->copy,
+        for (Program* p : {&g_programs->tone, &g_programs->mean, &g_programs->prep, &g_programs->blur, &g_programs->copy,
                            &g_programs->face, &g_programs->liner, &g_programs->lash, &g_programs->lips})
             glDeleteProgram(p->id);
     g_programs.reset();
@@ -433,6 +441,7 @@ void gl_shutdown() {
         for (GLuint* b : {&c.pos, &c.nrm, &c.fixed, &c.index, &c.flat, &c.frame_ubo, &c.pass_ubo}) glDeleteBuffers(1, b);
         for (GLuint* v : {&c.mesh_vao, &c.flat_vao, &c.empty_vao}) glDeleteVertexArrays(1, v);
         for (Tex* t : {&c.tone_t, &c.prep_t, &c.aux_t, &c.tmp_t, &c.blur_t, &c.wide_tmp_t, &c.wide_t}) drop(*t);
+        for (Tex& t : c.mean_t) drop(t);
         for (Tex& t : c.masks) drop(t);
         glDeleteFramebuffers(1, &c.fbo);
         glDeleteRenderbuffers(1, &c.depth);

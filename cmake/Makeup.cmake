@@ -3,6 +3,7 @@
 # the Metal backend on Apple.
 target_sources(pms-engine PRIVATE
     src/makeup/look.cpp
+    src/makeup/shades.cpp
     src/makeup/library.cpp
     src/makeup/regions.cpp
     src/makeup/frame.cpp

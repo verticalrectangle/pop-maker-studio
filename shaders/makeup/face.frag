@@ -4,7 +4,7 @@ TEXTURE(2) u_src;
 TEXTURE(3) u_prep;       // half: skin color, premultiplied by skin weight
 TEXTURE(4) u_blur;       // the same, edge-aware blur at the smoothing size
 TEXTURE(5) u_wide;       // eighth: the same, ~8 mm blur
-TEXTURE(6) u_tone;
+TEXTURE(6) u_mean;
 TEXTURE(7) u_aux;
 TEXTURE(8) u_skin_map;   // base, concealer, contour, blush
 TEXTURE(9) u_lid_map;    // lid, crease, outer corner, lower lid
@@ -58,8 +58,7 @@ void main() {
 
     vec4 M = texture(u_skin_map, v_uv), E = texture(u_lid_map, v_uv), G = texture(u_glow_map, v_uv);
     vec4 aux = texture(u_aux, uv);
-    vec4 t = textureLod(u_tone, vec2(0.5), 20.0);
-    vec3 skin = t.a > 1e-6 ? t.rgb / t.a : f.ref.rgb;
+    vec3 skin = mean_skin(u_mean);
     vec3 wide = weighted(texture(u_wide, uv), skin);
     vec4 near = texture(u_prep, uv) * 0.4;
     for (int i = 0; i < 4; ++i) {

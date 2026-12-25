@@ -26,7 +26,8 @@ struct FrameUniforms {
     Vec4 scale;                    // px per mm, amount, min(amount, 1), split x in px
     Vec4 ref;                      // the skin colors are authored on, its luma
     Vec4 light_dir;                // view space, toward the light; w gain
-    Vec4 lens;                     // x softness of a drawn hair, y sigma of this photo's sharp edges, px
+    Vec4 lens;                     // x softness of a drawn hair, y sigma of this photo's sharp edges, px;
+                                   // z how far the mean colors move to this picture's, 0..1
     Vec4 down;                     // xy one mm toward the chin in px; w overlay on
     Vec4 base;                     // coverage, even, smooth, lift
     Vec4 base2;                    // concealer, brighten, finish
@@ -94,6 +95,7 @@ public:
     float skin_sigma_px = 1.f, wide_sigma_px = 1.f;
 
 private:
+    float mean_follow(double t) const;
     void filter(float (*v)[3], double t);
     float flt_[ARKIT_NPTS][3], vel_[ARKIT_NPTS][3];
     double last_ = -1.0;

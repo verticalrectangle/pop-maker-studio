@@ -80,6 +80,12 @@ vec3 weighted(vec4 s, vec3 fallback) {
     return mix(fallback, s.rgb / max(s.a, 1e-4), smoothstep(0.01, 0.12, s.a));
 }
 
+// The wearer's skin color (mean.frag); the reference skin until it is measured.
+vec3 mean_skin(sampler2D means) {
+    vec4 m = texelFetch(means, ivec2(0), 0);
+    return m.rgb + (1.0 - m.a) * f.ref.rgb;
+}
+
 // What the scene does to a color authored on the reference skin: the light's
 // tint as the wearer's own skin shows it here, and half of how much brighter or
 // deeper that skin is — the rest is their complexion, not the light.

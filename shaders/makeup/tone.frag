@@ -1,5 +1,5 @@
 // The wearer's own skin color: cheeks, nose and chin, where hair rarely falls.
-// Premultiplied; the 1×1 mip is the mean.
+// Premultiplied; mean.frag averages it.
 BLOCK(1) Pass { vec4 size; vec4 blur; } p;
 TEXTURE(2) u_src;
 VARYING(0) in vec2 v_uv;

@@ -64,4 +64,5 @@ private:
     Side side_[2];
     float corner_[2][2] = {}, corner_seen_[2] = {};     // mm from the mesh's corners, right and left
     float lip_[2][kAcross] = {}, lip_speed_[2][kAcross] = {};   // height of each lip, mm, along the mouth
+    float rest_[kAcross] = {};                          // the upper one's while the mouth was last shut
 };
