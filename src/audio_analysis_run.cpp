@@ -171,7 +171,6 @@ bool audio_analysis_run(const std::string& audio_path, const AudioAnalysisOption
         use_span = true;
     }
     size_t span_s0 = 0;  // span start in samples @ kOutSR (mix rate)
-    size_t span_n = 0;   // span length in samples @ kOutSR
 
     // ── 1. Decode the mix ────────────────────────────────────────────────────
     report(progress, 0.02f, "Decoding mix…");
@@ -184,7 +183,6 @@ bool audio_analysis_run(const std::string& audio_path, const AudioAnalysisOption
                 return false;
             }
             span_s0 = (size_t)std::llround(span_t0 * kOutSR);
-            span_n = mix.size();
             out.env_start = span_t0;
         } else {
             if (!aadsp::decode_mono(audio_path, kOutSR, mix, &derr)) {

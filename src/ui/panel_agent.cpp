@@ -555,7 +555,7 @@ void draw_agent_input(AppState& state, float panel_w) {
     // Shift+Enter / Ctrl+Enter insert a newline (CtrlEnterForNewLine).
     bool submit = ImGui::InputTextEx(
         "##agent_in", "Say what to change. Drop files here to use them.", s_input, sizeof(s_input), {input_w, input_h},
-        ImGuiInputTextFlags_Multiline | ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_EnterReturnsTrue |
+        (ImGuiInputTextFlags)ImGuiInputTextFlags_Multiline | ImGuiInputTextFlags_WordWrap | ImGuiInputTextFlags_EnterReturnsTrue |
         ImGuiInputTextFlags_CtrlEnterForNewLine | ImGuiInputTextFlags_CallbackHistory,
         input_history_cb);
     // The text widget's ID is GetID(label) in this (parent) scope — GetItemID()

@@ -1263,12 +1263,7 @@ static bool intermediate_decode_locked(PreviewState& pv, int frame_idx,
     return got;
 }
 
-static void prepare_proxy_frame_cpu(PreviewState& pv, DecodedFrame& f, int frame_idx, bool draft);
-static void prepare_proxy_frame_cpu_impl(PreviewState& pv, DecodedFrame& f, int frame_idx, bool draft);
-static void prepare_proxy_frame_cpu(PreviewState& pv, DecodedFrame& f, int frame_idx) {
-    prepare_proxy_frame_cpu_impl(pv, f, frame_idx, false);
-}
-static void prepare_proxy_frame_cpu_impl(PreviewState& pv, DecodedFrame& f, int frame_idx, bool draft) {
+static void prepare_proxy_frame_cpu(PreviewState& pv, DecodedFrame& f, int frame_idx, bool draft) {
     auto release_empty = [&]{ f.frame_idx = -1; };
 
     if (!pv.fmt_ctx || !pv.dec_ctx || pv.proxy.offsets.empty() ||
@@ -1389,29 +1384,6 @@ static uintptr_t upload_ring_gl(PreviewState& pv, DecodedFrame& f) {
     upload_pixels_gl(&pv.tex, &pv.tex_w, &pv.tex_h, &pv.tex_rgba,
                      src, f.w, f.h, f.rgba);
     return pv.tex ? (uintptr_t)pv.tex : 0;
-}
-
-// Synchronous single-slot decode + upload (fallback when prefetch missed).
-static uintptr_t decode_proxy_frame(PreviewState& pv, int frame_idx) {
-    DecodedFrame& f = ring_alloc(pv);
-    prepare_proxy_frame_cpu(pv, f, frame_idx);
-    if (f.frame_idx != frame_idx) {
-        // Decode failed — DO NOT fall back to pv.tex, that gives the caller the
-        // previously-decoded frame which is almost certainly the wrong source
-        // moment (and the user sees it as "the preview won't update past this
-        // old image"). Invalidate the cached upload so the next call can't keep
-        // serving the same stale frame either. Caller will see 0 and render
-        // blank — much better than rendering content that doesn't match the
-        // current clip configuration.
-        pv.last_frame_idx = -1;
-        static int s_warn_count = 0;
-        if (s_warn_count++ < 8)
-            fprintf(stderr, "[video] intermediate decode failed at frame_idx=%d "
-                    "(stale-tex fallback disabled; preview will go blank)\n",
-                    frame_idx);
-        return 0;
-    }
-    return upload_ring_gl(pv, f);
 }
 
 // ── Native libav decode path ─────────────────────────────────────────────────
@@ -1732,25 +1704,6 @@ static void prepare_native_frame_cpu(PreviewState& pv, DecodedFrame& f, int fram
     f.frame_idx = frame_idx;   // publish
 }
 
-// Synchronous single-slot native decode + upload (fallback when prefetch missed).
-static uintptr_t decode_native_frame(PreviewState& pv, int frame_idx) {
-    DecodedFrame& f = ring_alloc(pv);
-    prepare_native_frame_cpu(pv, f, frame_idx);
-    if (f.frame_idx != frame_idx) {
-        // Same fix as decode_proxy_frame — don't serve a stale tex on failure,
-        // which masks the actual problem and shows the user content from a
-        // different source moment than the current clip points to.
-        pv.last_frame_idx = -1;
-        static int s_warn_count = 0;
-        if (s_warn_count++ < 8)
-            fprintf(stderr, "[video] native decode failed at frame_idx=%d "
-                    "(stale-tex fallback disabled; preview will go blank)\n",
-                    frame_idx);
-        return 0;
-    }
-    return upload_ring_gl(pv, f);
-}
-
 // ── Preview API ───────────────────────────────────────────────────────────────
 
 static void close_slot(PreviewState& pv) {
@@ -2056,7 +2009,6 @@ static int playhead_to_frame_idx(const PreviewState& pv, double playhead) {
 
 // Forward decls — implementations live further down in the Native section.
 static void      prepare_native_frame_cpu(PreviewState& pv, DecodedFrame& f, int frame_idx);
-static uintptr_t decode_native_frame      (PreviewState& pv, int frame_idx);
 static int       max_frame_idx_for        (const PreviewState& pv);
 
 bool video_is_gif(int track_id) {
@@ -2240,7 +2192,7 @@ static void async_decode_body(int slot, DecodedFrame* tgt, int fidx,
     if (is_native)
         prepare_native_frame_cpu(pv, *tgt, fidx);
     else
-        prepare_proxy_frame_cpu_impl(pv, *tgt, fidx, draft);
+        prepare_proxy_frame_cpu(pv, *tgt, fidx, draft);
     perf::record_decode_cpu(
         std::chrono::duration<double, std::milli>(
             std::chrono::steady_clock::now() - t0).count());
