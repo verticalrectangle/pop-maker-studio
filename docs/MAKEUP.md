@@ -32,6 +32,7 @@ that are pure data, and a studio on the desktop and on the phone.
 | `gl_backend.cpp`, `metal_backend.mm` | passes only |
 | `capture.{h,cpp}` | recorded captures: index, decode, append |
 | `link.{h,cpp}` | Studio Link server (desktop) |
+| `link_wire.{h,cpp}` | Studio Link framing, message checks, pairing URI, TLS settings |
 
 `src/arkit_face.*` (face slot) and `src/arkit_eyes.*` (eyelid measurement)
 keep their roles.
@@ -87,10 +88,56 @@ Unknown types are skipped.
 | 7 `delete` | both | JSON `{id}` user look removed |
 
 The frame JSON header is a `frames.jsonl` line (docs/ARKIT_REPLAY_QA.md)
-without `verts` and `img`, plus `n` (frame number). The phone sends the raw
+without `verts` and `img`, plus `n` (frame number). `n` rises by one for every
+frame the phone wanted to send, so a gap is a frame it dropped. While no face
+is tracked `vert_len` is 0 and the header needs only `t`, `w`, `h` and `n`.
+The mesh is ARKit's own: the desktop measures the eyelids itself. An `ack`
+covers every frame up to its number. The phone sends the raw
 camera frame, never the made-up one, and keeps at most two unacknowledged
 frames in flight: it drops frames instead of building latency.
 
 Look sync: while dragging, senders coalesce to 30 Hz and send the final value.
 Last writer wins; a receiver never echoes a look it received. Saved user looks
-merge by id, newest `modified` wins; a deletion travels only as `delete`.
+merge by id, newest `modified` (Unix seconds) wins; a deletion travels only as
+`delete`.
+
+**Limits.** `hello` 4 KiB, `look` 256 KiB, `delete` 1 KiB, frame header 64 KiB,
+pictures up to 4096 px a side, JSON 32 levels deep. TLS and `hello` must finish
+within 5 s. Ids are file names: no `/`, `\`, control characters or leading dot.
+
+### Phone side (Network.framework)
+
+These settings negotiate exactly the desktop's OpenSSL configuration:
+
+```swift
+let tls = NWProtocolTLS.Options()
+let o = tls.securityProtocolOptions
+sec_protocol_options_set_min_tls_protocol_version(o, .TLSv12)
+sec_protocol_options_set_max_tls_protocol_version(o, .TLSv12)
+// TLS_PSK_WITH_AES_128_GCM_SHA256; CipherSuite has no name for it.
+sec_protocol_options_append_tls_ciphersuite(o, tls_ciphersuite_t(rawValue: 0x00A8)!)
+// Key: the 32 decoded bytes. Identity: the 16 hex digits as UTF-8, no NUL.
+sec_protocol_options_add_pre_shared_key(o, dispatchData(key), dispatchData(Data(id.utf8)))
+let tcp = NWProtocolTCP.Options()
+tcp.noDelay = true
+tcp.connectionTimeout = 5
+let connection = NWConnection(host: host, port: port, using: NWParameters(tls: tls, tcp: tcp))
+
+func dispatchData(_ d: Data) -> dispatch_data_t {
+    d.withUnsafeBytes { DispatchData(bytes: $0) } as dispatch_data_t
+}
+```
+
+A refused handshake arrives as `.waiting`, not `.failed`, and the connection
+would retry by itself: cancel it and look at the error. `.tls(-9864)` (unknown
+PSK identity) means the desktop has forgotten this phone and `.tls(-9820)` (bad
+MAC) that the key is another one; both need a new scan. Anything else is a
+network problem worth retrying.
+
+### Testing without a phone
+
+```sh
+link-smoke                                   # protocol, security and capture tests
+link-smoke serve --assets .                  # the desktop end; prints the pairing URI
+link-phone-sim '<pairing uri>' <capture_dir> # streams a capture like the phone
+```

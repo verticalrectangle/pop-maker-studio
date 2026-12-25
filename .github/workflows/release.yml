@@ -36,6 +36,7 @@ jobs:
             libharfbuzz-dev \
             libvterm-dev \
             libturbojpeg0-dev \
+            libssl-dev \
             libwayland-dev libxkbcommon-dev wayland-protocols \
             xorg-dev \
             pkg-config \

@@ -176,7 +176,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)
 ```
 
-Dependencies: OpenGL, GLFW, FFmpeg (avcodec/avformat/avutil/swresample/swscale), libjpeg-turbo, FreeType, aubio, vterm, ONNX Runtime, whisper.cpp, fftw3f.
+Dependencies: OpenGL, GLFW, FFmpeg (avcodec/avformat/avutil/swresample/swscale), libjpeg-turbo, OpenSSL, FreeType, aubio, vterm, ONNX Runtime, whisper.cpp, fftw3f.
 
 After modifying `effects/registry.json`, regenerate the codegen headers:
 
