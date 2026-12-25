@@ -2171,7 +2171,7 @@ static int render_scene(id<MTLCommandBuffer> cb, id<MTLTexture> target, int w, i
 }
 
 // ── Legacy single-content path (camera / pre-Stage-2 Swift) ──────────────────
-// Aurora + one aspect-fit content frame with the set_live_fx stack; kept until
+// Aurora + one content frame filling the canvas, with the set_live_fx stack; kept until
 // the Swift layer feeder (Stage 2) submits real layer frames.
 static int render_legacy(id<MTLCommandBuffer> cb, id<MTLTexture> target, int w, int h,
                          double t, id<MTLTexture> source, int sw, int sh,
@@ -2196,7 +2196,10 @@ static int render_legacy(id<MTLCommandBuffer> cb, id<MTLTexture> target, int w, 
     }
     { std::lock_guard<std::mutex> lk(g_stack_mu); g_pass_status = std::move(statuses); }
 
-    // Main pass: aurora background + aspect-fit blit of `source`.
+    // Main pass: aurora background + `source` filling the canvas. Takes record
+    // this picture, so bars here would be baked into them. A picture that would
+    // lose more than half of itself (portrait camera, landscape project) fits
+    // instead: filling would crop into the face.
     MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor new];
     rp.colorAttachments[0].texture     = target;
     rp.colorAttachments[0].loadAction  = MTLLoadActionClear;
@@ -2210,7 +2213,8 @@ static int render_legacy(id<MTLCommandBuffer> cb, id<MTLTexture> target, int w, 
     int rc = rc0;
     if (source && g_quad_pso && sw > 0 && sh > 0) {
         float ta = (float)w / (float)h, ca = (float)sw / (float)sh;
-        float sx = ca > ta ? 1.0f : ca / ta, sy = ca > ta ? ta / ca : 1.0f;
+        const bool wider = ca > ta, fill = std::min(ca / ta, ta / ca) >= 0.5f;
+        float sx = wider == fill ? ca / ta : 1.0f, sy = wider == fill ? 1.0f : ta / ca;
         float half[2] = { sx, sy };
         if (matte && want_cutout && !g_matte_pso) {
             // Matte requested but the composite pipeline failed to build — a
