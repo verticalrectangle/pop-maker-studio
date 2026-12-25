@@ -1,16 +1,51 @@
 # The makeup system (docs/MAKEUP.md): look documents, placement masks and frame
-# geometry on every platform; the OpenGL backend and its tools on the desktop.
+# geometry on every platform; the OpenGL backend and its tools on the desktop,
+# the Metal backend on Apple.
 target_sources(pms-engine PRIVATE
     src/makeup/look.cpp
     src/makeup/library.cpp
     src/makeup/regions.cpp
     src/makeup/frame.cpp
 )
+set(_makeup_gen ${CMAKE_BINARY_DIR}/makeup)
+file(MAKE_DIRECTORY ${_makeup_gen})
+target_include_directories(pms-engine PRIVATE ${_makeup_gen})
+
+set(_looks ${CMAKE_SOURCE_DIR}/models/face/arkit)
+file(GLOB _look_files CONFIGURE_DEPENDS ${_looks}/*.json)
+add_custom_command(
+    OUTPUT ${_makeup_gen}/makeup_looks.h
+    COMMAND ${CMAKE_COMMAND} -DDIR=${_looks} -DOUT=${_makeup_gen}/makeup_looks.h
+            -P ${CMAKE_SOURCE_DIR}/cmake/EmbedLooks.cmake
+    DEPENDS ${_look_files} ${CMAKE_SOURCE_DIR}/cmake/EmbedLooks.cmake
+    COMMENT "Embedding built-in looks"
+    VERBATIM)
+target_sources(pms-engine PRIVATE ${_makeup_gen}/makeup_looks.h)
+
+if(APPLE)
+    # The Metal shaders are generated where glslang and spirv-cross are and
+    # committed; a build never ships ones that are older than the GLSL.
+    file(GLOB _glsl CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/shaders/makeup/*)
+    list(SORT _glsl)
+    list(APPEND _glsl ${CMAKE_SOURCE_DIR}/tools/transpile_makeup.py)
+    set_property(DIRECTORY ${CMAKE_SOURCE_DIR} APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_glsl})
+    set(_sums "")
+    foreach(_f ${_glsl})
+        file(SHA256 ${_f} _sum)
+        string(APPEND _sums ${_sum})
+    endforeach()
+    string(SHA256 _sum "${_sums}")
+    file(STRINGS ${CMAKE_SOURCE_DIR}/src/generated/makeup_msl.h _have REGEX "^// sources ")
+    if(NOT _have STREQUAL "// sources ${_sum}")
+        message(FATAL_ERROR "src/generated/makeup_msl.h is out of date: run tools/transpile_makeup.py")
+    endif()
+    target_sources(pms-engine PRIVATE src/makeup/metal_backend.mm)
+    set_source_files_properties(src/makeup/metal_backend.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+endif()
+
 if(NOT PMS_HEADLESS)
     set(_glsl ${CMAKE_SOURCE_DIR}/shaders/makeup)
     file(GLOB _glsl_files CONFIGURE_DEPENDS ${_glsl}/common.glsl ${_glsl}/*.vert ${_glsl}/*.frag)
-    set(_makeup_gen ${CMAKE_BINARY_DIR}/makeup)
-    file(MAKE_DIRECTORY ${_makeup_gen})
     add_custom_command(
         OUTPUT ${_makeup_gen}/makeup_shaders.h
         COMMAND ${CMAKE_COMMAND} -DDIR=${_glsl} -DOUT=${_makeup_gen}/makeup_shaders.h
@@ -19,7 +54,6 @@ if(NOT PMS_HEADLESS)
         COMMENT "Embedding makeup shaders"
         VERBATIM)
     target_sources(pms-engine PRIVATE src/makeup/gl_backend.cpp ${_makeup_gen}/makeup_shaders.h)
-    target_include_directories(pms-engine PRIVATE ${_makeup_gen})
 endif()
 
 # Offscreen OpenGL on the real GPU, no window: Linux desktops.

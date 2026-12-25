@@ -1,7 +1,7 @@
 // library.cpp — built-in and user looks, live edits, revisions.
 #include "look.h"
 #include "globals.h"   // g_managed_dir
-#include "paths.h"     // app_models_dir()
+#include "makeup_looks.h"   // generated from models/face/arkit
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -55,35 +55,38 @@ bool fail(std::string* err, const std::string& m) {
     return false;
 }
 
-void load_dir(Library& l, const std::string& dir, bool builtin) {
+void add_look(Library& l, const std::string& id, const json& raw, bool builtin) {
+    Entry e;
+    std::string why = "not valid JSON";
+    if (raw.is_discarded() || !normalize(raw, e.saved, &why)) {
+        fprintf(stderr, "[makeup] skipping look %s: %s\n", id.c_str(), why.c_str());
+        return;
+    }
+    e.builtin = builtin;
+    e.live = e.saved;
+    e.revision = ++l.counter;
+    l.looks[id] = std::move(e);
+}
+
+void load_user_looks(Library& l) {
     std::error_code ec;
-    for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+    for (fs::directory_iterator it(user_dir(), ec), end; !ec && it != end; it.increment(ec)) {
         if (it->path().extension() != ".json") continue;
         const std::string id = it->path().stem().string();
-        if (!valid_id(id) || (!builtin && l.looks.count(id))) continue;
+        if (!valid_id(id) || l.looks.count(id)) continue;
         std::ifstream in(it->path());
-        const json raw = json::parse(in, nullptr, false);
-        Entry e;
-        std::string why = "not valid JSON";
-        if (raw.is_discarded() || !normalize(raw, e.saved, &why)) {
-            fprintf(stderr, "[makeup] skipping %s: %s\n", it->path().c_str(), why.c_str());
-            continue;
-        }
-        e.builtin = builtin;
-        e.live = e.saved;
-        e.revision = ++l.counter;
-        l.looks[id] = std::move(e);
+        add_look(l, id, json::parse(in, nullptr, false), false);
     }
 }
 
-// Every entry point locks through here; the first one reads the files.
+// Every entry point locks through here; the first one reads the looks.
 std::unique_lock<std::mutex> open_library() {
     Library& l = lib();
     std::unique_lock<std::mutex> lk(l.mtx);
     if (!l.loaded) {
         l.loaded = true;
-        load_dir(l, app_models_dir() + "/face/arkit", true);
-        load_dir(l, user_dir(), false);
+        for (const BuiltinLook& b : kBuiltinLooks) add_look(l, b.id, json::parse(b.json, nullptr, false), true);
+        load_user_looks(l);
     }
     return lk;
 }

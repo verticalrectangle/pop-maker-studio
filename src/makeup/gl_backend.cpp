@@ -5,9 +5,9 @@
 // Images are stored top row first, so window y counts down the picture: clip y
 // is flipped by FrameBuilder and front faces wind clockwise.
 #include "arkit_eyes.h"          // arkit_eyes_note_used
-#include "frame.h"
 #include "gl_compat.h"
 #include "makeup_shaders.h"      // generated from shaders/makeup
+#include "passes.h"
 #include "regions.h"
 #include "generated/arkit_canonical.h"
 #include <algorithm>
@@ -235,14 +235,17 @@ void resize(Context& c, int w, int h) {
     if (c.w == w && c.h == h) return;
     c.w = w; c.h = h;
     for (Tex* t : {&c.tone_t, &c.prep_t, &c.aux_t, &c.tmp_t, &c.blur_t, &c.wide_tmp_t, &c.wide_t}) drop(*t);
-    auto half = [&](int k, bool mips) { return make_tex(w / k, h / k, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, mips); };
-    c.tone_t = half(8, true);
-    c.prep_t = half(2, true);
-    c.aux_t = half(2, true);
-    c.tmp_t = half(2, false);
-    c.blur_t = half(2, false);
-    c.wide_tmp_t = half(8, false);
-    c.wide_t = half(8, false);
+    auto target = [&](int k, bool mips) {
+        const TargetSize s = scaled(w, h, k);
+        return make_tex(s.w, s.h, GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT, mips);
+    };
+    c.tone_t = target(kCoarse, true);
+    c.prep_t = target(kFine, true);
+    c.aux_t = target(kFine, true);
+    c.tmp_t = target(kFine, false);
+    c.blur_t = target(kFine, false);
+    c.wide_tmp_t = target(kCoarse, false);
+    c.wide_t = target(kCoarse, false);
     glBindRenderbuffer(GL_RENDERBUFFER, c.depth);
     glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
 }
@@ -310,14 +313,8 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     }
 
     Look solo;
-    const Look* look = &snap->look;
-    if (!opt.solo.empty()) {
-        solo = snap->look;
-        keep_only(solo, opt.solo);
-        look = &solo;
-    }
     FrameBuilder& f = c.frame;
-    f.build(face, *look, opt, {w, h, true});
+    f.build(face, look_to_draw(*snap, opt, solo), opt, {w, h, true});
 
     upload(GL_ARRAY_BUFFER, c.pos, f.pos, sizeof(f.pos));
     upload(GL_ARRAY_BUFFER, c.nrm, f.nrm, sizeof(f.nrm));
@@ -326,23 +323,12 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     glBindBufferBase(GL_UNIFORM_BUFFER, 0, c.frame_ubo);
 
     // One aligned slot of pass uniforms each.
-    auto pass_uniforms = [](const Tex& t, float dx, float dy, float range, float level) {
-        PassUniforms p;
-        p.target = {1.f / (float)t.w, 1.f / (float)t.h, dx / (float)t.w, dy / (float)t.h};
-        p.blur = {range, level, 0.f, 0.f};
-        return p;
-    };
-    // A blur tap is a third of its sigma, never under half a texel.
-    const float tap = std::max(f.skin_sigma_px / 3.f, 0.5f), wtap = std::max(f.wide_sigma_px / 3.f, 0.5f);
-    const PassUniforms passes[] = {
-        pass_uniforms(c.tone_t, 0, 0, 0, 0),          pass_uniforms(c.prep_t, 0, 0, 0, 0),
-        pass_uniforms(c.tmp_t, tap, 0, 0.14f, 0),     pass_uniforms(c.blur_t, 0, tap, 0.14f, 0),
-        pass_uniforms(c.wide_tmp_t, wtap, 0, 0, 2),   pass_uniforms(c.wide_t, 0, wtap, 0, 0)};
+    const PassTable passes = make_passes(f, w, h);
     const size_t slot = (sizeof(PassUniforms) + (size_t)c.ubo_align - 1) / (size_t)c.ubo_align * (size_t)c.ubo_align;
     glBindBuffer(GL_UNIFORM_BUFFER, c.pass_ubo);
-    glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)(slot * std::size(passes)), nullptr, GL_STREAM_DRAW);
-    for (size_t i = 0; i < std::size(passes); ++i)
-        glBufferSubData(GL_UNIFORM_BUFFER, (GLintptr)(slot * i), sizeof(PassUniforms), &passes[i]);
+    glBufferData(GL_UNIFORM_BUFFER, (GLsizeiptr)(slot * kPasses), nullptr, GL_STREAM_DRAW);
+    for (size_t i = 0; i < kPasses; ++i)
+        glBufferSubData(GL_UNIFORM_BUFFER, (GLintptr)(slot * i), sizeof(PassUniforms), &passes.at[i]);
     auto use = [&](const Program& p, int pass) {
         glUseProgram(p.id);
         if (pass >= 0)
@@ -364,21 +350,22 @@ bool gl_render(unsigned src_tex, unsigned dst_tex, int w, int h, const ARKitFace
     // ── What the skin looks like ──
     target(c, {c.tone_t.id}, c.tone_t.w, c.tone_t.h, false);
     glClear(GL_COLOR_BUFFER_BIT);
-    use(c.tone, 0);
+    use(c.tone, kTonePass);
     bind_textures({src_tex});
     draw_mesh();
     mipmap(c.tone_t);
 
     target(c, {c.prep_t.id, c.aux_t.id}, c.prep_t.w, c.prep_t.h, false);
     glClear(GL_COLOR_BUFFER_BIT);
-    use(c.prep, 1);
+    use(c.prep, kPrepPass);
     bind_textures({src_tex, c.tone_t.id, c.masks[Regions::kSkin].id});
     draw_mesh();
     mipmap(c.prep_t);
     mipmap(c.aux_t);
 
     const struct { const Tex &from, &to; int pass; } blurs[] = {
-        {c.prep_t, c.tmp_t, 2}, {c.tmp_t, c.blur_t, 3}, {c.prep_t, c.wide_tmp_t, 4}, {c.wide_tmp_t, c.wide_t, 5}};
+        {c.prep_t, c.tmp_t, kBlurX}, {c.tmp_t, c.blur_t, kBlurY},
+        {c.prep_t, c.wide_tmp_t, kWideX}, {c.wide_tmp_t, c.wide_t, kWideY}};
     for (const auto& b : blurs) {
         target(c, {b.to.id}, b.to.w, b.to.h, false);
         use(c.blur, b.pass);

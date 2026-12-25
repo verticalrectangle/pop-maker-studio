@@ -99,9 +99,10 @@ set(IMGUI_APP_SOURCES
 if(NOT APPLE AND NOT PMS_HEADLESS)
     list(APPEND PMS_PLATFORM_ENGINE_SOURCES src/audio_pw.cpp)
 endif()
-# Metal RenderSurface (Phase 3) + the ARKit makeup renderer — Apple only.
+# Metal RenderSurface — Apple only.
 if(APPLE)
-    list(APPEND PMS_PLATFORM_ENGINE_SOURCES src/metal_render.mm src/arkit_makeup.mm)
+    list(APPEND PMS_PLATFORM_ENGINE_SOURCES src/metal_render.mm)
+    set_source_files_properties(src/metal_render.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 endif()
 
 option(PMS_ENGINE_ONLY "Build only pms-engine + engine-smoke (no desktop app; macOS Phase 2 bring-up)" OFF)

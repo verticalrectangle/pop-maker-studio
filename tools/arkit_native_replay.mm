@@ -6,23 +6,26 @@
 // Every recorded ARFrame's own camera image is submitted with its own mesh,
 // matrices, eye transforms, blendshapes and light estimate — exactly what the
 // app submits — so the eyelids are measured on the same pixels and the PNGs
-// show the look on the wearer's real face, in its real light.
+// show the look on the wearer's real face, in its real light. Options and file
+// names are makeup-replay's, so tools/makeup_parity.py can compare the two.
 //
-//   arkit-native-replay <capture_dir> <out_dir> <look_id> [amount=1]
-//                       [--every N=15] [--frames i,j,...] [--raw] [--lids]
+//   arkit-native-replay <capture_dir> <out_dir> <look>[,<look>...]
+//                       [--amount X=1] [--every N=15] [--frames a,b,...]
+//                       [--raw] [--overlay] [--lids] [--time]
 //
-//   Writes <out_dir>/fNNNN.png for every Nth frame, the hardest frames (max
-//   blink, max jaw-open, max smile, max head yaw) and, in a guided capture,
-//   each condition's middle settled frame; --raw also writes the
-//   untouched frame as fNNNN_raw.png for before/after review; --lids draws
+//   A look is an id or a JSON file. Writes <out_dir>/fNNNN[_<look>].png for
+//   every Nth frame, the hardest frames (max blink, max jaw-open, max smile,
+//   max head yaw) and, in a guided capture, each condition's middle settled
+//   frame; --raw also writes the untouched frame as fNNNN_raw.png; --lids draws
 //   the measured eyelids over the PNGs (green upper, cyan lower), so a wrong
 //   eye is visibly either a wrong measurement (lines off the lids) or wrong
-//   rendering (lines right, makeup off them).
+//   rendering (lines right, makeup off them); --time prints the makeup cost.
 //
 // Synthetic mode: the canonical ARKit head over flat skin — neutral, blink,
-// yaw — with assertions (CI-able, no capture needed; no eyelid measurement):
+// yaw — with every built-in look, the makeup commands and the renderer's
+// invariants (CI-able, no capture needed; no eyelid measurement):
 //
-//   arkit-native-replay synth <out_dir> <look_id> [amount=1]
+//   arkit-native-replay synth <out_dir>
 //
 //   PMS_CANONICAL_OBJ overrides tools/arkit_face_canonical.obj. Env as usual:
 //   PMS_ASSET_ROOT (pms-ios Engine/EngineAssets), PMS_SHADER_DIR.
@@ -31,6 +34,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <set>
 #include <string>
@@ -52,7 +56,10 @@
 
 using json = nlohmann::json;
 
+extern int stbi_write_png_compression_level;
+
 static int W = 1080, H = 1440;
+static const std::string   g_state = "/tmp/pms-arkit-replay";   // the app's data directory
 static pms_engine*         g_e = nullptr;
 static id<MTLDevice>       g_dev = nil;
 static id<MTLTexture>      g_target = nil;
@@ -81,6 +88,14 @@ static void set_look(const std::string& look, double amount) {
     cmd("set_live_fx", {{"fx", json::array({{{"fx_type", "face_fx"},
                                               {"face_look", look},
                                               {"params", {{"face_amount", amount}}}}})}});
+}
+
+// Cost over the last frames, as the app reads it.
+static void print_cost(const char* what) {
+    const json m = cmd("fx_debug").value("makeup", json::object());
+    printf("  %s: CPU %.2f ms (p95 %.2f), GPU %.2f ms (p95 %.2f), mask bake %.2f ms (p95 %.2f), %d frames\n", what,
+           m.value("cpu_ms", 0.0), m.value("cpu_ms_p95", 0.0), m.value("gpu_ms", 0.0), m.value("gpu_ms_p95", 0.0),
+           m.value("bake_ms", 0.0), m.value("bake_ms_p95", 0.0), m.value("frames", 0));
 }
 
 static std::string face_status() {
@@ -187,8 +202,26 @@ static pms_arkit_light light_of(const json& rec) {
     return l;
 }
 
-static int run_fixture(const std::string& dir, const std::string& out, const std::string& look,
-                       double amount, int every, const std::set<int>& only, bool raw, bool lids) {
+struct Options {
+    double amount = 1.0;
+    int every = 15;
+    std::set<int> only;
+    bool raw = false, lids = false, time = false;
+};
+
+static int run_fixture(const std::string& dir, const std::string& out, const std::string& look_list, const Options& opt) {
+    std::vector<std::pair<std::string, std::string>> looks;   // id, name for files
+    for (size_t p = 0; p < look_list.size();) {
+        const size_t q = std::min(look_list.find(',', p), look_list.size());
+        const std::string arg = look_list.substr(p, q - p);
+        p = q + 1;
+        if (std::filesystem::path(arg).extension() != ".json") { looks.emplace_back(arg, arg); continue; }
+        const json doc = json::parse(std::ifstream(arg), nullptr, false);
+        if (doc.is_discarded()) fail(arg + ": not valid JSON");
+        const std::string id = "replay-" + std::to_string(looks.size());
+        cmd("makeup_put", {{"id", id}, {"look", doc}});
+        looks.emplace_back(id, std::filesystem::path(arg).stem().string());
+    }
     std::vector<json> recs;
     {
         std::ifstream in(dir + "/frames.jsonl");
@@ -196,7 +229,7 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
         std::string line;
         while (std::getline(in, line)) {
             json r = json::parse(line, nullptr, false);
-            if (!r.is_discarded() && r.contains("verts")) recs.push_back(std::move(r));
+            if (!r.is_discarded() && r.contains("verts") && r.contains("img")) recs.push_back(std::move(r));
         }
     }
     if (recs.empty()) fail("no frames in " + dir);
@@ -225,7 +258,7 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
     std::vector<std::pair<std::string, std::vector<int>>> conds;
     for (int i = 0; i < (int)recs.size(); ++i) {
         const json& r = recs[(size_t)i];
-        if (!r.contains("cond") || !r.contains("img") || !r.value("settled", false)) continue;
+        if (!r.contains("cond") || !r.value("settled", false)) continue;
         if (!std::ifstream(dir + "/" + r["img"].get<std::string>()).good()) continue;
         const std::string c = r["cond"].get<std::string>();
         auto it = std::find_if(conds.begin(), conds.end(), [&](const auto& p) { return p.first == c; });
@@ -235,21 +268,27 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
         }
         it->second.push_back(i);
     }
-    std::set<int> picks = only;
-    if (picks.empty()) {
-        for (int i = 0; i < (int)recs.size(); i += std::max(every, 1)) picks.insert(i);
+    auto number = [&](int i) { return atoi(recs[(size_t)i]["img"].get<std::string>().c_str() + 1); };
+    std::set<int> picks, only = opt.only;
+    if (!only.empty()) {
+        for (int i = 0; i < (int)recs.size(); ++i) if (only.erase(number(i))) picks.insert(i);
+        if (!only.empty()) fail("no frame f" + std::to_string(*only.begin()));
+    } else {
+        for (int i = 0; i < (int)recs.size(); i += std::max(opt.every, 1)) picks.insert(i);
         for (int k : best) picks.insert(k);
         for (const auto& c : conds) picks.insert(c.second[c.second.size() / 2]);
     }
+    // Filters run in time, so a picked frame is reached through the ones before it.
+    constexpr int kLead = 10;
+    std::set<int> visit;
+    for (int i : picks) for (int k = std::max(i - kLead, 0); k <= i; ++k) visit.insert(k);
 
-    set_look(look, amount);
     arkit_eyes_set_mode(ArkitEyesMode::Always);   // measure every frame, renderer or not
     CVPixelBufferRef pb = make_frame();
     int written = 0, measured = 0;
     std::vector<float> det_ms;
-    for (int i = 0; i < (int)recs.size(); ++i) {
+    for (int i : visit) {
         const json& r = recs[(size_t)i];
-        if (!r.contains("img")) continue;
         int iw = 0, ih = 0, n = 0;
         std::string img = dir + "/" + r["img"].get<std::string>();
         uint8_t* rgb = stbi_load(img.c_str(), &iw, &ih, &n, 3);
@@ -274,13 +313,15 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
         static ARKitFace3D face;
         const bool have = arkit_face3d_take(&face);
         if (have && face.eyes.measured) { ++measured; det_ms.push_back(face.eyes.det_ms); }
-        Img im = render();       // every frame renders: the vertex filter runs in time
-        if (picks.count(i)) {
+        char name[32];
+        snprintf(name, sizeof(name), "/f%04d", number(i));
+        for (const auto& look : looks) {
+            set_look(look.first, opt.amount);
+            Img im = render();
+            if (!picks.count(i)) continue;
             const std::string st = face_status();
-            if (st != "applied") fail("frame " + std::to_string(i) + ": face_fx status " + st);
-            char nm[64];
-            snprintf(nm, sizeof nm, "/f%04d.png", i);
-            if (lids && have && face.eyes.measured) {
+            if (st != "applied") fail(std::string(name) + ": face_fx status " + st);
+            if (opt.lids && have && face.eyes.measured) {
                 const uint8_t green[3] = {0, 255, 0}, cyan[3] = {255, 200, 0};
                 for (int e = 0; e < 2; ++e)
                     for (int l = 0; l < 2; ++l)
@@ -289,34 +330,28 @@ static int run_fixture(const std::string& dir, const std::string& out, const std
                                       face.eyes.lid2d[e][l][j + 1][0], face.eyes.lid2d[e][l][j + 1][1],
                                       l == 0 ? green : cyan);
             }
-            write_png(out + nm, im.px.data());
-            if (raw) {
-                std::vector<uint8_t> src((size_t)W * H * 4);
-                for (size_t p = 0; p < (size_t)W * H; ++p) {
-                    src[p * 4 + 0] = rgb[p * 3 + 2];
-                    src[p * 4 + 1] = rgb[p * 3 + 1];
-                    src[p * 4 + 2] = rgb[p * 3 + 0];
-                    src[p * 4 + 3] = 255;
-                }
-                snprintf(nm, sizeof nm, "/f%04d_raw.png", i);
-                write_png(out + nm, src.data());
-            }
+            write_png(out + name + (looks.size() > 1 ? "_" + look.second : "") + ".png", im.px.data());
             ++written;
+        }
+        if (opt.raw && picks.count(i)) {
+            const std::string path = out + name + "_raw.png";
+            if (!stbi_write_png(path.c_str(), W, H, 3, rgb, W * 3)) fail("write " + path);
         }
         stbi_image_free(rgb);
     }
     CVPixelBufferRelease(pb);
     std::sort(det_ms.begin(), det_ms.end());
     printf("arkit native replay: %d frames, %d PNGs in %s (blink f%04d, jaw f%04d, smile f%04d, yaw f%04d)\n",
-           (int)recs.size(), written, out.c_str(), best[0], best[1], best[2], best[3]);
+           (int)visit.size(), written, out.c_str(), number(best[0]), number(best[1]), number(best[2]), number(best[3]));
     if (!conds.empty()) {
         printf("  conditions:");
-        for (const auto& c : conds) printf(" %s f%04d", c.first.c_str(), c.second[c.second.size() / 2]);
+        for (const auto& c : conds) printf(" %s f%04d", c.first.c_str(), number(c.second[c.second.size() / 2]));
         printf("\n");
     }
     if (!det_ms.empty())
         printf("  eyelids measured on %d frames: detector median %.1f ms, p95 %.1f ms\n", measured,
                det_ms[det_ms.size() / 2], det_ms[(det_ms.size() * 95) / 100]);
+    if (opt.time) print_cost("makeup");
     // The phone's own cost, recorded per frame while a look was live.
     std::vector<float> phone;
     for (const json& r : recs)
@@ -339,7 +374,7 @@ static void mul(const float* a, const float* b, float* o) {
         }
 }
 
-static int run_synth(const std::string& out, const std::string& look, double amount) {
+static int run_synth(const std::string& out) {
     W = 720; H = 1280;
     make_target();
     const char* op = getenv("PMS_CANONICAL_OBJ");
@@ -402,9 +437,7 @@ static int run_synth(const std::string& out, const std::string& look, double amo
         t += 0.2;   // > the vertex filter's reset gap: each pose renders unfiltered
     };
     arkit_eyes_set_mode(ArkitEyesMode::Off);   // flat skin: no eyelids to measure
-    set_look(look, amount);
-    std::vector<Img> outs;
-    for (const Frame& fr : frames) {
+    auto pose = [&](const Frame& fr) {
         static float v2[1220][3];
         memcpy(v2, verts, sizeof v2);
         for (int e = 0; e < 2 && fr.blink_mm > 0.f; ++e)
@@ -421,24 +454,7 @@ static int run_synth(const std::string& out, const std::string& look, double amo
         }
         blend[kBlinkL] = blend[kBlinkR] = fr.blink_mm > 0.f ? 0.9f : 0.f;
         submit(v2, m2, blend);
-        outs.push_back(render());
-        if (face_status() != "applied") fail(std::string(fr.tag) + ": status " + face_status());
-        write_png(out + "/" + fr.tag + ".png", outs.back().px.data());
-    }
-    blend[kBlinkL] = blend[kBlinkR] = 0.f;
-    cmd("face_overlay", {{"on", true}});
-    submit(verts, model, blend);
-    Img overlay = render();
-    write_png(out + "/overlay.png", overlay.px.data());
-    cmd("face_overlay", {{"on", false}});
-    set_look("no_such_look", amount);
-    submit(verts, model, blend);
-    render();
-    const std::string missing = face_status();
-    cmd("set_live_fx", {{"fx", json::array()}});
-    submit(verts, model, blend);
-    Img plain = render();
-    write_png(out + "/plain.png", plain.px.data());
+    };
 
     // ── invariants ──
     int fails = 0;
@@ -457,17 +473,88 @@ static int run_synth(const std::string& out, const std::string& look, double amo
             }
         return n;
     };
-    const long face = changed(outs[0], plain, H / 4, 3 * H / 4);
-    expect(face > 4000, "makeup renders on the face (" + std::to_string(face) + " px)");
-    expect(changed(outs[0], plain, 0, H / 10) == 0, "nothing renders above the face");
-    expect(changed(outs[0], plain, H - H / 10, H) == 0, "nothing renders below the face");
-    const long eyes = changed(outs[1], outs[0], (int)(H * 0.30), (int)(H * 0.46));
-    const long mouth = changed(outs[1], outs[0], (int)(H * 0.60), (int)(H * 0.78));
-    expect(eyes > 300, "blink moves the eye makeup (" + std::to_string(eyes) + " px)");
-    expect(mouth < 150, "blink leaves the mouth alone (" + std::to_string(mouth) + " px)");
-    expect(changed(outs[2], plain, H / 4, 3 * H / 4) > 4000, "makeup stays on under head yaw");
-    expect(changed(overlay, outs[0], H / 4, 3 * H / 4) > 4000, "face_overlay renders the QA view");
-    expect(missing == "look_missing", "unknown look reports look_missing (got " + missing + ")");
+    auto same = [](const Img& a, const Img& b) { return a.px == b.px; };
+
+    cmd("set_live_fx", {{"fx", json::array()}});
+    pose(frames[0]);
+    const Img plain = render();
+    write_png(out + "/plain.png", plain.px.data());
+
+    // ── Every built-in look ──
+    std::vector<std::string> ids;
+    for (const json& l : cmd("makeup_list")["looks"]) if (l["builtin"] == true) ids.push_back(l["id"]);
+    expect(ids.size() >= 4, "built-in looks are in the engine");
+    std::vector<Img> neutral;
+    for (const std::string& id : ids) {
+        set_look(id, 1.0);
+        std::vector<Img> outs;
+        for (const Frame& fr : frames) {
+            pose(fr);
+            outs.push_back(render());
+            if (face_status() != "applied") fail(id + " " + fr.tag + ": status " + face_status());
+            write_png(out + "/" + id + "_" + fr.tag + ".png", outs.back().px.data());
+        }
+        const long face = changed(outs[0], plain, H / 4, 3 * H / 4);
+        expect(face > 4000, id + ": makeup renders on the face (" + std::to_string(face) + " px)");
+        expect(changed(outs[0], plain, 0, H / 10) == 0, id + ": nothing renders above the face");
+        expect(changed(outs[0], plain, H - H / 10, H) == 0, id + ": nothing renders below the face");
+        const long eyes = changed(outs[1], outs[0], (int)(H * 0.30), (int)(H * 0.46));
+        const long mouth = changed(outs[1], outs[0], (int)(H * 0.60), (int)(H * 0.78));
+        expect(eyes > 300, id + ": blink moves the eye makeup (" + std::to_string(eyes) + " px)");
+        expect(mouth < 150, id + ": blink leaves the mouth alone (" + std::to_string(mouth) + " px)");
+        expect(changed(outs[2], plain, H / 4, 3 * H / 4) > 4000, id + ": makeup stays on under head yaw");
+        neutral.push_back(std::move(outs[0]));
+    }
+
+    // ── Live and recorded frames are the same pixels ──
+    pose(frames[0]);
+    for (size_t i = 0; i < ids.size(); ++i) {     // a switch is complete in the frame it happens
+        set_look(ids[i], 1.0);
+        expect(same(render(), neutral[i]), ids[i] + ": switching to it draws exactly what it draws alone");
+        expect(same(render(), neutral[i]), ids[i] + ": drawing a frame twice gives the same pixels");
+    }
+
+    // ── The commands ──
+    const std::string id = ids.front();
+    set_look(id, 1.0);
+    expect(!cmd("makeup_schema")["sections"].empty(), "makeup_schema");
+    const json doc = cmd("makeup_get", {{"id", id}})["look"];
+    cmd("makeup_patch", {{"id", id}, {"patch", {{"lips", {{"color", "#1020c0"}, {"amount", 1.0}}}}}});
+    expect(changed(render(), neutral[0], H / 2, H) > 1000, "makeup_patch shows on the next frame");
+    cmd("makeup_revert", {{"id", id}});
+    expect(same(render(), neutral[0]), "makeup_revert restores the look");
+    cmd("makeup_put", {{"id", "gate"}, {"look", doc}});
+    set_look("gate", 1.0);
+    expect(same(render(), neutral[0]), "makeup_put of the same document draws the same pixels");
+    cmd("makeup_save", {{"id", "gate"}});
+    const std::string file = g_state + "/looks/gate.json";
+    expect(std::filesystem::exists(file), "a saved look is in the app's data directory");
+    cmd("makeup_rename", {{"id", "gate"}, {"name", "Gate"}});
+    expect(cmd("makeup_get", {{"id", "gate"}})["look"]["name"] == "Gate", "makeup_rename");
+    cmd("makeup_delete", {{"id", "gate"}});
+    expect(!std::filesystem::exists(file), "makeup_delete removes the file");
+    render();
+    expect(face_status() == "look_missing", "a deleted look reports look_missing (got " + face_status() + ")");
+
+    // ── Cost of the two things that must not hitch ──
+    for (int i = 0; i < 120; ++i) { set_look(ids[(size_t)i % ids.size()], 1.0); render(); }
+    print_cost("a new look every frame");
+    set_look(id, 1.0);
+    for (int i = 0; i < 120; ++i) {
+        cmd("makeup_patch", {{"id", id}, {"patch", {{"contour", {{"up_mm", 0.02 * (i % 60)}}},
+                                                    {"shadow", {{"blend_mm", 1.5 + 0.02 * (i % 60)}}}}}});
+        render();
+    }
+    print_cost("dragging contour and shadow placement");
+    cmd("makeup_revert", {{"id", id}});
+
+    pose(frames[0]);
+    cmd("face_overlay", {{"on", true}});
+    const Img overlay = render();
+    write_png(out + "/overlay.png", overlay.px.data());
+    cmd("face_overlay", {{"on", false}});
+    expect(changed(overlay, neutral[0], H / 4, 3 * H / 4) > 4000, "face_overlay renders the QA view");
+    cmd("set_live_fx", {{"fx", json::array()}});
     CVPixelBufferRelease(pb);
     if (fails) { fprintf(stderr, "arkit native replay: FAIL (%d)\n", fails); return 1; }
     printf("arkit native replay (synth): PASS\n");
@@ -475,32 +562,39 @@ static int run_synth(const std::string& out, const std::string& look, double amo
 }
 
 int main(int argc, char** argv) {
-    if (argc < 4) {
+    const std::string src = argc > 1 ? argv[1] : "", out = argc > 2 ? argv[2] : "";
+    if (argc < (src == "synth" ? 3 : 4)) {
         fprintf(stderr,
-                "usage: %s <capture_dir> <out_dir> <look_id> [amount] [--every N] [--frames i,j] [--raw] [--lids]\n"
-                "       %s synth <out_dir> <look_id> [amount]\n", argv[0], argv[0]);
+                "usage: %s <capture_dir> <out_dir> <look>[,<look>...] [--amount X] [--every N] [--frames a,b]\n"
+                "       %*s [--raw] [--overlay] [--lids] [--time]\n"
+                "       %s synth <out_dir>\n", argv[0], (int)strlen(argv[0]), "", argv[0]);
         return 2;
     }
-    const std::string src = argv[1], out = argv[2], look = argv[3];
-    double amount = 1.0;
-    int every = 15;
-    bool raw = false, lids = false;
-    std::set<int> only;
-    for (int i = 4; i < argc; ++i) {
-        std::string a = argv[i];
-        if (a == "--every" && i + 1 < argc) every = atoi(argv[++i]);
-        else if (a == "--raw") raw = true;
-        else if (a == "--lids") lids = true;
-        else if (a == "--frames" && i + 1 < argc) {
-            std::string list = argv[++i];
+    Options opt;
+    for (int i = src == "synth" ? 3 : 4; i < argc; ++i) {
+        const std::string a = argv[i];
+        auto value = [&]() -> std::string {
+            if (i + 1 >= argc) fail(a + " needs a value");
+            return argv[++i];
+        };
+        if (a == "--every") opt.every = atoi(value().c_str());
+        else if (a == "--amount") opt.amount = atof(value().c_str());
+        else if (a == "--raw") opt.raw = true;
+        else if (a == "--lids") opt.lids = true;
+        else if (a == "--time") opt.time = true;
+        else if (a == "--overlay") g_face_overlay = true;
+        else if (a == "--frames") {
+            const std::string list = value();
             for (size_t p = 0; p < list.size();) {
-                size_t q = list.find(',', p);
-                only.insert(atoi(list.substr(p, q - p).c_str()));
-                if (q == std::string::npos) break;
+                const size_t q = std::min(list.find(',', p), list.size());
+                opt.only.insert(atoi(list.substr(p, q - p).c_str()));
                 p = q + 1;
             }
-        } else amount = atof(a.c_str());
+        } else fail("unknown option " + a);
     }
+    std::error_code ec;
+    std::filesystem::create_directories(out, ec);
+    stbi_write_png_compression_level = 2;
     @autoreleasepool {
         const char* sd = getenv("PMS_SHADER_DIR");
         const std::string home = getenv("HOME") ? getenv("HOME") : "";
@@ -509,11 +603,10 @@ int main(int argc, char** argv) {
         if (!g_dev) fail("no Metal device");
         const char* ar = getenv("PMS_ASSET_ROOT");
         const std::string assets = ar ? ar : home + "/dev/pms-ios/Engine/EngineAssets";
-        g_e = pms_create((__bridge void*)g_dev, assets.c_str(), "/tmp/pms-arkit-replay");
+        g_e = pms_create((__bridge void*)g_dev, assets.c_str(), g_state.c_str());
         if (!g_e) fail("pms_create");
         g_rq = [g_dev newCommandQueue];
-        int rc = src == "synth" ? run_synth(out, look, amount)
-                                : run_fixture(src, out, look, amount, every, only, raw, lids);
+        const int rc = src == "synth" ? run_synth(out) : run_fixture(src, out, argv[3], opt);
         pms_destroy(g_e);
         return rc;
     }

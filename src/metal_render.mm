@@ -9,7 +9,8 @@
 #undef Marker
 #include "metal_render.h"
 #include "app.h"          // AppState/Track/Clip — the scene compositor walks these
-#include "arkit_makeup.h" // face_fx entries: the ARKit TrueDepth makeup renderer
+#include "arkit_face.h"
+#include "makeup/makeup.h" // face_fx entries
 #include "shape.h"        // ShapePath/ShapeStyle/ShapeGeometry/shape_tessellate
 #include "json.hpp"
 #include <vector>
@@ -517,7 +518,7 @@ struct LiveFx { std::string fx_type; float amount = 1.0f; float start = -1e30f, 
                 std::map<std::string, float> params;
                 std::string body_fx_type;           // fx_type == "body_fx" only
                 int         body_pass = -1;         // index into the body pass table, -1 unknown
-                std::string face_look; };           // fx_type == "face_fx": ARKit look id
+                std::string face_look; };           // fx_type == "face_fx": makeup look id
 static std::vector<LiveFx> g_stack;
 static std::mutex          g_stack_mu;
 static double              g_content_time = 0.0;   // timeline time of the current frame (for FX windowing)
@@ -861,20 +862,24 @@ static id<MTLTexture> run_fx_stack(id<MTLCommandBuffer> cb, id<MTLTexture> src,
         const LiveFx& fx = stack[i];
         if (!(fx.start <= window_t && window_t < fx.end)) { set_status(i, "out_of_window"); continue; }
 
-        // ── face_fx: ARKit TrueDepth makeup look (arkit_makeup.mm) ──────────
-        // Fully self-encoded multi-pass (skin prep → smoothing → makeup mesh →
-        // lashes) over ARKit's own mesh and camera. Live camera only: takes
-        // carry the look baked into their pixels (FilteredTakeRecorder).
+        // ── face_fx: a makeup look (src/makeup) ─────────────────────────────
+        // Draws ARKit's own mesh with ARKit's own camera. Live camera only:
+        // takes carry the look baked into their pixels (FilteredTakeRecorder).
         if (fx.fx_type == "face_fx") {
-            float famt = 1.f;
-            { auto p = fx.params.find("face_amount"); if (p != fx.params.end()) famt = p->second; }
+            static ARKitFace3D face;      // ~20 KB; render thread only
             const char* st = "no_face";
-            if (arkit_makeup_encode(g_dev, cb, cur, ping[dst], fx.face_look, famt,
-                                    g_content_time, &st)) {
-                cur = ping[dst]; dst ^= 1;
-                if (result) result->applied++;
-            } else if (result && strcmp(st, "pso_failed") == 0) {
-                result->pso_failed = true;
+            makeup::RenderOptions opt;
+            auto amount = fx.params.find("face_amount");
+            if (amount != fx.params.end()) opt.amount = amount->second;
+            opt.overlay = g_face_overlay;
+            if (arkit_face3d_take(&face)) {
+                opt.time_s = face.t;      // the mesh filter runs in the mesh's own time
+                if (makeup::metal_encode(cb, cur, ping[dst], face, fx.face_look, opt, &st)) {
+                    cur = ping[dst]; dst ^= 1;
+                    if (result) result->applied++;
+                } else if (result && strcmp(st, "pso_failed") == 0) {
+                    result->pso_failed = true;
+                }
             }
             set_status(i, st);
             continue;
@@ -1077,7 +1082,7 @@ void metal_render_set_live_fx_stack(const char* json_utf8) {
                     fx.body_fx_type = e.value("body_fx_type", std::string());
                     fx.body_pass    = body_pass_index(fx.body_fx_type);
                 }
-                if (fx.fx_type == "face_fx")                   // ARKit makeup look
+                if (fx.fx_type == "face_fx")                   // makeup look
                     fx.face_look = e.value("face_look", std::string());
                 if (e.contains("params") && e["params"].is_object())
                     for (auto it = e["params"].begin(); it != e["params"].end(); ++it)
@@ -1127,17 +1132,20 @@ const char* metal_render_fx_debug() {
               e["body_fx_type"] = f.body_fx_type;
               e["known"]        = (f.body_pass >= 0);        // false = skipped, never ran
               e["pso_ok"]       = (get_body_pso(f.body_pass) != nil);
+          } else if (f.fx_type == "face_fx") {
+              e["face_look"] = f.face_look;
           } else {
               e["in_manifest"] = (g_manifest.find(f.fx_type) != g_manifest.end());
               e["pso_ok"]      = (get_fx_program(f.fx_type) != nullptr);
           }
           // Pass status of the last rendered frame (index-aligned; may lag one
           // stack update): applied / out_of_window / no_matte / unknown_body_fx
-          // / unknown_fx / pso_failed / no_content.
+          // / unknown_fx / pso_failed / no_content / no_face / look_missing.
           if (i < g_pass_status.size()) e["status"] = g_pass_status[i];
           stk.push_back(e);
       } }
     j["stack"] = stk;
+    j["makeup"] = makeup::metal_stats();
     { std::lock_guard<std::mutex> lk(g_content_mu);
       j["layer_frames"] = (int)g_layers.size(); }
     // Scene-compositor diagnostics of the last rendered frame (active=false
@@ -1256,6 +1264,7 @@ void metal_render_init(void* mtl_device) {
     g_fx_sampler = [g_dev newSamplerStateWithDescriptor:sd];
 
     load_manifest();
+    makeup::metal_warm_up(g_dev);
 
     CVMetalTextureCacheCreate(kCFAllocatorDefault, NULL, g_dev, NULL, &g_texcache);
 }
