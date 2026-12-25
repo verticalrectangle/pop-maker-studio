@@ -591,11 +591,13 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
     float lip_y[2][kCols];                                // borders, heights over the corner line
     for (int l = 0; l < 2; ++l) {
         const float dir = l ? 1.f : -1.f;
-        // This lip's color against its skin, from the middle of the mouth.
+        // This lip's color against its skin, from the middle of the mouth. The net's
+        // border may lie on skin, so lip is what is next to the seam.
         Chroma lip, skin;
         float n = 0.f;
         for (int c = kCols * 3 / 10; c < kCols * 7 / 10; ++c) {
-            const float from = line[1][l][c], h = std::fabs(line[0][l][c] - from);
+            const float from = seam[c] + dir * 0.5f * gap[c];
+            const float h = std::clamp(dir * (line[0][l][c] - from), 2.f * ppmm, (l ? 9.f : 5.f) * ppmm);
             for (float k : {0.35f, 0.5f, 0.65f}) {
                 float q[2];
                 at(X[c], from + dir * h * k, q);
@@ -610,6 +612,7 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
         const float clear = smooth01((std::sqrt(apart2) - 0.012f) / 0.03f);
         // An upper lip blends into the skin above it; the landmarks know its bow.
         const float pull = l ? 0.01f : 0.12f;
+        static float gain[kCols][kMaxSteps];              // lip inside a border here, skin beyond it
         for (int c = 0; c < kCols; ++c) {
             const float base = seam[c] + dir * 0.5f * gap[c];
             // The reach is square to the seam; columns cut a steep one at a slant.
@@ -643,12 +646,32 @@ void fit_lips(const ArkitPixels& px, const float (&lm)[2][2][kMpLipPts][2], floa
             float inside = 0.f, beyond = 0.f;
             for (int h = 0; h < 12; ++h) beyond += is_lip[h];
             for (int h = 0; h <= limit[c]; ++h) {
-                const float d = (float)h - want;
-                cost[c][h] = -0.25f * clear * (inside - beyond) + (pull + 0.05f * (1.f - clear)) * d * d;
+                gain[c][h] = inside - beyond;
                 inside += is_lip[h];
                 beyond += is_lip[h + 12 < kRows ? h + 12 : kRows - 1] - is_lip[h];
             }
         }
+        // The net knows the bow of the upper lip but not how tall it is: on a still
+        // face its line wanders by millimetres. The pixels set one height for all of it.
+        if (l == 0) {
+            float best = 1e30f, tall = 1.f;
+            for (float k = 0.5f; k < 1.31f; k += 0.02f) {
+                float v = 0.f;
+                for (int c = kCols / 5; c < kCols * 4 / 5; ++c) {
+                    const float h = std::min(shape[c] * k, (float)limit[c]);
+                    const int h0 = std::min((int)h, std::max(limit[c] - 1, 0)), h1 = std::min(h0 + 1, limit[c]);
+                    v -= gain[c][h0] + (gain[c][h1] - gain[c][h0]) * (h - (float)h0);
+                }
+                v = 0.25f * clear * v + 12.f * (k - 1.f) * (k - 1.f);
+                if (v < best) { best = v; tall = k; }
+            }
+            for (float& h : shape) h *= tall;
+        }
+        for (int c = 0; c < kCols; ++c)
+            for (int h = 0; h <= limit[c]; ++h) {
+                const float d = (float)h - shape[c];
+                cost[c][h] = -0.25f * clear * gain[c][h] + (pull + 0.05f * (1.f - clear)) * d * d;
+            }
         best_path(cost, limit, shape, l ? 1.2f : 4.f, path);
         // Borders bend, they do not kink.
         for (int pass = 0; pass < (l ? 3 : 5); ++pass) {
