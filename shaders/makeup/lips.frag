@@ -97,10 +97,15 @@ void main() {
     float fade = mix(sqrt(0.09 + optics * optics), 2.8, blur);
     float cover = 1.0 - smoothstep(-fade * (1.0 + 0.6 * blur), fade * (1.0 - 0.5 * blur), edge);
     cover *= rim_at.z;
-    // Teeth: gray and light, next to the opening.
+    // Teeth: grayer than any lip, seen only while the mouth is open, and often a
+    // few millimetres past where the inner contour puts the opening.
     float shade = luma(c) / max(own, 1e-4);
-    float tooth = smoothstep(0.6, 0.25, red) * smoothstep(0.45, 0.8, shade) * (1.0 - smoothstep(0.8, 2.5, seam));
-    cover *= smoothstep(-2.4, -1.2, seam) * (1.0 - tooth);
+    float gray = 1.0 - smoothstep(0.5, 0.85, redness(soft) / max(redness(local), 0.02));
+    float tooth = gray * smoothstep(0.3, 0.55, shade) * (1.0 - smoothstep(2.5, 5.0, seam))
+                * smoothstep(0.4, 1.0, low_in.x - up_in.x);
+    // Closed lips meet along a line, so a sliver of opening there is still lip.
+    float gape = smoothstep(0.8, 2.0, low_in.x - up_in.x);
+    cover *= smoothstep(mix(-2.4, -0.5, gape), mix(-1.2, 0.2, gape), seam) * (1.0 - tooth);
 
     // 0 at the border, 1 where the lips meet.
     float depth = max(-edge, 0.0), in_mm = max(seam, 0.0);

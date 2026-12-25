@@ -33,6 +33,11 @@ inline constexpr int kArkitLower[2][14] = {
     {1101, 1102, 1103, 1104, 1105, 1106, 1107, 1108, 1085, 1086, 1087, 1088, 1089, 1090},
     {1069, 1068, 1067, 1066, 1065, 1064, 1063, 1062, 1061, 1084, 1083, 1082, 1081, 1080}};
 
+// The mouth opening's rim, person's right corner → left.
+inline constexpr int kArkitMouthUpper[17] = {393, 250, 251, 252, 253, 254, 255, 256, 24, 691, 690, 689, 688, 687, 686, 685, 823};
+inline constexpr int kArkitMouthLower[21] = {393, 249, 404, 305, 248, 247, 275, 290, 274, 265, 25,
+                                             700, 709, 725, 710, 682, 683, 740, 834, 684, 823};
+
 // Per-frame eye state; eye index as above.
 struct ARKitEyes {
     bool  have_xform = false;      // ARFaceAnchor eye transforms were submitted
@@ -73,7 +78,7 @@ struct ARKitLips {
 // (`open` mm at its widest) pulls the lower lip round the corner.
 inline float lip_reach_mm(bool upper, float d, float open) {
     return upper ? 0.2f + 0.33f * d + 0.012f * d * d
-                 : 0.15f + 0.042f * d * d + 0.3f * std::fmin(std::fmax(open - 0.6f, 0.f), 4.f) * std::fmin(d, 8.f);
+                 : 0.15f + 0.12f * d + 0.05f * d * d + 0.55f * std::fmin(std::fmax(open - 0.4f, 0.f), 2.f) * std::fmin(d, 8.f);
 }
 struct ARKitBrows {
     bool  measured = false;

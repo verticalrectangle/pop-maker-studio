@@ -43,12 +43,12 @@ struct Look {
         Rgb color;
     } highlight{};
     struct {
-        float amount, blend_mm, opacity, sparkle;
+        float amount, blend_mm, opacity, sparkle, puff;
         ShadowZone zone[kShadowZones];
     } shadow{};
     struct {
         float amount, inner_mm, outer_mm, wing_mm, wing_angle, softness, offset_mm;
-        float lower, lower_mm, waterline;
+        float lower, lower_mm, waterline, inner_point_mm;
         Rgb color, waterline_color;
     } liner{};
     struct {
