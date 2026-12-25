@@ -85,7 +85,7 @@ per frame plus a 3-frame boundary warm into neighbour clips within 1 s of a
 cut — plus loop-wrap prefetch at the loop seam. Each slot keeps an 8-frame
 `DecodedFrame` ring around the playhead keyed by `(frame_idx, fx_stamp)`
 (`fx_stamp` captures decode-affecting FX params; pure-time changes don't
-bump), and a global CPU-side preview LRU (1 GiB budget, oldest-shown-first
+bump), and a global CPU-side preview LRU (512 MiB budget, oldest-shown-first
 eviction) re-serves recently visited frames from RAM without re-decoding. GPU
 textures stay bounded (one live texture per slot + 1 thumbnail). Worker CPU
 time accumulates via `perf::record_decode_cpu` and folds into the S_DECODE

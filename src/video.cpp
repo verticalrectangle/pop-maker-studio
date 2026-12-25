@@ -502,7 +502,7 @@ static void cpu_apply_blur(uint8_t* px, int w, int h, float sigma) {
 //   spot re-uploads from RAM instead of re-decoding. GPU textures stay
 //   bounded: one live texture per slot (+1 thumbnail), unchanged.
 static constexpr int RING_FRAMES = 8;
-static constexpr size_t kPreviewLruBudgetBytes = 1024ull * 1024ull * 1024ull;  // 1 GiB total
+static constexpr size_t kPreviewLruBudgetBytes = 512ull * 1024ull * 1024ull;  // total
 
 struct DecodedFrame {
     int      frame_idx = -1;       // -1 = empty, -2 = reserved (in-flight)
@@ -649,6 +649,18 @@ static void lru_evict_while_over_budget_locked() {
         g_lru_bytes -= it->second.bytes;
         g_preview_lru.erase(it);
     }
+}
+// A closed slot never asks for its frames again: its fx_stamp moves on.
+static void lru_drop_slot(int slot) {
+    std::lock_guard<std::mutex> lk(g_lru_mu);
+    auto gone = std::remove_if(g_lru_order.begin(), g_lru_order.end(), [&](uint64_t k) {
+        auto it = g_preview_lru.find(k);
+        if (it == g_preview_lru.end() || it->second.slot != slot) return false;
+        g_lru_bytes -= it->second.bytes;
+        g_preview_lru.erase(it);
+        return true;
+    });
+    g_lru_order.erase(gone, g_lru_order.end());
 }
 static void lru_store(int slot, const DecodedFrame& f) {
     if (f.frame_idx < 0 || f.w <= 0 || f.h <= 0) return;
@@ -1718,6 +1730,7 @@ static void close_slot(PreviewState& pv) {
     // finish; the seq bump then discards its result on publish. Open paths
     // below already funnel through close_slot, so all teardown is covered.
     std::lock_guard<std::mutex> tlk(pv.file_mu);
+    lru_drop_slot((int)(&pv - g_pv));
     if (pv.bg_mjpeg_file) { fclose(pv.bg_mjpeg_file); pv.bg_mjpeg_file = nullptr; }
     if (pv.sws)           { sws_freeContext(pv.sws);  pv.sws           = nullptr; }
     pv.sws_src_fmt = AV_PIX_FMT_NONE;
