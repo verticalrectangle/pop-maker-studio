@@ -5,8 +5,8 @@
 
 namespace makeup {
 
-const std::vector<Shade>& shades(const std::string& section) {
-    static const std::map<std::string, std::vector<Shade>> all = {
+const std::vector<Shade>& shades(std::string_view section) {
+    static const std::map<std::string, std::vector<Shade>, std::less<>> all = {
         {"lips", {{"Bare rose", "#c98a80"}, {"Peach nude", "#cf8a72"}, {"Rosewood", "#b06a62"}, {"Mauve", "#a9676f"},
          {"Ballet pink", "#dc8f9a"}, {"Coral", "#df6f5c"}, {"Hot pink", "#cf3f70"}, {"Classic red", "#b3202c"},
          {"Brick", "#94382e"}, {"Berry", "#872b46"}, {"Cocoa", "#6f4036"}, {"Black cherry", "#4c1622"}}},

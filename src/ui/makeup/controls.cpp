@@ -1,7 +1,6 @@
 // The product shelf: one row per section of the schema with its main amount,
 // opening into that section's settings. Nothing here knows a setting by name.
 #include "ui.h"
-#include "shades.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -12,6 +11,8 @@ using namespace kit;
 using makeup::ParamDesc;
 using makeup::ParamKind;
 using makeup::SectionDesc;
+using makeup::Shade;
+using makeup::shades;
 
 ImU32 swatch(const std::string& hex) {
     float c[3] = {};
@@ -82,7 +83,7 @@ static bool dot(const char* id, const std::string& hex, float size, bool on, con
 }
 
 static void shade_rows(Session& s, const SectionDesc& sec, const ParamDesc& p, const std::string& now, float width) {
-    const auto list = shades(sec.id);
+    const auto& list = shades(sec.id);
     if (list.empty()) return;
     const int per_row = std::clamp((int)(width / 26.f), 4, (int)list.size());
     const int columns = (int)list.size() > per_row && (int)list.size() <= per_row * 2 ? ((int)list.size() + 1) / 2 : per_row;
@@ -114,7 +115,7 @@ static void color_button(Session& s, const SectionDesc& sec, const ParamDesc& p,
         dl->AddRectFilled({a.x + 4.f, a.y + 4.f}, {a.x + 44.f, b.y - 4.f}, swatch(now), radius::s);
         std::string text = now;
         for (char& c : text) if (c >= 'a' && c <= 'f') c = (char)(c - 32);
-        const auto ready = shades(sec.id);
+        const auto& ready = shades(sec.id);
         for (const Shade& shade : ready) if (now == shade.hex) text = shade.name;
         draw_text(dl, text[0] == '#' ? Text::Num : Text::Label, {a.x + 54.f, a.y}, {b.x - 8.f, b.y}, color::text_2, text);
     } else {

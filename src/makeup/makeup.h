@@ -53,7 +53,7 @@ struct SectionDesc {
 struct Shade { const char *name, *hex; };
 
 const std::vector<SectionDesc>& schema();
-const std::vector<Shade>& shades(const std::string& section);   // ready-made colors, may be empty
+const std::vector<Shade>& shades(std::string_view section);   // ready-made colors, may be empty
 json schema_json();                    // the same, for IPC and Swift
 
 // ── Library ──────────────────────────────────────────────────────────────────
