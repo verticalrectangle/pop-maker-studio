@@ -93,7 +93,7 @@ Used for per-frame alpha mask generation. Output is streamed as grayscale MJPEG 
 | **Original model** | MediaPipe selfie_multiclass_256x256 Image Segmenter — 6 classes: background, hair, body-skin, face-skin, clothes, others |
 | **Conversion** | `python3 tools/convert_selfie_multiclass.py --out <dir>/selfie_multiclass_256x256.onnx` (tf2onnx, opset 16; the script verifies input `input_29` [1,256,256,3] RGB float32 in [0,1] and output `Identity` [1,256,256,6] per-class logits before writing) |
 | **License** | [Apache 2.0](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE) |
-| **When used** | Skin-gated beauty shaders (Skin Smooth, Glass Skin) via the async `src/skin_mask_cache.*` mask cache, and IPC `segment_image` — optional; shaders fall back to their fixed YCbCr window when the file is missing |
+| **When used** | Skin-gated beauty shaders (Smooth skin, Glass skin) via the async `src/skin_mask_cache.*` mask cache, and IPC `segment_image` — optional; shaders fall back to their fixed YCbCr window when the file is missing |
 
 Runtime contract (`src/skin_segment.h`): input `input_29` [1,256,256,3] RGB float32 in [0,1]; output `Identity` [1,256,256,6] per-class LOGITS in order background, hair, body-skin, face-skin, clothes, others (softmax over the last axis gives confidence). `skin_segment_image` writes per-class 8-bit confidence PNGs at display resolution — the same files IPC `segment_image` returns.
 

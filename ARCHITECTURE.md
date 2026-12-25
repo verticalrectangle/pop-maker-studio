@@ -168,7 +168,7 @@ Effects beyond the hand-wired core are defined in `effects/registry.json` and ge
 | `fx_project_read.h` | Versioned deserialization |
 | `fx_project_write.h` | Serialization |
 | `fx_ui_inspector.h` | ImGui slider + beat-sync button per param |
-| `fx_ui_color.h`, `fx_ui_label.h`, `fx_ui_abbrev.h`, `fx_ui_picker.h` | Display metadata |
+| `fx_ui_label.h`, `fx_ui_picker.h` | Display metadata |
 | `fx_preview_defaults.h` | Default param values for the effect picker preview |
 | `fx_type_list.h`, `fx_gen_names.h` | Iteration helpers |
 | `fx_attached_accum.h`, `fx_attached_defaults.h`, `fx_attached_ui.h` | AttachedFX system |
@@ -176,7 +176,7 @@ Effects beyond the hand-wired core are defined in `effects/registry.json` and ge
 
 The script also writes `effects/mcp_manifest.json` — a machine-readable effect catalog (id, label, description, params with ranges). The MCP server doesn't expose a generic `apply_effect` tool any more (deprecated in favour of `add_effect_brick` + `set_clip_prop`), but the manifest is still consumed by IPC handlers and tooling that needs the canonical effect list without hardcoding.
 
-Every entry specifies: `id`, `label`, `params[]` (name, min, max, default, curve, fmt), a GLSL shader path, and display metadata. Power curves (`"curve": 0.5`) map slider travel to perceptual values at accumulation time.
+Every entry specifies: `id`, `label`, `params[]` (name, min, max, default, curve, fmt), a GLSL shader path, and display metadata. Power curves (`"curve": 0.5`) map slider travel to perceptual values at accumulation time. `"choices"` turns a param into a list of named options. `"retired": true` hides an effect from the library and the manifest while old projects that use it still open, render and edit.
 
 Do not edit files in `src/generated/`. Re-run `tools/codegen_effects.py` after modifying `effects/registry.json`.
 

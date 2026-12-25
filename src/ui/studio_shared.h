@@ -149,13 +149,6 @@ void mark_project_clean(AppState& state);
 // True when edits exist past the last save/load point (undo back = clean).
 bool project_dirty(const AppState& state);
 
-// Double-click "homebase" reset for the LAST submitted slider item: when it is
-// hovered and double-clicked, *v snaps back to defv (and the drag ImGui began
-// on the first click is cancelled). Returns true on reset.
-bool ui_slider_home(AppState& state, float* v, float defv, const char* hist_label);
-// Default ("homebase") value of a keyframable clip prop — what a fresh Clip
-// carries. Returns cur when the prop isn't in the kClipKfFields registry.
-float clip_prop_default(const char* prop, float cur);
 // Output canvas height in pixels for the current format (1920 vertical,
 // 1080 horizontal/square) — the reference that fraction-based sizes
 // (font_size et al.) scale against at render time.

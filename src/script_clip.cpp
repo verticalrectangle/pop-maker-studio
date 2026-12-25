@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <string>
@@ -72,10 +73,10 @@ void draw_error_card(SkCanvas* c, int w, int h, const std::vector<ScriptError>& 
     ink.setColor4f({1.f, 0.93f, 0.9f, 1.f});
     float margin = size * 1.5f, line = size * 1.35f, y = margin + size;
     size_t cols = (size_t)std::max(20.f, ((float)w - 2 * margin) / (size * 0.6f));
-    std::vector<std::string> lines = {"SCRIPT ERROR"};
+    std::vector<std::string> lines = {"This script has a mistake"};
     for (const ScriptError& er : errors) {
         std::string head = er.file.empty() ? std::string()
-                                           : er.file + (er.line > 0 ? ":" + std::to_string(er.line) : "");
+                                           : std::filesystem::path(er.file).filename().string() + (er.line > 0 ? ", line " + std::to_string(er.line) : "");
         if (!head.empty()) lines.push_back(head);
         size_t start = 0;
         while (start < er.message.size()) {

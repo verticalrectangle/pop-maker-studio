@@ -301,6 +301,15 @@ void kf_reveal_lane(AppState& state, int ti, int ci, Clip& clip) {
     (host >= 0 ? state.tracks[(size_t)ti].clips[(size_t)host] : owner).fx_expanded = true;
 }
 
+// What a fresh clip has in this field. A row may edit a copy, so the field is
+// also looked up by the name of its keyframes.
+static float fresh_value(const Clip& clip, const char* prop, const float* v) {
+    static const Clip s_def{};
+    for (int i = 0; i < kClipKfFieldCount; ++i)
+        if (!strcmp(prop, kClipKfFields[i].name)) return s_def.*(kClipKfFields[i].f);
+    return struct_field_default(clip, v);
+}
+
 bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* prop, const char* label,
                float* val_ptr, float vmin, float vmax, const char* fmt, float disp, const char* prop2) {
     // Keys live on frames: take the clip-local time from the snapped playhead.
@@ -313,7 +322,7 @@ bool kf_slider(AppState& state, Clip& clip, int sel_ti, int sel_ci, const char* 
     float v = pt ? clip.eval_prop(prop, state.playhead) : *val_ptr;
     const ImVec2 row0 = ImGui::GetCursorScreenPos();
     const float row_w = ImGui::GetContentRegionAvail().x;
-    kit::PropEvent ev = kit::prop(label, &v, {.min = vmin, .max = vmax, .def = clip_prop_default(prop, *val_ptr), .fmt = fmt,
+    kit::PropEvent ev = kit::prop(label, &v, {.min = vmin, .max = vmax, .def = fresh_value(clip, prop, val_ptr), .fmt = fmt,
         .scale = disp, .key = on_key ? kit::Key::On : pt ? kit::Key::Animated : kit::Key::Off, .id = prop});
 
     auto key_at = [&](PropTrack& tr, float raw) {
@@ -457,29 +466,6 @@ float output_px_height(const AppState& state) {
         case OutputFormat::Square:     return 1080.f;
         default:                       return 1920.f;   // Vertical
     }
-}
-
-// ── Slider homebase (double-click reset) ──────────────────────────────────────
-bool ui_slider_home(AppState& state, float* v, float defv, const char* hist_label) {
-    if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(0)) {
-        *v = defv;
-        // The first click of the double-click grabbed the slider and jumped the
-        // value — release it so the reset sticks instead of resuming the drag.
-        ImGui::ClearActiveID();
-        history_push(state, std::string("Reset ") + hist_label);
-        return true;
-    }
-    return false;
-}
-
-// Default ("homebase") value for a keyframable clip prop: what a freshly
-// constructed Clip carries in that field. Falls back to cur when the prop
-// isn't in the registry (then a reset is a no-op rather than a surprise).
-float clip_prop_default(const char* prop, float cur) {
-    static const Clip s_def{};
-    for (int i = 0; i < kClipKfFieldCount; ++i)
-        if (!strcmp(prop, kClipKfFields[i].name)) return s_def.*(kClipKfFields[i].f);
-    return cur;
 }
 
 std::string source_from_key(const std::string& key) {
@@ -671,6 +657,7 @@ const char* clip_display_name(const Clip& c) {
     }
     if (c.clip_type == ClipType::MultiFX || c.clip_type == ClipType::AudioMultiFX) return "Effect chain";
     if (c.clip_type == ClipType::VideoRecord && c.rec_photo) return "Photo";
+    if (c.clip_type == ClipType::Script && c.script_path.starts_with("pms:typography/")) return "Lyric video";
     return clip_type_name(c.clip_type);
 }
 

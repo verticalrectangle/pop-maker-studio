@@ -35,6 +35,11 @@ GrGLFuncPtr gl_proc(void*, const char name[]) {
     using GlxGet = void* (*)(const unsigned char*);
     static EglGet egl = (EglGet)dlsym(RTLD_DEFAULT, "eglGetProcAddress");
     static GlxGet glx = (GlxGet)dlsym(RTLD_DEFAULT, "glXGetProcAddressARB");
+    // On a GLX window there is no EGL display to ask, and the answer to asking
+    // anyway is a bad pointer: Skia then has to do without the EGL extensions.
+    using EglCurrent = void* (*)();
+    static EglCurrent egl_current = (EglCurrent)dlsym(RTLD_DEFAULT, "eglGetCurrentContext");
+    if (!std::strncmp(name, "egl", 3) && !(egl_current && egl_current())) return nullptr;
     if (void* p = dlsym(RTLD_DEFAULT, name)) return (GrGLFuncPtr)p;
     if (egl)
         if (void* p = egl(name)) return (GrGLFuncPtr)p;

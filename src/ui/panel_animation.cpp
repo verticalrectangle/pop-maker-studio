@@ -119,41 +119,14 @@ void make_lyric_video(AppState& state, const std::string& media) {
     kick_pipeline(state, media, PipelineMode::Both);
 }
 
-void panel_typography(AppState& state, float /*w*/) {
-    kit::gap(8.f);
-
-    int lti = -1, lci = -1;
-    bool has_layer = typo_selected_layer(state, lti, lci);
-    std::string active = active_typography_preset(state);
+// Every style, playing the lyrics of this song. A click puts it on the song.
+static void style_browser(AppState& state, bool has_layer, int lti, int lci, const std::string& active) {
     const char* active_name = active.c_str();
     for (int i = 0; i < kNTypoJsPresets; ++i)
         if (active == kTypoJsPresets[i].id) { active_name = kTypoJsPresets[i].name; break; }
-
-    if (state.words_cache.empty()) {
-        // The first song in the project, else the first video.
-        const Clip* media = nullptr;
-        for (const Track& t : state.tracks)
-            for (const Clip& c : t.clips)
-                if (!media && c.clip_type == ClipType::Audio && !c.text.empty()) media = &c;
-        for (const Track& t : state.tracks)
-            for (const Clip& c : t.clips)
-                if (!media && c.clip_type == ClipType::Video && !c.text.empty() && !is_image_path(c.text)) media = &c;
-        const char *hint, *action = nullptr;
-        if (transcribe_running())  hint = "Listening for the lyrics. The styles appear here when they are ready.";
-        else if (!speech_ready())  hint = "Styles need the lyrics of a song. Finding them needs extra files; see Settings.", action = "Open settings";
-        else if (!media)           hint = "Add a song or a video with singing first.";
-        else                       hint = "Styles need the lyrics of your song. They can be found from the audio.", action = "Make lyric video";
-        if (kit::empty_state(ico::text_aa, "No lyrics yet", hint, action)) {
-            if (speech_ready()) make_lyric_video(state, media->text);
-            else                state.show_settings_modal = true;
-        }
-        return;
-    }
-
-    // ── Presets ───────────────────────────────────────────────────────────────
     char blbl[128];
     snprintf(blbl, sizeof(blbl), "%s%s###typo_browse", active.empty() ? "Styles" : "Style: ", active.empty() ? "" : active_name);
-    if (kit::section(blbl, !has_layer)) {
+    if (kit::section(blbl)) {
 
     static std::string s_typo_cat;   // empty = All
     static std::string* s_typo_q = nullptr;
@@ -178,15 +151,24 @@ void panel_typography(AppState& state, float /*w*/) {
         if (!lc.script_params.empty()) keep_params = lc.script_params;
     }
 
-    // Thumbnail geometry: project canvas size, card-sized surface.
-    int cw = 1080, ch = 1920;
-    output_format_px(state.format, cw, ch);
     float sample_t = typo_thumb_t(state);
 
     kit::Grid grid(130.f);
-    const float cell_w = grid.cell_w(), pic_h = 64.f;
+    const float cell_w = grid.cell_w(), pic_h = 84.f;
+    // The words are laid out for the shape of the card, not of the video.
+    const int cw = 1080, ch = (int)(1080.f * pic_h / cell_w);
+    // Styles of one kind together, kinds in order of first appearance.
+    static const std::vector<int> s_order = [] {
+        std::vector<int> v;
+        for (int i = 0; i < kNTypoJsPresets; ++i) {
+            auto same = [&](int j) { return !strcmp(kTypoJsPresets[j].category, kTypoJsPresets[i].category); };
+            auto last = std::find_if(v.rbegin(), v.rend(), same);
+            v.insert(last.base() == v.begin() ? v.end() : last.base(), i);
+        }
+        return v;
+    }();
     const char* cur_cat = nullptr;
-    for (int i = 0; i < kNTypoJsPresets; ++i) {
+    for (int i : s_order) {
         const TypoJsPreset& pr = kTypoJsPresets[i];
         if (!s_typo_cat.empty() && s_typo_cat != pr.category) continue;
         if (s_typo_q && !lib_search_match(*s_typo_q, pr.name, pr.tagline)) continue;
@@ -224,10 +206,10 @@ void panel_typography(AppState& state, float /*w*/) {
         }
     }
     }   // presets
+}
 
-    if (!has_layer) return;
-
-    // ── The layer's settings ──────────────────────────────────────────────────
+// How the lyric video on the timeline looks.
+static void style_settings(AppState& state, int lti, int lci) {
     Clip& lc = state.tracks[lti].clips[lci];
     auto touch = [&](const char* action) {
         script_clip_invalidate(script_clip_key(lti, lci));
@@ -299,4 +281,35 @@ void panel_typography(AppState& state, float /*w*/) {
         lc.script_params = "{}";
         touch("Lyric style: reset");
     }
+}
+
+void panel_typography(AppState& state, float /*w*/) {
+    kit::gap(8.f);
+
+    int lti = -1, lci = -1;
+    bool has_layer = typo_selected_layer(state, lti, lci);
+    std::string active = active_typography_preset(state);
+    if (state.words_cache.empty()) {
+        // The first song in the project, else the first video.
+        const Clip* media = nullptr;
+        for (const Track& t : state.tracks)
+            for (const Clip& c : t.clips)
+                if (!media && c.clip_type == ClipType::Audio && !c.text.empty()) media = &c;
+        for (const Track& t : state.tracks)
+            for (const Clip& c : t.clips)
+                if (!media && c.clip_type == ClipType::Video && !c.text.empty() && !is_image_path(c.text)) media = &c;
+        const char *hint, *action = nullptr;
+        if (transcribe_running())  hint = "Listening for the lyrics. The styles appear here when they are ready.";
+        else if (!speech_ready())  hint = "Styles need the lyrics of a song. Finding them needs extra files; see Settings.", action = "Open settings";
+        else if (!media)           hint = "Add a song or a video with singing first.";
+        else                       hint = "Styles need the lyrics of your song. They can be found from the audio.", action = "Make lyric video";
+        if (kit::empty_state(ico::text_aa, "No lyrics yet", hint, action)) {
+            if (speech_ready()) make_lyric_video(state, media->text);
+            else                state.show_settings_modal = true;
+        }
+        return;
+    }
+
+    if (has_layer) style_settings(state, lti, lci);
+    style_browser(state, has_layer, lti, lci, active);
 }

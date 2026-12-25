@@ -179,7 +179,8 @@ void inspect_script(Rows& r) {
     r.key_pct("opacity", "Opacity", &c.opacity);
     gap(space::xs);
 
-    if (section("Script")) {
+    // The settings of a lyric video have their own tab.
+    if (!c.script_path.starts_with("pms:typography/") && section("Script")) {
         const bool builtin = c.script_path.starts_with("pms:");
         prop_label("File");
         const std::string name = c.script_path.empty() ? "Choose a file" : builtin ? "Built in" : std::filesystem::path(c.script_path).filename().string();

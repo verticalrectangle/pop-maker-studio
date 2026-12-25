@@ -1,6 +1,7 @@
 // Typography-as-Script-clips: lay/replace the ONE Script clip
 // (`pms:typography/<id>`) that renders the transcript words.
 #include "typography_script.h"
+#include "generated/typography_js_presets.h"
 
 // App hook: surface the Typography tab after laying the layer. Registered by
 // the desktop app; headless/iOS engine builds leave it null (no-op).
@@ -185,7 +186,7 @@ bool lay_typography_script(AppState& state, const std::string& preset,
         if (is_lyrics_track(state.tracks[i])) { typo_ti = i; break; }
     if (typo_ti < 0) {
         Track lt;
-        lt.name = "Typography";
+        lt.name = "Lyric video";
         lt.kind = TrackKind::Lyrics;
         state.tracks.insert(state.tracks.begin(), std::move(lt));
         typo_ti = 0;
@@ -216,8 +217,16 @@ bool lay_typography_script(AppState& state, const std::string& preset,
     lay_typo_fx_clips(state, fx, typo_ti, t1);
     script_clip_invalidate(script_clip_key(typo_ti, ci));
     app_focus_typography_panel();
-    history_push(state, std::string("Lyric style: ") + preset);
+    history_push(state, "Lyric style: " + typography_preset_name("pms:typography/" + preset));
     return true;
+}
+
+std::string typography_preset_name(std::string_view script_path) {
+    constexpr std::string_view root = "pms:typography/";
+    if (script_path.substr(0, root.size()) != root) return {};
+    script_path.remove_prefix(root.size());
+    for (const TypoJsPreset& p : kTypoJsPresets) if (script_path == p.id) return p.name;
+    return std::string(script_path);
 }
 
 std::string active_typography_preset(const AppState& state) {
