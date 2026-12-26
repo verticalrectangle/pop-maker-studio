@@ -2,7 +2,6 @@
 #include "internal.h"
 #include "../../body_fx.h"
 #include "../../filepicker.h"
-#include "../../pipeline.h"
 #include "../../render.h"
 #include "../../transcribe.h"
 #include "../panel_animation.h"
